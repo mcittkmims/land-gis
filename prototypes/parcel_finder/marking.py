@@ -59,6 +59,76 @@ def _poly(c):
     return p, len(pts)
 
 
+# Second pass, used only when the vivid pass finds nothing (so it cannot change an answer that already works):
+# - hysteresis: grow vivid pixels into connected, slightly paler ones of the same hue (anti-aliased thin outlines);
+# - pale green: e-Cadastru-style translucent highlight (hue ~55, S 50-130, brighter than the imagery under it);
+# - thin strips: an outline around a narrow plot covers 40-60% of it, so such shapes count as the plot itself.
+# Weak candidates are tried only on cadastre maps, must have no parcel line running through them (the seller's
+# marking hides the plot's own border, so 'along the lines' cannot be tested) and rank below any vivid one.
+WEAK_S, WEAK_V = 0.7, 0.85
+PALE_GREEN = ((48, 68), 50, 130, 155)       # hue range, S min, S max, V min
+WEAK_MAX_INSIDE_YELLOW = 0.002
+
+
+def _shapes(m, name, ylw, W, H, weak=False, ymask=None):
+    out = []
+    mc = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    cnts, _ = cv2.findContours(mc, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    for c in cnts:
+        area = cv2.contourArea(c)
+        if area < 400 or area > 0.45 * W * H:
+            continue
+        hull = cv2.convexHull(c)
+        solidity = area / max(cv2.contourArea(hull), 1)
+        filled = cv2.drawContours(np.zeros_like(m), [c], -1, 1, -1)
+        ratio = cv2.countNonZero(filled & m) / area
+        kind = "outline" if ratio < 0.4 else "fill" if ratio > 0.6 else ("fill" if weak else None)
+        if kind is None or solidity < 0.8:
+            continue
+        poly, nv = _poly(hull if kind == "outline" else c)
+        if poly is None or nv > 12:
+            continue
+        x, y, w, h = cv2.boundingRect(c)
+        elong = max(w, h) / max(min(w, h), 1)
+        if elong > 12:                        # long strips: roads, boundaries
+            continue
+        # touches the image border on two sides -> probably a UI panel or a big zoning area
+        if (x <= 1) + (y <= 1) + (x + w >= W - 1) + (y + h >= H - 1) >= 2:
+            continue
+        # how much of the outline runs along / meets yellow parcel lines (real parcels share edges)
+        ring = cv2.drawContours(np.zeros_like(m), [c], -1, 1, 9) & (1 - cv2.erode(filled, np.ones((5, 5), np.uint8)))
+        align = cv2.countNonZero(ring & ylw) / max(cv2.countNonZero(ring), 1)
+        if weak:
+            inner = cv2.erode(filled, np.ones((9, 9), np.uint8))
+            if cv2.countNonZero(inner & ymask) > WEAK_MAX_INSIDE_YELLOW * max(cv2.countNonZero(inner), 1):
+                continue
+        score = (1.0 if kind == "outline" else 0.8) * (0.5 + align) * min(1.0, area / 2000) * solidity
+        out.append(dict(poly=poly, colour=name, kind=kind, score=round(score * (0.5 if weak else 1), 3),
+                        align=round(align, 2), area=int(area), mask=m, weak=weak))
+    return out
+
+
+def _weak_masks(hsv):
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    for name, specs in COLOURS.items():
+        if name == "red":                   # paler red is e-Cadastru's own road / public-land fill
+            continue
+        strong = colour_mask(hsv, specs)
+        if strong.sum() < 30:
+            continue
+        loose = colour_mask(hsv, [(hr, smin * WEAK_S, vmin * WEAK_V) for hr, smin, vmin in specs])
+        n, lab = cv2.connectedComponents(loose, connectivity=8)
+        keep = np.zeros(n, bool)
+        keep[np.unique(lab[strong > 0])] = True
+        keep[0] = False
+        yield name, keep[lab].astype(np.uint8)
+    (lo, hi), smin, smax, vmin = PALE_GREEN
+    pale = ((h >= lo) & (h <= hi) & (s >= smin) & (s <= smax) & (v >= vmin)).astype(np.uint8)
+    pale = cv2.morphologyEx(pale, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    if pale.sum() >= 150:
+        yield "pale-green", pale
+
+
 def find_markings(img, max_candidates=4):
     H, W = img.shape[:2]
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
@@ -68,35 +138,11 @@ def find_markings(img, max_candidates=4):
         m = colour_mask(hsv, specs)
         if m.sum() < 150:
             continue
-        mc = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
-        cnts, _ = cv2.findContours(mc, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        for c in cnts:
-            area = cv2.contourArea(c)
-            if area < 400 or area > 0.45 * W * H:
-                continue
-            hull = cv2.convexHull(c)
-            solidity = area / max(cv2.contourArea(hull), 1)
-            filled = cv2.drawContours(np.zeros_like(m), [c], -1, 1, -1)
-            ratio = cv2.countNonZero(filled & m) / area
-            kind = "outline" if ratio < 0.4 else "fill" if ratio > 0.6 else None
-            if kind is None or solidity < 0.8:
-                continue
-            poly, nv = _poly(hull if kind == "outline" else c)
-            if poly is None or nv > 12:
-                continue
-            x, y, w, h = cv2.boundingRect(c)
-            elong = max(w, h) / max(min(w, h), 1)
-            if elong > 12:                        # long strips: roads, boundaries
-                continue
-            # touches the image border on two sides -> probably a UI panel or a big zoning area
-            if (x <= 1) + (y <= 1) + (x + w >= W - 1) + (y + h >= H - 1) >= 2:
-                continue
-            # how much of the outline runs along / meets yellow parcel lines (real parcels share edges)
-            ring = cv2.drawContours(np.zeros_like(m), [c], -1, 1, 9) & (1 - cv2.erode(filled, np.ones((5, 5), np.uint8)))
-            align = cv2.countNonZero(ring & ylw) / max(cv2.countNonZero(ring), 1)
-            score = (1.0 if kind == "outline" else 0.8) * (0.5 + align) * min(1.0, area / 2000) * solidity
-            cands.append(dict(poly=poly, colour=name, kind=kind, score=round(score, 3), align=round(align, 2),
-                              area=int(area), mask=m))
+        cands += _shapes(m, name, ylw, W, H)
+    if not cands and os.environ.get("PF_WEAK", "1") == "1" and is_cadastre_map(img):
+        ymask = yellow_lines(hsv)
+        for name, m in _weak_masks(hsv):
+            cands += _shapes(m, name, ylw, W, H, weak=True, ymask=ymask)
     cands.sort(key=lambda c: -c["score"])
     # several near-identical shapes of one colour (zoning patterns, many fills) -> ambiguous, keep the best few
     return cands[:max_candidates]
