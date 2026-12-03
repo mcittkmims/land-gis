@@ -9,6 +9,7 @@ Screenshot routes per marked polygon (first that passes wins; all are verified a
 """
 import json, math, os, re, sys
 import cv2, numpy as np
+from shapely.ops import unary_union
 from shapely.geometry import Point, Polygon, shape
 from shapely.affinity import translate, scale as sscale
 from shapely.strtree import STRtree
@@ -290,8 +291,30 @@ def georef_codes(path, items, ad):
     marks = marking.find_markings(img)
     if not marks:
         return []
-    kind, codes = georef.parcels_under(geo, georef.to_ground(geo, marks[0]["poly"]))   # strongest marking only
-    if not codes:
-        return []
-    kind, codes = georef.settle(kind, codes, geo["pool"], ad.get("area"))
-    return [(c, kind) for c in codes]
+    if os.environ.get("PF_G_ALLMARKS", "1") != "1":
+        marks = marks[:1]                                              # v4: strongest marking only
+    for k, m in enumerate(marks):
+        gp = georef.to_ground(geo, m["poly"])
+        if not gp.is_valid:
+            gp = gp.buffer(0)
+        if gp.is_empty:
+            continue
+        # the parcels right around the marking (the search region can end inside the screenshot)
+        x0, y0, x1, y1 = gp.bounds
+        pool = (os.environ.get("PF_G_LOCAL", "1") == "1" and georef.region_parcels(x0 - 100, y0 - 100, x1 + 100, y1 + 100)) \
+            or geo["pool"]
+        local = dict(geo, pool=pool, tree=STRtree([g for _, g in pool]))
+        geoms = dict(pool)
+        kind, codes = georef.parcels_under(local, gp)
+        if not codes:
+            continue
+        kind, codes = georef.settle(kind, codes, pool, ad.get("area"))
+        if not codes or (kind == "portion" and not os.environ.get("PF_G_PORTION")):
+            continue                      # portions: wrong all 4 times on known ads (like satellite portions)
+        if k > 0 and kind in ("whole", "several"):
+            # a later candidate must really outline its answer (same rule as the satellite route)
+            u = unary_union([geoms[c] for c in codes])
+            if gp.intersection(u).area / max(gp.union(u).area, 1e-9) < (0.5 if kind == "whole" else 0.8):
+                continue
+        return [(c, kind) for c in codes]
+    return []

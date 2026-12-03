@@ -54,8 +54,22 @@ def render(pool, x0, y1, mpp, w, h):
     return out
 
 
-def chamfer_map(R, T):
-    """Bidirectional chamfer score for every placement of template T (screenshot lines) on R (cadastre lines)."""
+def line_length(T):
+    """Length of the lines in a binary image in pixels (morphological skeleton), whatever their thickness."""
+    img, skel = T.copy(), np.zeros_like(T)
+    k = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
+    for _ in range(20):
+        if not img.any():
+            break
+        er = cv2.erode(img, k)
+        skel |= img & (1 - cv2.dilate(er, k))
+        img = er
+    return int(skel.sum())
+
+
+def chamfer_map(R, T, line_len=None):
+    """Bidirectional chamfer score for every placement of template T (screenshot lines) on R (cadastre lines).
+    line_len: length of T's lines; thick e-Cadastru lines at close zoom otherwise make every placement 'empty land'."""
     DR = np.minimum(cv2.distanceTransform((1 - R).astype(np.uint8), cv2.DIST_L2, 3), CLIP).astype(np.float32)
     DS = np.minimum(cv2.distanceTransform((1 - T).astype(np.uint8), cv2.DIST_L2, 3), CLIP).astype(np.float32)
     Tf = T.astype(np.float32)
@@ -65,7 +79,7 @@ def chamfer_map(R, T):
     cnt2 = cv2.matchTemplate(Rf, np.ones_like(DS), cv2.TM_CCORR)
     s2 = num2 / np.maximum(cnt2, 1)
     score = (s1 + s2) / 2
-    score[cnt2 < 0.3 * Tf.sum()] = CLIP          # placements over empty land (no cadastre lines) are not matches
+    score[cnt2 < 0.3 * (line_len or Tf.sum())] = CLIP   # placements over empty land (no cadastre lines) are not matches
     return score
 
 
@@ -96,6 +110,22 @@ def search_region(ad, items):
     return None
 
 
+def map_box(T, min_gain=0.2):
+    """Where the map is inside a screenshot (phone / browser UI around it): the box holding the parcel lines.
+    None when the map fills (almost) the whole image."""
+    ys, xs = np.nonzero(T)
+    if len(xs) < 300:
+        return None
+    H, W = T.shape
+    x0, x1 = np.percentile(xs, [0.5, 99.5]).astype(int)
+    y0, y1 = np.percentile(ys, [0.5, 99.5]).astype(int)
+    x0, y0 = max(0, x0 - 8), max(0, y0 - 8)
+    x1, y1 = min(W, x1 + 9), min(H, y1 + 9)
+    if (x1 - x0) * (y1 - y0) > (1 - min_gain) * W * H:
+        return None
+    return x0, y0, x1, y1
+
+
 def georeference(img, items, ad, debug=False):
     reg = search_region(ad, items)
     if reg is None:
@@ -106,9 +136,13 @@ def georeference(img, items, ad, debug=False):
     if len(pool) < 20:
         return None
     T_full = screenshot_lines(img)
-    H, W = T_full.shape
     if T_full.sum() < 300:
         return None
+    box = map_box(T_full) if os.environ.get("PF_CROP", "1") == "1" else None
+    cx0, cy0 = (box[0], box[1]) if box else (0, 0)
+    if box:                                  # match only the map part; UI bars would count as "no lines here"
+        T_full = T_full[box[1]:box[3], box[0]:box[2]]
+    H, W = T_full.shape
     mpp_bar = scale_bar(items)
     if mpp_bar:
         scales = [mpp_bar * f for f in (0.94, 0.97, 1.0, 1.03, 1.06)]
@@ -166,24 +200,130 @@ def georeference(img, items, ad, debug=False):
                             x0=rx0 + loc2[0] * fw, y1=ry1 - loc2[1] * fw, where=where, n_pool=len(pool))
     if best is None:
         return None
+    best["x0"] -= cx0 * best["mpp"]          # back to full-image pixel coordinates
+    best["y1"] += cy0 * best["mpp"]
+    best["crop"] = box
     # ---- verification with parcel labels
     geoms = [g for _, g in pool]
     codes = [c for c, _ in pool]
     tree = STRtree(geoms)
-    agree = total = 0
-    for it in items:
-        t = it["text"].strip().replace("O", "0")
-        if not re.fullmatch(r"\d{3,4}", t):
-            continue
-        u, v = it["x"] + it["w"] / 2, it["y"] + it["h"] / 2
-        P = Point(best["x0"] + u * best["mpp"], best["y1"] - v * best["mpp"])
-        hit = [codes[i] for i in tree.query(P) if geoms[i].contains(P)]
-        if hit:
-            total += 1
-            agree += any(c.endswith(t.zfill(4)) for c in hit)
+    labs = _labels(items)
+    agree, total = label_check(labs, best["x0"], best["y1"], best["mpp"], tree, geoms, codes)
+    # ---- the line pattern alone can be ambiguous (rows of identical strips): place by the labels instead
+    if not (agree >= 3 and agree >= 0.6 * total) and len(labs) >= 3 and os.environ.get("PF_LABEL_VOTE", "1") == "1":
+        lv = label_vote(labs, pool, tree, geoms, codes)
+        if lv and lv[3] >= 3 and lv[3] >= 0.6 * lv[4] and lv[3] > agree:
+            lx0, ly1, lmpp, la, ln, sup = lv
+            r = refine_at(T_full, pool, lx0 + cx0 * lmpp, ly1 - cy0 * lmpp, lmpp)
+            cand = dict(score=CLIP, second=CLIP, mpp=lmpp, x0=lx0, y1=ly1)
+            if r:
+                rx0, ry1 = r["x0"] - cx0 * r["mpp"], r["y1"] + cy0 * r["mpp"]
+                ra, rn = label_check(labs, rx0, ry1, r["mpp"], tree, geoms, codes)
+                if ra >= la:
+                    cand = dict(r, x0=rx0, y1=ry1)
+                    la, ln = ra, rn
+                else:
+                    cand.update(score=r["score"], second=r["second"])
+            best = dict(best, **cand, via="labels", votes=sup)
+            agree, total = la, ln
     best["label_check"] = (agree, total)
     best["pool"] = pool
     best["tree"] = tree
+    return best
+
+
+def _labels(items):
+    out = []
+    for it in items:
+        t = it["text"].strip().replace("O", "0")
+        if re.fullmatch(r"\d{3,4}", t):
+            out.append((it["x"] + it["w"] / 2, it["y"] + it["h"] / 2, t.zfill(4)))
+    return out
+
+
+def label_check(labs, x0, y1, mpp, tree, geoms, codes):
+    agree = total = 0
+    for u, v, t in labs:
+        P = Point(x0 + u * mpp, y1 - v * mpp)
+        hit = [codes[i] for i in tree.query(P) if geoms[i].contains(P)]
+        if hit:
+            total += 1
+            agree += any(c.endswith(t) for c in hit)
+    return agree, total
+
+
+def label_vote(labs, pool, tree, geoms, codes, max_per_label=12):
+    """Placement from the printed parcel labels alone: every pair of labels, matched to real parcels with those
+    numbers, implies a scale and a shift (north-up). The placement most pairs agree on is checked with all labels."""
+    by_suffix = {}
+    for c, g in pool:
+        by_suffix.setdefault(c[-4:], []).append(g)
+    cand = []
+    for u, v, t in labs:
+        gs = by_suffix.get(t, [])
+        if 0 < len(gs) <= max_per_label:
+            cand.append((u, v, [(lambda q: (q.x, q.y))(g.centroid if g.contains(g.centroid) else g.representative_point())
+                                for g in gs]))
+    if len(cand) < 3:
+        return None
+    votes = []
+    for i in range(len(cand)):
+        ui, vi, Pi = cand[i]
+        for j in range(i + 1, len(cand)):
+            uj, vj, Pj = cand[j]
+            dx, dy = uj - ui, vj - vi
+            d2 = dx * dx + dy * dy
+            if d2 < 40 ** 2:
+                continue
+            for Xi, Yi in Pi:
+                for Xj, Yj in Pj:
+                    dX, dY = Xj - Xi, Yj - Yi
+                    mpp = (dX * dx - dY * dy) / d2
+                    if not 0.03 <= mpp <= 5:
+                        continue
+                    if math.hypot(dX - dx * mpp, dY + dy * mpp) > max(8, 0.12 * math.hypot(dX, dY)):
+                        continue
+                    votes.append((Xi - ui * mpp, Yi + vi * mpp, mpp))
+    if not votes:
+        return None
+    V = np.array(votes[:4000])
+    tol = np.maximum(10, 40 * V[:, 2])                      # ~40 screenshot pixels, at least 10 m
+    near = (np.abs(V[:, None, 0] - V[None, :, 0]) < tol[:, None]) & \
+           (np.abs(V[:, None, 1] - V[None, :, 1]) < tol[:, None]) & \
+           (np.abs(np.log(V[:, None, 2] / V[None, :, 2])) < 0.08)
+    support = near.sum(1)
+    best = None
+    for k in np.argsort(-support)[:6]:
+        x0, y1, mpp = np.median(V[near[k]], axis=0)
+        a, n = label_check(labs, x0, y1, mpp, tree, geoms, codes)
+        if best is None or (a, -n) > (best[3], -best[4]):
+            best = (x0, y1, mpp, a, n, int(support[k]))
+    return best
+
+
+def refine_at(T, pool, x0, y1, mpp, pad_m=30):
+    """Chamfer search in a small window around a placement (x0, y1 = ground of template pixel (0, 0))."""
+    H, W = T.shape
+    best = None
+    for mf in (0.95, 0.975, 1.0, 1.025, 1.05):
+        m2 = mpp * mf
+        fw = max(m2, 0.25)
+        f = m2 / fw
+        tw2, th2 = int(W * f), int(H * f)
+        rx0, ry1 = x0 - pad_m, y1 + pad_m
+        rw, rh = int((W * m2 + 2 * pad_m) / fw), int((H * m2 + 2 * pad_m) / fw)
+        if rw * rh > 9e6 or tw2 >= rw or th2 >= rh or tw2 < 20 or th2 < 20:
+            continue
+        Rf = render(pool, rx0, ry1, fw, rw, rh)
+        T2 = (cv2.resize(T.astype(np.float32), (tw2, th2), interpolation=cv2.INTER_AREA) > 0.08).astype(np.uint8)
+        sc = chamfer_map(Rf, T2, line_length(T2))
+        v2, _, loc2, _ = cv2.minMaxLoc(sc)
+        if v2 < CLIP - 0.01 and (best is None or v2 < best["score"]):
+            ex = sc.copy()
+            rr = int(15 / fw)
+            ex[max(0, loc2[1] - rr):loc2[1] + rr + 1, max(0, loc2[0] - rr):loc2[0] + rr + 1] = CLIP
+            best = dict(score=float(v2), second=float(ex.min()), mpp=m2,
+                        x0=rx0 + loc2[0] * fw, y1=ry1 - loc2[1] * fw)
     return best
 
 
