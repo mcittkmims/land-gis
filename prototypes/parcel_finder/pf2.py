@@ -1,0 +1,297 @@
+"""Parcel finder v2: text numbers + printed photo numbers + screenshot markings in any colour.
+
+Screenshot routes per marked polygon (first that passes wins; all are verified against the cadastre):
+  A   label      sector code(s) on the map + label inside the marking -> number exists (shape decides if several)
+  A2  label+pin  label inside the marking, sector unknown -> parcels with that label within 3 km of the pin;
+                 accept only if exactly one also matches the ad's area and the marking's shape
+  B   shape      marking (in metres) vs every parcel of the visible sector(s) / near the pin; frozen rule:
+                 shape overlap >= 0.9, context <= 9 px, clear gap >= 2 to the runner-up
+"""
+import json, math, os, re, sys
+import cv2, numpy as np
+from shapely.geometry import Point, Polygon, shape
+from shapely.affinity import translate, scale as sscale
+from shapely.strtree import STRtree
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import screenshot_match as sm  # noqa: E402
+import marking  # noqa: E402
+
+C73 = re.compile(r"(?<![\d.])(\d{7})[ .](\d{3,4})(?:\.\d{2,3})?(?![\d])")
+CANY = re.compile(r"(?:cadastr\w*|кадастр\w*)[^0-9]{0,25}(\d{7})[ .\-]?(\d{3,4})(?!\d)", re.I)
+PHOTO_NUM = [re.compile(r"(?<!\d)(\d{7})\s*[.,]\s*(\d{3,4})(?!\d)"),
+             re.compile(r"(?<![\d.])(\d{7})[ \-]?(\d{3,4})(?![\d])"),          # 0124301151, 0124301 151 (v4d)
+             re.compile(r"(?<!\d)(\d{7})\D{0,12}parcel\w*\D{0,3}(\d{1,4})(?!\d)", re.I)]
+
+
+KEYWORD = re.compile(r"cadastr\w*|кадастр\w*", re.I)
+CODE = re.compile(r"(?<![\d.])(\d{7})[ .\-]?(\d{3,4})(?![\d])")
+
+
+def text_codes(text):
+    codes = {m.group(1) + m.group(2).zfill(4) for m in C73.finditer(text)}
+    for k in KEYWORD.finditer(text):                    # "Codurile cadastrale 0111305256 si 0111302256"
+        for m in CODE.finditer(text[k.end():k.end() + 160]):
+            codes.add(m.group(1) + m.group(2).zfill(4))
+    return sorted(codes)
+
+
+def parcel_info(codes):
+    if not codes:
+        return {}
+    lst = ",".join(f"'{c}'" for c in sorted(codes))
+    feats = sm.wfs({"CQL_FILTER": f"codcadastral IN ({lst})", "propertyName": "codcadastral,aria"},
+                   "info_" + "_".join(sorted(codes))[:150]) or []
+    out = {}
+    for f in feats:
+        m = re.match(r"\s*([\d.]+)\s*ha", f["properties"].get("aria") or "")
+        out[f["properties"]["codcadastral"]] = float(m.group(1)) * 10000 if m else None
+    return out
+
+
+def area_ok(ad_area, areas):
+    vals = [a for a in areas if a]
+    if not ad_area or not vals:
+        return None
+    tol = max(0.15 * ad_area, 100)
+    return any(abs(a - ad_area) <= tol for a in vals) or abs(sum(vals) - ad_area) <= tol
+
+
+def shape_only_iou(poly_px, parcel):
+    """Pure shape agreement: screenshot polygon (y down) scaled to the parcel's area, centroids aligned."""
+    p = Polygon([(x, -y) for x, y in poly_px.exterior.coords])
+    if not p.is_valid:
+        p = p.buffer(0)
+    k = (parcel.area / max(p.area, 1e-9)) ** 0.5
+    s = sscale(p, k, k, origin="centroid")
+    return sm.iou(s, parcel)
+
+
+def parcel_geom(code):
+    feats = sm.wfs({"CQL_FILTER": f"codcadastral='{code}'"}, f"geom_{code}") or []
+    if not feats:
+        return None
+    g = shape(feats[0]["geometry"])
+    return g if g.geom_type == "Polygon" else max(g.geoms, key=lambda q: q.area)
+
+
+def label_pin(labels, ad, poly_px):
+    """A2: parcels with this label near the pin; exactly one must match area and shape."""
+    if not ad.get("pin") or not labels:
+        return None
+    x, y = sm.TO_MD.transform(ad["pin"]["lon"], ad["pin"]["lat"])
+    r = 3000
+    likes = " OR ".join(f"codcadastral LIKE '_______{l.zfill(4)}'" for l in sorted(set(labels)))
+    feats = sm.wfs({"CQL_FILTER": f"({likes}) AND BBOX(geom,{x-r},{y-r},{x+r},{y+r})", "count": "2000"},
+                   f"lp2_{'_'.join(sorted(set(labels)))}_{x:.0f}_{y:.0f}") or []
+    ok = []
+    for f in feats:
+        g = shape(f["geometry"])
+        g = g if g.geom_type == "Polygon" else max(g.geoms, key=lambda q: q.area)
+        if ad.get("area") and not area_ok(ad["area"], [g.area]):
+            continue
+        if shape_only_iou(poly_px, g) >= 0.85:
+            ok.append(f["properties"]["codcadastral"])
+    return ok[0] if len(ok) == 1 else None
+
+
+def match_polygon(img, poly, colour_mask, items, ad):
+    sectors, labels, mpp = sm.read_text(items, poly)
+    labels = [l for l in labels if len(l) >= 3]
+    # A: sector + label
+    label_found = set()
+    if sectors and labels:
+        label_found = sm.codes_exist({s + l.zfill(4) for s in sectors for l in labels})
+        if len(label_found) == 1:
+            code = next(iter(label_found))
+            g = parcel_geom(code)
+            if g is not None and shape_only_iou(poly, g) >= 0.8:
+                return dict(route="A label", code=code)
+    # A2: label + pin
+    if labels and not label_found and not os.environ.get("PF_NO_A2"):
+        c = label_pin(labels, ad, poly)
+        if c:
+            return dict(route="A2 label+pin", code=c)
+    # B: shape + context
+    pool = []
+    for s in sectors:
+        pool += sm.sector_parcels(s) or []
+    if not pool and ad.get("pin"):
+        pool = sm.pin_parcels(ad["pin"]["lat"], ad["pin"]["lon"]) or []
+    if not pool:
+        return None
+    if mpp is None:
+        if not ad.get("area"):
+            return None
+        mpp = math.sqrt(ad["area"] / poly.area)
+    shot = sm.to_metres(poly, mpp)
+    codes = [c for c, _ in pool]
+    geoms = [g for _, g in pool]
+    tree = STRtree(geoms)
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    lines = cv2.dilate(((marking.yellow_lines(hsv) | colour_mask) > 0).astype(np.uint8), np.ones((2, 2), np.uint8))
+    dist = cv2.distanceTransform(1 - lines, cv2.DIST_L2, 3)
+    scored = []
+    for code, g in pool:
+        if 0.6 < g.area / shot.area < 1.6:
+            v = sm.iou(shot, g)
+            if v >= 0.55:
+                scored.append([code, v, None])
+    scored.sort(key=lambda r: -r[1])
+    for r in scored[:40]:
+        r[2] = sm.context_cost(dist, poly, mpp, geoms[codes.index(r[0])], tree, geoms)
+    if label_found:                                   # several label readings: shape decides among them
+        lab = [r for r in scored[:40] if r[0] in label_found and r[1] >= 0.5]
+        if lab:
+            lab.sort(key=lambda r: (r[2], -r[1]))
+            return dict(route="A label+shape", code=lab[0][0])
+    top = sorted(scored[:40], key=lambda r: (r[2], -r[1]))
+    if not top:
+        return None
+    gap = (top[1][2] - top[0][2]) if len(top) > 1 else 25.0
+    if top[0][1] >= 0.9 and top[0][2] <= 9 and gap >= 2:
+        return dict(route="B shape", code=top[0][0])
+    return None
+
+
+def screenshot_codes(path, items, ad):
+    img = cv2.imread(path)
+    if img is None or not marking.is_cadastre_map(img):
+        return []
+    found = []
+    for cand in marking.find_markings(img):
+        try:
+            r = match_polygon(img, cand["poly"], cand["mask"], items, ad)
+        except Exception as e:  # noqa: BLE001
+            print("    match error", os.path.basename(path), e)
+            r = None
+        if r:
+            found.append(dict(r, colour=cand["colour"], kind=cand["kind"], photo=os.path.basename(path)))
+    return found
+
+
+def find_parcels(ad, ocr, use_text=True):
+    """ad: dict(id, area, pin, text, files). Returns {code: [methods]}."""
+    found = {}
+    if use_text:
+        for c in parcel_info(text_codes(ad.get("text", ""))):
+            found.setdefault(c, set()).add("text")
+    pcodes = set()
+    for p in ad["files"]:
+        for it in ocr.get(os.path.basename(p), []):
+            for rx in PHOTO_NUM:
+                for m in rx.finditer(it["text"]):
+                    pcodes.add(m.group(1) + m.group(2).zfill(4))
+    # a printed number counts if its area matches the ad, or if it explains the sale as several parcels
+    # (areas add up to the ad's area) or as a portion (one parcel larger than the ad) - and it lies near the pin
+    info = parcel_info(pcodes)
+    def near(c):
+        g = parcel_geom(c)
+        if not ad.get("pin") or g is None:
+            return True
+        px, py = sm.TO_MD.transform(ad["pin"]["lon"], ad["pin"]["lat"])
+        return g.centroid.distance(Point(px, py)) <= 5000
+    cands = {c: a for c, a in info.items() if a and near(c)}
+    ad_area = ad.get("area")
+    if not ad_area:
+        keep = set(cands) if len(cands) == 1 else set()
+    else:
+        tol = max(0.15 * ad_area, 100)
+        keep = {c for c, a in cands.items() if abs(a - ad_area) <= tol}
+        if len(keep) > 1 and abs(sum(cands[c] for c in keep) - ad_area) > tol:
+            keep = set()                  # a list of similar plots (seller's portfolio): ambiguous, no answer
+        elif not keep and cands:
+            if abs(sum(cands.values()) - ad_area) <= tol:
+                keep = set(cands)                                   # several parcels
+            elif len(cands) == 1 and next(iter(cands.values())) > ad_area:
+                keep = set(cands)                                   # portion of one parcel
+    for c in keep:
+        found.setdefault(c, set()).add("photo")
+    # GPS coordinates written in the ad text or printed in a photo (e.g. Google Maps "point on map")
+    texts = [ad.get("text", "")] + [it["text"] for p in ad["files"] for it in ocr.get(os.path.basename(p), [])]
+    for c, kind in gps_codes(ad, texts):
+        found.setdefault(c, set()).add("GPS:" + kind)
+    for p in ad["files"]:
+        for r in screenshot_codes(p, ocr.get(os.path.basename(p), []), ad):
+            found.setdefault(r["code"], set()).add(r["route"].split()[0] + ":" + r["colour"])
+        if not os.environ.get("PF_NO_GEOREF"):
+            for code, kind in georef_codes(p, ocr.get(os.path.basename(p), []), ad):
+                found.setdefault(code, set()).add("G:" + kind)
+    # satellite matching on the national orthophoto (only for ads nothing else solved, unless forced)
+    if not os.environ.get("PF_NO_SAT") and (not found or os.environ.get("PF_SAT_ALWAYS")):
+        import satmatch
+        for p in ad["files"]:
+            img = cv2.imread(p)
+            if img is None:
+                continue
+            try:
+                res, _ = satmatch.sat_parcels(img, ad)
+            except Exception as e:  # noqa: BLE001
+                print("    sat error", os.path.basename(p), e)
+                res = []
+            for code, kind in res:
+                found.setdefault(code, set()).add("S:" + kind)
+            if res and not os.environ.get("PF_SAT_ALWAYS"):
+                break
+    # routes disagree: keep what the ad text states or two independent methods agree on, drop lone outliers
+    route = lambda ms: {m.split(":")[0] for m in ms}
+    strong = {c for c, ms in found.items() if len(route(ms)) >= 2 or "text" in route(ms)}
+    if strong:
+        found = {c: ms for c, ms in found.items() if c in strong}
+    return {c: sorted(m) for c, m in found.items()}
+
+
+COORD = re.compile(r"(?<!\d)(4[5-8]\.\d{4,})\s*[,;]?\s*(2[6-9]\.\d{4,})(?!\d)")
+
+
+def gps_codes(ad, texts):
+    import georef
+    out = []
+    pin = sm.TO_MD.transform(ad["pin"]["lon"], ad["pin"]["lat"]) if ad.get("pin") else None
+    seen = set()
+    for t in texts:
+        for m in COORD.finditer(t or ""):
+            lat, lon = float(m.group(1)), float(m.group(2))
+            if (lat, lon) in seen:
+                continue
+            seen.add((lat, lon))
+            x, y = sm.TO_MD.transform(lon, lat)
+            # the point must roughly agree with the ad's pin (pins are often hundreds of metres off)
+            if not pin or Point(x, y).distance(Point(*pin)) > 1000:
+                continue
+            pool = georef.region_parcels(x - 60, y - 60, x + 60, y + 60)
+            hit = [(c, g) for c, g in pool if g.contains(Point(x, y))]
+            if len(hit) != 1:
+                continue
+            c, g = hit[0]
+            if g.boundary.distance(Point(x, y)) < 3:                   # on a shared boundary: could be either side
+                continue
+            a = ad.get("area")
+            kind = "whole" if area_ok(a, [g.area]) in (True, None) else ("portion" if a and g.area > a else "part-of-several")
+            out.append((c, kind))
+    return out
+
+
+def georef_codes(path, items, ad):
+    import georef
+    img = cv2.imread(path)
+    if img is None or not marking.is_cadastre_map(img):
+        return []
+    try:
+        geo = georef.georeference(img, items, ad)
+    except Exception as e:  # noqa: BLE001
+        print("    georef error", os.path.basename(path), e)
+        return []
+    if not geo:
+        return []
+    a, n = geo["label_check"]
+    if not ((a >= 3 and a >= 0.6 * n) or (geo["score"] <= 1.5 and geo["second"] >= 2 * geo["score"])):
+        return []
+    marks = marking.find_markings(img)
+    if not marks:
+        return []
+    kind, codes = georef.parcels_under(geo, georef.to_ground(geo, marks[0]["poly"]))   # strongest marking only
+    if not codes:
+        return []
+    kind, codes = georef.settle(kind, codes, geo["pool"], ad.get("area"))
+    return [(c, kind) for c in codes]

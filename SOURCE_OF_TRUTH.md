@@ -1,0 +1,140 @@
+# Land GIS Moldova
+
+The source of truth for this project. It is short on purpose: add something only once it has been decided. If it is not written here, it has not been decided.
+
+## What it is
+A web app that brings land-for-sale ads from several Moldovan portals into one map and list. With it, a buyer can compare plots without converting units by hand, see when two ads describe the same plot and why, and see how the asking price has changed. Every record links back to the original ad.
+
+It is not a marketplace, a valuation tool or a legal or cadastral check.
+
+## The one rule
+Never show more certainty than the data has:
+- keep the source and date of every value;
+- show approximate locations as approximate;
+- group duplicates automatically, but keep every original ad, with its link and price history, inside the group;
+- leave missing values missing.
+
+## Users
+- **Buyer** (main user, no account): search, map, compare, shortlist.
+- **Admin** (me): runs imports and watches for failures.
+
+## The first version must
+1. Collect 999.md, Proimobil and CasaMare every day.
+2. Store area in m² (keeping the original value) and prices as published, with no currency conversion.
+3. Offer search with filters, and a map that draws each plot's area.
+4. Show the price history of each listing.
+5. Group duplicate ads automatically and show why they were grouped.
+
+## Map
+The map draws plot areas, not points. Zoomed out, plots are smaller than a pixel, so the map shows counts per area until the user zooms in.
+
+**Real plot outlines** come from the state cadastre and are drawn with a solid line:
+- Source: geodata.gov.md, WFS layer `cadastru_data:terenuri`, which has 5.2 million parcels with cadastral code, land use and area.
+- A parcel is identified through a cadastral number, found in the ad text or read from the ad photos.
+- **From the text:** ads use several formats (`9263110.804`, `92631100804`, `5511207.1129`, `0121128 071`). Reading all of them finds a number in **587 of 5,529 999.md ads (11%)**, in 8 CasaMare ads and in no Proimobil ads.
+- **From the photos:** many ads include screenshots of e-Cadastru (cadastru.md), the public cadastre portal. They show yellow parcel lines with the plot for sale highlighted in green, often next to the registry panel with the cadastral number.
+  - In a random sample of 20 999.md ads, about 15 had such a screenshot.
+  - Text recognition (OCR) read a full cadastral number from the photos of 5 of the 20 ads. None of those 5 had the number in their text, and all 8 numbers read exist in the cadastre.
+  - When a photo shows several numbers (labels of neighbouring parcels), pick the parcel whose area matches the ad.
+- **Measured coverage (200 random 999.md ads, all methods together, 2 Dec 2026): 41 ads (20%) get a confirmed exact parcel, and for 39 of them (20%) the parcel's area also matches the ad.** The 95% range is about 15–26%.
+  - The number written in the ad text gives 9%. Photos and screenshots add 12% (23 ads that had no number in the text).
+  - Of the other 159 ads: 150 (75%) have only an approximate map pin and 9 (4%) only a village name. None have no location at all.
+  - **Progress on one fixed holdout of 200 random 999.md ads:** v1 19%, v2 20%, v3 22.5%, **v4 (3 Dec 2026) 34%** (67 of 200).
+  - **How often an answer is right** must be measured on known ads that were never used to tune the rules. Tuning sets flatter: v4 scored 40 of 41 on its tuning set but **22 of 26 (85%) on 80 untouched ads**. One of the 4 misses is probably right: the ad's number is missing from the public cadastre (a recent split). After the rules were tightened again, a fourth untouched set scored **24 of 28 (86%)**. Two of its 4 misses are probably seller typos: the found parcel matches the ad's area exactly, while the number in the text is one digit off and has the wrong area.
+  - **Georeferencing**: the screenshot is placed on the cadastre by matching its parcel-line pattern, so any marking (outline, fill or portion) maps to parcels. It adds about 7% of ads that nothing else finds.
+  - Processing is light: about half an hour a night for about 100 new ads, plus a one-time backlog of about 1–2 days on the server. Nothing is trained; the methods are rules, geometry and ready-made text recognition. Prototype code: `prototypes/parcel_finder/`.
+  - What the unsolved ads contain (rough visual count): e-Cadastru screenshot where the method declined 14%; a cadastre map marked another way (red or blue outlines, coloured fills, arrows, circles, pins) ~27%; documents, plans or drone photos with an outline ~5%; only field photos ~33%. So about two-thirds of ads contain enough to find the plot; about one-third never will from the ad alone.
+- Text recognition sometimes misreads digits: on the other platforms, only 9 of 16 numbers read were real parcels. A number counts only if the cadastre confirms it and its area matches the ad.
+- Photos print numbers as `0124301.151`, `0124301151` or `0124301 151`; all three must be read. Reading the last two doubled the correct photo answers on 320 known ads (26 → 56). Some sellers show a list of all their plots: when several listed numbers each match the ad's area, the answer is ambiguous and none is given (this took the errors from 20 to 0).
+- A number split over two lines was tested and is not used: joining lines gained 1 ad and added 6 wrong ones, because on e-Cadastru maps a sector code with a parcel label below it looks exactly like a wrapped number.
+- When methods disagree on an ad, keep the parcels the ad text states or two methods agree on.
+- **From e-Cadastru screenshots without a written number:**
+  - The map shows the sector code (7 digits, in small grey text), each parcel's label (its last 3 digits) and a scale bar. The plot for sale is outlined in green.
+  - *Label route:* the sector code plus the label inside the green outline gives the cadastral number. It is accepted only if the parcel's real shape matches the outline.
+  - *Shape route:* when no label is readable, compare the green outline, measured in metres, with every parcel in the visible sector, or near the pin if no sector code is visible. The surrounding parcel lines break ties. An answer is given only on a clear win: shape overlap of at least 0.9, a good fit with the surrounding lines and a clear gap to the runner-up.
+  - Tested on 160 999.md ads whose true parcel is known (80 to tune the rule, then 80 new ads with the rule frozen). The method answered for 17 ads and **was right all 17 times**; for the rest it gave no answer instead of guessing.
+  - The detector finds markings in any colour, drawn as an outline or a fill. Pins, arrows and small maps inside phone screenshots are not handled yet.
+  - A watermark crossing the outline (as on Proimobil) breaks it; closing the outline with its convex hull fixes this.
+
+**What an ad sells (573 999.md ads with a cadastral number in the text and a stated area):** one whole parcel 71%; several parcels whose areas add up to the ad's area 12%; one parcel listed but the ad's area is larger 7%; several listed, one matching the ad's area 4%; a **portion** of one parcel 3–4% (usually about half of it); number not in the cadastre 2%.
+- So the area check must not reject a parcel. It only classifies the sale as whole parcel, several parcels or portion. Misread digits are caught instead by checking that the parcel lies near the ad's pin.
+- Map: draw every parcel of a multi-parcel sale. For a portion, draw the parcel and say how much of it is sold (for example "6 of 12 ari"), or draw the seller's own marked portion when the screenshot can be placed on the cadastre.
+
+**Per platform (1 Dec 2026 data; photo results from samples of 8 ads, 20 for 999.md):**
+
+| Platform | Ads | Coordinates | Cadastral no. in text | Cadastre screenshots | Number read from photos |
+|---|---|---|---|---|---|
+| 999.md | 5,529 | 93%, often far off | 11% | ~15 of 20 | 5 of 20 |
+| Romanescu | 166 | 99%, site marks most as approximate (300 m) | 29% | 8 of 8 | 0 of 8 |
+| Proimobil | 385 | none | none | ~6 of 8 | 1 of 8 |
+| Carpatics | 366 | 100%, site marks them approximate | none | 8 of 8 | 4 of 8 |
+| CasaMare | 142 | 99% | 11% | 2 of 6 | 0 of 6 |
+| OkeyImobil | 72 | none found | none | ~3 of 8 | 1 of 8 |
+| Realist | 73 | 26% | none | 5 of 8 | 1 of 8 |
+| Prime Imobil | 30 | not checked | none | ~3 of 8 | not read |
+
+- The last column counts only numbers printed in one piece. Joining the sector code with the label inside the outline finds more, for example on Proimobil and Realist.
+- Every sampled Carpatics land photo carries the Proimobil watermark. Carpatics appears to republish Proimobil's listings, with higher-resolution photos that are easier to read.
+- Prime Imobil lists mostly orchards and farms, and many of its photos are stamped "VÂNDUT" (sold). The site seems to keep sold properties listed.
+- Keep our own copy of the parcels in the database instead of querying the state server live, because it sometimes returns errors.
+
+**When no parcel is found,** the ad is shown as an **approximate location with its radius** (for example "within ~300 m"), never as "not confirmed".
+
+**Satellite matching (tested 3 Dec 2026):** the state server also publishes the national **orthophoto** (aerial imagery at 20–50 cm per pixel; WMS layer `orthophoto:Ortofoto`, plus yearly layers for 2016 nationwide, 2020 centre, 2021 south and 2007 at 20 cm). It lines up exactly with the cadastre. The same reuse confirmation with AGCC is needed.
+- An ad's **top-down satellite screenshot** (including the imagery behind e-Cadastru maps) is placed on the orthophoto by matching distinctive points (roofs, roads, field edges): a coarse search ±3.2 km around the pin catches pins that are kilometres off, then a sharp tile refines it. The seller's marking then lands on cadastral parcels. **In the pipeline it adds about 6% of random ads.**
+- A placed marking is trusted only if it really outlines the answer (overlap ≥ 0.5 with one parcel, ≥ 0.8 with several). Wrong answers overlapped 0.07–0.26: the photo was placed correctly but the marking sat across a neighbour. Several parcels are accepted only if they add up to the ad's area, slivers are ignored, and pins/dots and "portion" answers are not used yet (too few right).
+- **Oblique drone shots** did not match with this method. They would need stronger (learned) matchers and remain future work.
+- **GPS coordinates** in the ad text or printed on a screenshot (Google Maps "point on map") give an exact point. Used only if the point is at least 3 m inside a parcel (not on a shared boundary) and within 1 km of the ad's pin; this adds about 2%.
+
+**Measured on 38 ads whose true parcel is known (1 Dec 2026 data):**
+- **Map pins are not reliable.** Only 10 of 37 pins fell inside the true parcel. The median distance was 206 m, and some pins were several kilometres off, even at street zoom.
+- **Street plus house number** led to the right parcel only 2 of 9 times; the address usually belongs to another parcel.
+- **The area stated in the ad** matched the cadastre in 26 of 38 ads, so area is useful as a check but cannot find the parcel on its own.
+- 38 of 40 cadastral numbers were found in the cadastre.
+
+## Duplicates
+- Grouping is automatic, with no manual review.
+- Two ads are grouped only when several signals agree: nearby location, same area, similar price and similar text.
+- Two ads matched to the same cadastral parcel is the strongest signal.
+- Location alone is never enough: 1,716 ads on 999.md sit on a spot shared with at least four other ads.
+- A group shows why it was formed and keeps each original ad, so a wrong group can be split again.
+- Accuracy is measured on a hand-checked sample of pairs.
+
+## Stack
+- Backend: Java, Spring Boot
+- Database: PostgreSQL + PostGIS
+- Frontend: React + TypeScript + MapLibre GL JS
+
+## Not doing
+Accounts, alerts, currency conversion, price prediction, ownership checks, posting ads.
+
+## Where things are
+- Collector: `../land_data`, written in Python. It works for 8 sources but is not scheduled yet.
+- Raw data: `../land_data/data/raw`, covering 17 Sep to 1 Dec 2026 (about 5 GB).
+
+## Open
+- Which open-source OCR? Compare Tesseract, PaddleOCR and docTR on the same known ads.
+- Satellite "portion" answers and pins/dots: find a reliable rule, then check it on untouched known ads.
+- Teach the screenshot detector pins, arrows and phone screenshots, and make georeferencing lock on more often. These are the biggest remaining levers.
+- When the label is read but the right sector code is not visible, try the neighbouring sectors.
+- Which platforms go into the first version? Romanescu has the most cadastral numbers per ad; CasaMare is small and has few screenshots; Carpatics mostly repeats Proimobil.
+- Share a cadastral number across the ads in a duplicate group. (untested)
+- Parcel data reuse: geodata.gov.md publishes no licence text; it lists no fees and no access constraints. Write to AGCC to confirm reuse is allowed.
+- Collector: keep it in Python and have the Java backend read its files, or rewrite it in Java?
+- Should the collector move into this folder?
+
+## Next
+1. Schedule daily collection.
+2. Create the Spring Boot project, the database schema and a 999.md loader.
+
+## Decisions
+- 2026-12-02: fresh start. This file is the reference; the older course documents are background only.
+- 2026-12-02: backend in Java (Spring Boot). Frontend in React + MapLibre, chosen for map support.
+- 2026-12-02: the map draws plot areas, not points. Real boundaries come from the state cadastre wherever the parcel can be identified.
+- 2026-12-02: cadastral numbers are read from both the ad text and the ad photos (OCR), and the parcel is also found from e-Cadastru screenshots (sector code + label, or shape matching). Only confident answers are used. When a parcel is found, its real outline is drawn.
+- 2026-12-03: ads without a found parcel are shown as an approximate location with its radius, not as "not confirmed".
+- 2026-12-03: each found sale is classified as a whole parcel, several parcels or a portion of a parcel. The ad's area classifies the sale and never rejects a parcel.
+- 2026-12-02: duplicates are grouped automatically, with no manual review. The original ads are kept inside each group.
+- 2026-12-03: ad screenshots are also matched against the national orthophoto to find the plot.
+- 2026-12-03: text recognition on the server must be open source. Apple's OCR is used only in the prototype.
+- 2026-12-03: a method's accuracy is reported only from known ads that were never used to tune it.

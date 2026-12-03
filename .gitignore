@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node
+node_modules/
+dist/
+build/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Collected data (raw listings stay outside git)
+data/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+
+# Research material (third-party photos, test outputs)
+research/
