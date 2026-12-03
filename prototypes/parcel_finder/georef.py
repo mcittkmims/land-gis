@@ -26,8 +26,11 @@ def region_parcels(x0, y0, x1, y1):
     out = []
     for f in feats:
         try:
+            code = f["properties"].get("codcadastral")
+            if not code:                          # a few features have no number (would break label matching)
+                continue
             g = shape(f["geometry"])
-            out.append((f["properties"]["codcadastral"], g if g.is_valid else g.buffer(0)))
+            out.append((code, g if g.is_valid else g.buffer(0)))
         except Exception:  # noqa: BLE001
             pass
     return out
@@ -325,6 +328,61 @@ def refine_at(T, pool, x0, y1, mpp, pad_m=30):
             best = dict(score=float(v2), second=float(ex.min()), mpp=m2,
                         x0=rx0 + loc2[0] * fw, y1=ry1 - loc2[1] * fw)
     return best
+
+
+def _area_ok(ad_area, a):
+    return bool(ad_area) and abs(a - ad_area) <= max(0.15 * ad_area, 100)
+
+
+def marked_parcels(img, geo, min_cover=0.6, ad_area=None):
+    """For a placed screenshot: which real parcel has its boundary drawn in a marking colour (not e-Cadastru yellow)?
+    Works for any outline shape (L, U, broken, with a measuring line attached). -> (code, cover, second_cover) or None"""
+    from shapely.geometry import box
+    H, W = img.shape[:2]
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    vivid = np.zeros((H, W), np.uint8)
+    for name, specs in marking.COLOURS.items():
+        if name == "green":                  # e-Cadastru draws buildings in teal-green (hue ~75): leave them out;
+            specs = [((45, 70), 90, 110)]     # thin selection lines are paler (S ~110); only boundaries are checked
+        vivid |= marking.colour_mask(hsv, specs)
+    vivid = cv2.dilate(vivid, np.ones((5, 5), np.uint8))   # tolerate a few pixels of placement error
+    x0, y1, mpp = geo["x0"], geo["y1"], geo["mpp"]
+    view = box(x0, y1 - H * mpp, x0 + W * mpp, y1)
+    pool = region_parcels(*view.bounds)
+    res = []
+    for code, g in pool:
+        if g.area < 50 or g.intersection(view).area < 0.95 * g.area:
+            continue                          # the whole parcel must be in view
+        ring = np.zeros((H, W), np.uint8)
+        for poly in ([g] if g.geom_type == "Polygon" else list(g.geoms)):
+            pts = np.array([[(x - x0) / mpp, (y1 - y) / mpp] for x, y in poly.exterior.coords], np.float32)
+            cv2.polylines(ring, [np.round(pts).astype(np.int32)], True, 1, 3)
+        n = int(ring.sum())
+        if n < 60:                            # too small on screen to judge
+            continue
+        res.append((float((ring & vivid).sum()) / n, code, ring, g.area))
+    if not res:
+        return None
+    res.sort(key=lambda r: -r[0])
+    best = res[0]
+    if best[0] < min_cover:
+        return None
+    # a runner-up counts only by the part of its boundary it does NOT share with the best parcel
+    # (a neighbour inside an L-shaped plot shares most of its edges with it)
+    shared = cv2.dilate(best[2], np.ones((7, 7), np.uint8))
+    second, second_area = 0.0, None
+    for cov, code, ring, area in res[1:]:
+        if cov < 0.3:
+            break
+        own = ring & (1 - shared)
+        if own.sum() >= 30:
+            c2 = float((own & vivid).sum()) / own.sum()
+            if c2 > second:
+                second, second_area = c2, area
+    # a close runner-up is tolerated only when the ad's area picks the best parcel and not the runner-up
+    if second < 0.5 * best[0] or (_area_ok(ad_area, best[3]) and not _area_ok(ad_area, second_area)):
+        return best[1], round(best[0], 2), round(second, 2)
+    return None
 
 
 def to_ground(geo, poly_px):

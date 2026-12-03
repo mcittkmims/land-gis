@@ -13,24 +13,32 @@ import pf2  # noqa: E402
 UNIT = {"UNIT_ARE": 100, "UNIT_HECTARE": 10000, "UNIT_SQUARE_METER": 1, "UNIT_M2": 1}
 
 
+RAW = "/Users/avremere/Documents/teza/land_data/data/raw"
+
+
+def parse_detail(f):
+    adv = (json.load(open(f)).get("data") or {}).get("advert") or {}
+    fe = {}
+    for g in adv.get("groups") or []:
+        for c in g.get("controls") or []:
+            ft = c.get("feature") or {}
+            fe[ft.get("id")] = ft.get("value")
+    a = fe.get(245)
+    return dict(
+        id=str(adv.get("id")),
+        area=a["value"] * UNIT[a["unit"]] if isinstance(a, dict) and a.get("unit") in UNIT and a.get("value") else None,
+        pin=fe.get(3) if isinstance(fe.get(3), dict) and "lat" in fe.get(3) else None,
+        locality=bool(fe.get(8)), text=json.dumps(adv, ensure_ascii=False),
+        imgs=fe.get(14) if isinstance(fe.get(14), list) else [])
+
+
 def load_snapshot(snap):
     ads = {}
     for f in sorted(glob.glob(f"{snap}/999/details/*.json")):
         if f.endswith(".meta.json"):
             continue
-        adv = (json.load(open(f)).get("data") or {}).get("advert") or {}
-        fe = {}
-        for g in adv.get("groups") or []:
-            for c in g.get("controls") or []:
-                ft = c.get("feature") or {}
-                fe[ft.get("id")] = ft.get("value")
-        a = fe.get(245)
-        ads[str(adv.get("id"))] = dict(
-            id=str(adv.get("id")),
-            area=a["value"] * UNIT[a["unit"]] if isinstance(a, dict) and a.get("unit") in UNIT and a.get("value") else None,
-            pin=fe.get(3) if isinstance(fe.get(3), dict) and "lat" in fe.get(3) else None,
-            locality=bool(fe.get(8)), text=json.dumps(adv, ensure_ascii=False),
-            imgs=fe.get(14) if isinstance(fe.get(14), list) else [])
+        ad = parse_detail(f)
+        ads[ad["id"]] = ad
     return ads
 
 
@@ -50,7 +58,8 @@ def precision(snap, S, sets=("gt", "val")):
     by_route = {}
     for gtfile in [f"{S}/{n}_photos/gt.json" for n in sets]:
         for g in json.load(open(gtfile)):
-            ad = dict(ads[g["id"]], files=g["files"])
+            src = parse_detail(os.path.join(RAW, g["detail"])) if g.get("detail") else ads[g["id"]]
+            ad = dict(src, files=g["files"])
             truth = set(pf2.text_codes(ad["text"]))
             found = pf2.find_parcels(ad, ocr, use_text=False)
             tally["ads"] += 1

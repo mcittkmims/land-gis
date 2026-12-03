@@ -289,8 +289,10 @@ def georef_codes(path, items, ad):
     if not ((a >= 3 and a >= 0.6 * n) or (geo["score"] <= 1.5 and geo["second"] >= 2 * geo["score"])):
         return []
     marks = marking.find_markings(img)
+    boundary = lambda: ([(r[0], "whole")] if os.environ.get("PF_G_BOUNDARY", "1") == "1" and
+                        (r := georef.marked_parcels(img, geo, ad_area=ad.get("area"))) else [])
     if not marks:
-        return []
+        return boundary()
     if os.environ.get("PF_G_ALLMARKS", "1") != "1":
         marks = marks[:1]                                              # v4: strongest marking only
     for k, m in enumerate(marks):
@@ -317,4 +319,4 @@ def georef_codes(path, items, ad):
             if gp.intersection(u).area / max(gp.union(u).area, 1e-9) < (0.5 if kind == "whole" else 0.8):
                 continue
         return [(c, kind) for c in codes]
-    return []
+    return boundary()                     # no candidate shape worked: look for a parcel whose boundary is drawn
