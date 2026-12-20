@@ -1,0 +1,277 @@
+<mxfile host="app.diagrams.net" agent="land-gis" version="24.0.0">
+  <diagram id="page1" name="1 The whole system">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0" adaptiveColors="auto">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="p1_title" value="1. The whole system (proposal)" style="text;html=1;align=left;verticalAlign=middle;fontSize=20;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="800" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_zA" value="Every night  ·  Python  ·  writes to the database" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;arcSize=4;container=1;collapsible=0;verticalAlign=top;align=left;spacingLeft=14;spacingTop=8;fontSize=14;fontStyle=1;fillColor=#f4f8ff;strokeColor=#6c8ebf;fontColor=#3b5f8f;" vertex="1" parent="1">
+          <mxGeometry x="40" y="70" width="1090" height="230" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_portals" value="&lt;b&gt;Land-ad portals&lt;/b&gt;&lt;br&gt;999.md, Proimobil,&lt;br&gt;CasaMare and others" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;arcSize=12;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;" vertex="1" parent="p1_zA">
+          <mxGeometry x="30" y="70" width="170" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_collector" value="&lt;b&gt;1. Collector&lt;/b&gt;&lt;br&gt;downloads the ads&lt;br&gt;and their photos" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;arcSize=12;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="p1_zA">
+          <mxGeometry x="260" y="70" width="170" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_raw" value="&lt;b&gt;Raw files&lt;/b&gt;&lt;br&gt;one folder per day" style="shape=document;whiteSpace=wrap;html=1;boundedLbl=1;size=0.2;fontSize=13;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="p1_zA">
+          <mxGeometry x="490" y="70" width="150" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_proc" value="&lt;b&gt;2. Processing&lt;/b&gt;&lt;br&gt;clean the values&lt;br&gt;find the plot&lt;br&gt;group duplicates" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;arcSize=12;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="p1_zA">
+          <mxGeometry x="700" y="70" width="190" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_agcc" value="&lt;b&gt;State cadastre&lt;/b&gt;&lt;br&gt;parcel outlines and aerial imagery&lt;br&gt;&lt;i&gt;(our own copy)&lt;/i&gt;" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;arcSize=12;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;" vertex="1" parent="p1_zA">
+          <mxGeometry x="940" y="70" width="130" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_db" value="&lt;b&gt;Database&lt;/b&gt;&lt;br&gt;PostgreSQL + PostGIS&lt;br&gt;ads · price history&lt;br&gt;parcels · duplicates" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=14;fontSize=13;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="735" y="345" width="200" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_note" value="&lt;b&gt;The idea&lt;/b&gt;&lt;br&gt;The two halves share only the database.&lt;br&gt;If a night's processing fails, the website keeps working with yesterday's data." style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;size=14;fontSize=13;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=8;fillColor=#fffbe6;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="70" y="355" width="520" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_zB" value="Always on  ·  the website  ·  only reads from the database" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;arcSize=4;container=1;collapsible=0;verticalAlign=top;align=left;spacingLeft=14;spacingTop=8;fontSize=14;fontStyle=1;fillColor=#f3faf2;strokeColor=#82b366;fontColor=#4d7a3a;" vertex="1" parent="1">
+          <mxGeometry x="40" y="530" width="1090" height="230" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_buyer" value="Buyer" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fontSize=13;" vertex="1" parent="p1_zB">
+          <mxGeometry x="80" y="75" width="40" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_front" value="&lt;b&gt;Frontend&lt;/b&gt;&lt;br&gt;React + MapLibre&lt;br&gt;map, list, compare,&lt;br&gt;shortlist" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;arcSize=12;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="p1_zB">
+          <mxGeometry x="260" y="70" width="190" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_back" value="&lt;b&gt;Backend&lt;/b&gt;&lt;br&gt;Java, Spring Boot&lt;br&gt;search, map data,&lt;br&gt;price history" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;arcSize=12;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="p1_zB">
+          <mxGeometry x="700" y="70" width="190" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_admin" value="Admin" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fontSize=13;" vertex="1" parent="p1_zB">
+          <mxGeometry x="1020" y="75" width="40" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_e0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="p1_zA" source="p1_portals" target="p1_collector">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_e1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="p1_zA" source="p1_collector" target="p1_raw">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_e2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="p1_zA" source="p1_raw" target="p1_proc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_e3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="p1_zA" source="p1_agcc" target="p1_proc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_e4" value="writes" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="1" source="p1_proc" target="p1_db">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_e5" value="reads" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="1" source="p1_back" target="p1_db">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_e6" value="opens the site" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="p1_zB" source="p1_buyer" target="p1_front">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_e7" value="asks for the ads in view" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="p1_zB" source="p1_front" target="p1_back">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_e8" value="checks imports" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="p1_zB" source="p1_admin" target="p1_back">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="page2" name="2 Each night">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0" adaptiveColors="auto">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="p2_title" value="2. What happens each night (proposal)" style="text;html=1;align=left;verticalAlign=middle;fontSize=20;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="800" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_copies" value="&lt;b&gt;Our own copies&lt;/b&gt;&lt;br&gt;parcels and aerial imagery" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;arcSize=12;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="460" y="80" width="220" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_s1" value="&lt;b&gt;1. Collect&lt;/b&gt;&lt;br&gt;Download today's ads and photos from every portal." style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;arcSize=12;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="40" y="200" width="180" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_s2" value="&lt;b&gt;2. Load&lt;/b&gt;&lt;br&gt;Area to m² (original kept). Price as published. Is the ad new, changed or gone?" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;arcSize=12;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="260" y="200" width="180" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_s3" value="&lt;b&gt;3. Find the plot&lt;/b&gt;&lt;br&gt;Only new or changed ads. Number in the text, photos, screenshots, aerial matching." style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;arcSize=12;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="480" y="200" width="180" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_s4" value="&lt;b&gt;4. Group duplicates&lt;/b&gt;&lt;br&gt;Same parcel, or location, area, price and text all agree." style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;arcSize=12;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="700" y="200" width="180" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_s5" value="&lt;b&gt;5. Record the run&lt;/b&gt;&lt;br&gt;How many ads were seen, new, changed or failed." style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;arcSize=12;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="920" y="200" width="180" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_zDB" value="Database" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;arcSize=4;container=1;collapsible=0;verticalAlign=top;align=left;spacingLeft=14;spacingTop=8;fontSize=14;fontStyle=1;fillColor=#fffdf3;strokeColor=#d6b656;fontColor=#8a6d1a;" vertex="1" parent="1">
+          <mxGeometry x="240" y="415" width="880" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_o1" value="&lt;b&gt;Raw files&lt;/b&gt;&lt;br&gt;kept unchanged" style="shape=document;whiteSpace=wrap;html=1;boundedLbl=1;size=0.2;fontSize=13;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="40" y="458" width="180" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_o2" value="&lt;b&gt;listing&lt;/b&gt;&lt;br&gt;&lt;b&gt;listing_change&lt;/b&gt;&lt;br&gt;the price history" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;arcSize=12;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="p2_zDB">
+          <mxGeometry x="20" y="45" width="180" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_o3" value="&lt;b&gt;listing_parcel&lt;/b&gt;&lt;br&gt;parcel, method, date" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;arcSize=12;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="p2_zDB">
+          <mxGeometry x="240" y="45" width="180" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_o4" value="&lt;b&gt;duplicate_group&lt;/b&gt;&lt;br&gt;members and reason" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;arcSize=12;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="p2_zDB">
+          <mxGeometry x="460" y="45" width="180" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_o5" value="&lt;b&gt;import_run&lt;/b&gt;&lt;br&gt;shown on the admin page" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;arcSize=12;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="p2_zDB">
+          <mxGeometry x="680" y="45" width="180" height="76" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_note" value="&lt;b&gt;Notes&lt;/b&gt;&lt;br&gt;• Step 3 is the heavy one: about 1.3 minutes per ad on the Mac (measured), so about 2 hours for 100 new ads.&lt;br&gt;• Step 3 skips ads it has already processed. Each match is stored with the finder's version, so a better version can redo old ads.&lt;br&gt;• If a step fails, the website keeps showing yesterday's data and the admin page shows the failure." style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;size=14;fontSize=13;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=8;fillColor=#fffbe6;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="40" y="600" width="1080" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_e0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="1" source="p2_s1" target="p2_s2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_e1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="1" source="p2_s2" target="p2_s3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_e2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="1" source="p2_s3" target="p2_s4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_e3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="1" source="p2_s4" target="p2_s5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_e4" value="writes" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="1" source="p2_s1" target="p2_o1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_e5" value="writes" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="1" source="p2_s2" target="p2_o2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_e6" value="writes" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="1" source="p2_s3" target="p2_o3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_e7" value="writes" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="1" source="p2_s4" target="p2_o4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_e8" value="writes" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="1" source="p2_s5" target="p2_o5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_e9" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="1" source="p2_copies" target="p2_s3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="page3" name="3 The data">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0" adaptiveColors="auto">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="p3_title" value="3. What is stored (proposal)" style="text;html=1;align=left;verticalAlign=middle;fontSize=20;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="800" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="p3_change" value="&lt;b&gt;listing_change&lt;/b&gt;&lt;br&gt;&lt;i&gt;the price history&lt;/i&gt;&lt;hr&gt;• listing&lt;br&gt;• date&lt;br&gt;• what changed: price, text or status&lt;br&gt;• old value, new value" style="rounded=0;whiteSpace=wrap;html=1;fontSize=12;align=left;verticalAlign=top;spacingLeft=10;spacingRight=8;spacingTop=6;fillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="40" y="145" width="280" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="p3_listing" value="&lt;b&gt;listing&lt;/b&gt;&lt;br&gt;&lt;i&gt;one ad on one portal&lt;/i&gt;&lt;hr&gt;• portal, ad number, link&lt;br&gt;• title, text, photos&lt;br&gt;• area in m², plus the original value&lt;br&gt;• price and currency as published&lt;br&gt;• map pin and its radius&lt;br&gt;• location kind: exact parcel, portion, approximate or village only&lt;br&gt;• first seen, last seen, still active" style="rounded=0;whiteSpace=wrap;html=1;fontSize=12;align=left;verticalAlign=top;spacingLeft=10;spacingRight=8;spacingTop=6;fillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="440" y="90" width="290" height="260" as="geometry" />
+        </mxCell>
+        <mxCell id="p3_lp" value="&lt;b&gt;listing_parcel&lt;/b&gt;&lt;br&gt;&lt;i&gt;the plot an ad sells&lt;/i&gt;&lt;hr&gt;• listing&lt;br&gt;• parcel&lt;br&gt;• method: text, photo, screenshot, aerial matching&lt;br&gt;• sale type: whole, several or portion&lt;br&gt;• finder version, date" style="rounded=0;whiteSpace=wrap;html=1;fontSize=12;align=left;verticalAlign=top;spacingLeft=10;spacingRight=8;spacingTop=6;fillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="850" y="125" width="280" height="190" as="geometry" />
+        </mxCell>
+        <mxCell id="p3_parcel" value="&lt;b&gt;parcel&lt;/b&gt;&lt;br&gt;&lt;i&gt;copy of the state cadastre&lt;/i&gt;&lt;hr&gt;• cadastral number&lt;br&gt;• outline&lt;br&gt;• area, land use&lt;br&gt;• snapshot date" style="rounded=0;whiteSpace=wrap;html=1;fontSize=12;align=left;verticalAlign=top;spacingLeft=10;spacingRight=8;spacingTop=6;fillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="850" y="430" width="280" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="p3_group" value="&lt;b&gt;duplicate_group&lt;/b&gt;&lt;br&gt;&lt;i&gt;several ads, one plot&lt;/i&gt;&lt;hr&gt;• member listings&lt;br&gt;• reason for grouping" style="rounded=0;whiteSpace=wrap;html=1;fontSize=12;align=left;verticalAlign=top;spacingLeft=10;spacingRight=8;spacingTop=6;fillColor=#ffffff;strokeColor=#6c8ebf;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="440" y="470" width="290" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="p3_run" value="&lt;b&gt;import_run&lt;/b&gt;&lt;br&gt;&lt;i&gt;for the admin page&lt;/i&gt;&lt;hr&gt;• date, portal&lt;br&gt;• ads seen, new, changed&lt;br&gt;• failures" style="rounded=0;whiteSpace=wrap;html=1;fontSize=12;align=left;verticalAlign=top;spacingLeft=10;spacingRight=8;spacingTop=6;fillColor=#ffffff;strokeColor=#999999;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="40" y="470" width="280" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="p3_note" value="&lt;b&gt;The one rule in the data&lt;/b&gt;&lt;br&gt;Every value keeps its source and date. An ad's location kind is stored, so the map never shows more certainty than the data has: a solid outline for a found parcel, a circle with its radius for an approximate place." style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;size=14;fontSize=13;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=8;fillColor=#fffbe6;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="40" y="670" width="1090" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="p3_e0" value="has many" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;startArrow=ERone;startFill=0;endArrow=ERmany;endFill=0;startSize=10;endSize=10;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="1" source="p3_listing" target="p3_change">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p3_e1" value="has 0, 1 or several" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;startArrow=ERone;startFill=0;endArrow=ERmany;endFill=0;startSize=10;endSize=10;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="1" source="p3_listing" target="p3_lp">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p3_e2" value="can be in several ads" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;startArrow=ERone;startFill=0;endArrow=ERmany;endFill=0;startSize=10;endSize=10;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="1" source="p3_parcel" target="p3_lp">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p3_e3" value="groups several" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;startArrow=ERone;startFill=0;endArrow=ERmany;endFill=0;startSize=10;endSize=10;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="1" source="p3_group" target="p3_listing">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="page4" name="4 Where it runs">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0" adaptiveColors="auto">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="p4_title" value="4. Where each part runs (proposal)" style="text;html=1;align=left;verticalAlign=middle;fontSize=20;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="800" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_zM" value="Your Mac  ·  or any computer with a graphics chip" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;arcSize=4;container=1;collapsible=0;verticalAlign=top;align=left;spacingLeft=14;spacingTop=8;fontSize=14;fontStyle=1;fillColor=#f4f8ff;strokeColor=#6c8ebf;fontColor=#3b5f8f;" vertex="1" parent="1">
+          <mxGeometry x="40" y="80" width="440" height="430" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_collector" value="&lt;b&gt;Collector&lt;/b&gt;&lt;br&gt;every day" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;arcSize=12;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="p4_zM">
+          <mxGeometry x="30" y="60" width="170" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_raw" value="&lt;b&gt;Raw files&lt;/b&gt;" style="shape=document;whiteSpace=wrap;html=1;boundedLbl=1;size=0.2;fontSize=13;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="p4_zM">
+          <mxGeometry x="240" y="55" width="170" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_proc" value="&lt;b&gt;Processing&lt;/b&gt;&lt;br&gt;with the parcel finder" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;arcSize=12;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="p4_zM">
+          <mxGeometry x="240" y="190" width="170" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_parcels" value="&lt;b&gt;Parcels&lt;/b&gt;&lt;br&gt;working copy" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;arcSize=12;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="p4_zM">
+          <mxGeometry x="30" y="195" width="170" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_imagery" value="&lt;b&gt;Aerial imagery&lt;/b&gt;&lt;br&gt;29 GB, our copy" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;arcSize=12;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="p4_zM">
+          <mxGeometry x="240" y="330" width="170" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_zS" value="Server  ·  Docker Compose  ·  always on" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;arcSize=4;container=1;collapsible=0;verticalAlign=top;align=left;spacingLeft=14;spacingTop=8;fontSize=14;fontStyle=1;fillColor=#f3faf2;strokeColor=#82b366;fontColor=#4d7a3a;" vertex="1" parent="1">
+          <mxGeometry x="620" y="80" width="510" height="430" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_db" value="&lt;b&gt;Database&lt;/b&gt;&lt;br&gt;PostgreSQL + PostGIS" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=14;fontSize=13;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="p4_zS">
+          <mxGeometry x="160" y="50" width="190" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_back" value="&lt;b&gt;Backend&lt;/b&gt;&lt;br&gt;Spring Boot" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;arcSize=12;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="p4_zS">
+          <mxGeometry x="290" y="300" width="190" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_front" value="&lt;b&gt;Frontend files&lt;/b&gt;&lt;br&gt;the React app" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;arcSize=12;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="p4_zS">
+          <mxGeometry x="30" y="300" width="190" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_zB" value="Buyer's phone or computer" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;arcSize=4;container=1;collapsible=0;verticalAlign=top;align=left;spacingLeft=14;spacingTop=8;fontSize=14;fontStyle=1;fillColor=#fafafa;strokeColor=#999999;fontColor=#555555;" vertex="1" parent="1">
+          <mxGeometry x="620" y="560" width="510" height="170" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_browser" value="&lt;b&gt;Browser&lt;/b&gt;&lt;br&gt;map and list" style="rounded=1;whiteSpace=wrap;html=1;fontSize=13;arcSize=12;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#333333;" vertex="1" parent="p4_zB">
+          <mxGeometry x="160" y="60" width="190" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_note" value="&lt;b&gt;Why split it this way&lt;/b&gt;&lt;br&gt;• The finder took about 1.3 minutes per ad on the Mac (measured). A server without a graphics chip was not measured and is expected to be slower.&lt;br&gt;• The server then does not need the 29 GB of imagery.&lt;br&gt;• For the thesis demo, everything can also run on one machine." style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;size=14;fontSize=13;align=left;verticalAlign=top;spacingLeft=12;spacingRight=12;spacingTop=8;fillColor=#fffbe6;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="40" y="560" width="440" height="170" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_e0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="p4_zM" source="p4_collector" target="p4_raw">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_e1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="p4_zM" source="p4_raw" target="p4_proc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_e2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="p4_zM" source="p4_imagery" target="p4_proc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_e3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="p4_zM" source="p4_parcels" target="p4_proc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_e4" value="writes the results" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="1" source="p4_proc" target="p4_db">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_e5" value="reads" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="p4_zS" source="p4_back" target="p4_db">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_e6" value="loads the app" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="1" source="p4_browser" target="p4_front">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_e7" value="asks for data" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=12;labelBackgroundColor=#ffffff;strokeColor=#444444;" edge="1" parent="1" source="p4_browser" target="p4_back">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

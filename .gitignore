@@ -20,6 +20,12 @@ build/
 # Collected data (raw listings stay outside git)
 data/
 
+# Java / Maven / Gradle
+target/
+.gradle/
+*.jar
+!gradle-wrapper.jar
+
 # OS / editors
 .DS_Store
 .idea/
