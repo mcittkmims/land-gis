@@ -194,8 +194,9 @@ def _insert_listing(
     lat: float = 47.0100,
     location_kind: str = "approximate",
     active: bool = True,
+    external_id: Optional[str] = None,
 ) -> int:
-    ext_id = uuid.uuid4().hex[:16]
+    ext_id = external_id or uuid.uuid4().hex[:16]
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -566,3 +567,67 @@ class TestDeduplicateIntegration:
         # Conflicting direct parcel sets (p1 vs p2) must prevent propagation to B.
         assert _parcels_for_listing(tx_conn, b) == []
         assert _location_kind(tx_conn, b) == "approximate"
+
+    def test_portal_link_groups_and_propagates_parcel(self, tx_conn):
+        p1 = _insert_parcel(tx_conn, f"TDDP{uuid.uuid4().hex[:8]}")
+        src_portal = f"td_pro_{uuid.uuid4().hex[:6]}"
+        dst_portal = f"td_999_{uuid.uuid4().hex[:6]}"
+        dst_ext = f"ext-{uuid.uuid4().hex[:8]}"
+        bad_ext = f"bad-{uuid.uuid4().hex[:8]}"
+
+        dst = _insert_listing(
+            tx_conn,
+            portal=dst_portal,
+            external_id=dst_ext,
+            area_m2=1000,
+            price=50000,
+            lat=47.0600,
+        )
+        _link_direct_parcel(tx_conn, dst, p1, "whole")
+
+        src = _insert_listing(
+            tx_conn,
+            portal=src_portal,
+            area_m2=1000,
+            price=50000,
+            lat=None,
+            location_kind="village",
+        )
+        with tx_conn.cursor() as cur:
+            cur.execute(
+                "UPDATE listing SET external_links = %s::jsonb WHERE id = %s",
+                (json.dumps({dst_portal: dst_ext}), src),
+            )
+
+        # Area mismatch (>15%) must NOT merge even with explicit portal_link.
+        bad_dst = _insert_listing(
+            tx_conn,
+            portal=dst_portal,
+            external_id=bad_ext,
+            area_m2=5000,
+            price=50000,
+            lat=47.0700,
+        )
+        bad_src = _insert_listing(
+            tx_conn,
+            portal=src_portal,
+            area_m2=800,
+            price=50000,
+            lat=None,
+            location_kind="village",
+        )
+        with tx_conn.cursor() as cur:
+            cur.execute(
+                "UPDATE listing SET external_links = %s::jsonb WHERE id = %s",
+                (json.dumps({dst_portal: bad_ext}), bad_src),
+            )
+
+        stats = dedup.deduplicate(tx_conn, manage_transaction=False)
+        assert stats["portal_link_pairs"] >= 1
+
+        groups = _groups_for_ids(tx_conn, [src, dst])
+        assert len(groups) == 1
+        assert f"portal_link({src_portal}->{dst_portal})" in groups[0][1]
+        assert _parcels_for_listing(tx_conn, src) == [(p1, "duplicate_group", "whole")]
+        assert _location_kind(tx_conn, src) == "exact_parcel"
+        assert _groups_for_ids(tx_conn, [bad_src, bad_dst]) == []

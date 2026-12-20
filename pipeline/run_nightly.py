@@ -121,14 +121,17 @@ def _step_collect(
     return Path(snapshot_root), state
 
 
-def _step_load_listings(snapshot_dir: Path, portal: str) -> Any:
+def _step_load_listings(snapshot_dir: Path, portals: Sequence[str]) -> dict[str, Any]:
     from . import load_listings as load_mod
 
     if not snapshot_dir.is_dir():
         raise FileNotFoundError(f"Snapshot directory does not exist: {snapshot_dir}")
     conn = get_conn()
     try:
-        return load_mod.load_snapshot(conn, snapshot_dir=snapshot_dir, portal=portal)
+        out: dict[str, Any] = {}
+        for portal in portals:
+            out[portal] = load_mod.load_snapshot(conn, snapshot_dir=snapshot_dir, portal=portal)
+        return out
     finally:
         conn.close()
 
@@ -184,17 +187,18 @@ def run_nightly(args: argparse.Namespace) -> dict[str, Any]:
         }
 
     # 2. Load listings
+    portals = list(args.portals) if getattr(args, "portals", None) else [args.portal]
     if snapshot_dir is None:
-        snapshot_dir = find_latest_snapshot(raw_dir, portal=args.portal)
+        snapshot_dir = find_latest_snapshot(raw_dir, portal=portals[0])
         if snapshot_dir is None:
             raise FileNotFoundError(
-                f"No complete snapshot found for portal '{args.portal}' in {raw_dir}"
+                f"No complete snapshot found for portal '{portals[0]}' in {raw_dir}"
             )
         log.info("Selected latest snapshot: %s", snapshot_dir)
 
     summary["load_listings"] = _run_step(
         "load_listings",
-        lambda: _step_load_listings(snapshot_dir=snapshot_dir, portal=args.portal),
+        lambda: _step_load_listings(snapshot_dir=snapshot_dir, portals=portals),
     )
 
     # 3. Find parcels
@@ -241,15 +245,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Root directory of raw snapshots (default: pipeline.config.RAW_DATA_DIR).",
     )
     parser.add_argument(
-        "--portal",
-        default="999",
-        help="Portal name to load from the snapshot (default: 999).",
+        "--portals",
+        nargs="+",
+        default=["999", "proimobil", "casamare"],
+        help="Portals to load from the snapshot (default: 999 proimobil casamare).",
     )
     parser.add_argument(
         "--sources",
         nargs="+",
-        default=["999"],
-        help="Sources passed to collect (default: 999).",
+        default=["999", "proimobil", "casamare"],
+        help="Sources passed to collect (default: 999 proimobil casamare).",
     )
     parser.add_argument(
         "--text-only",

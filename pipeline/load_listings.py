@@ -190,7 +190,8 @@ def load_snapshot(
                             area_m2, area_original, price, currency,
                             pin_geom, approx_radius_m, location_kind, locality,
                             first_seen_at, last_seen_at, active,
-                            finder_version, content_hash, district, commune, pin_zoom
+                            finder_version, content_hash, district, commune, pin_zoom,
+                            external_links
                         ) VALUES (
                             %s, %s, %s, %s, %s, %s,
                             %s, %s, %s, %s,
@@ -201,7 +202,8 @@ def load_snapshot(
                             END,
                             %s, %s, %s,
                             %s, %s, TRUE,
-                            NULL, %s, %s, %s, %s
+                            NULL, %s, %s, %s, %s,
+                            %s
                         )
                         """,
                         (
@@ -228,6 +230,7 @@ def load_snapshot(
                             ad["district"],
                             ad["commune"],
                             ad["pin_zoom"],
+                            Json(ad.get("external_links") or {}),
                         ),
                     )
                     inserted += 1
@@ -288,6 +291,7 @@ def load_snapshot(
                         ad["district"],
                         ad["commune"],
                         ad["pin_zoom"],
+                        Json(ad.get("external_links") or {}),
                         listing_id,
                     )
                 )
@@ -320,7 +324,8 @@ def load_snapshot(
                         content_hash = %s,
                         district = %s,
                         commune = %s,
-                        pin_zoom = %s
+                        pin_zoom = %s,
+                        external_links = %s
                     WHERE id = %s
                     """,
                     updates_to_apply,
@@ -421,7 +426,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--portal",
         default="999",
-        help="Portal key to load (default: 999).",
+        help="Portal key to load, comma-separated list, or 'all' (default: 999).",
     )
     parser.add_argument(
         "--last",
@@ -437,27 +442,56 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _resolve_portals(portal_arg: str) -> list[str]:
+    if portal_arg.strip().lower() == "all":
+        return list(PARSERS.keys())
+    return [p.strip() for p in portal_arg.split(",") if p.strip()]
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     args = _build_parser().parse_args(argv)
+    portals = _resolve_portals(args.portal)
     conn = get_conn()
     try:
         if args.snapshot is not None:
-            result = load_snapshot(
-                conn,
-                args.snapshot,
-                portal=args.portal,
-                include_partial=args.include_partial,
-            )
-            print(json.dumps(result, indent=2, ensure_ascii=False))
+            if len(portals) == 1:
+                output: Any = load_snapshot(
+                    conn,
+                    args.snapshot,
+                    portal=portals[0],
+                    include_partial=args.include_partial,
+                )
+            else:
+                output = [
+                    load_snapshot(
+                        conn,
+                        args.snapshot,
+                        portal=p,
+                        include_partial=args.include_partial,
+                    )
+                    for p in portals
+                ]
         else:
-            results = load_all_snapshots(
-                conn,
-                args.all_from,
-                portal=args.portal,
-                last=args.last,
-                include_partial=args.include_partial,
-            )
-            print(json.dumps(results, indent=2, ensure_ascii=False))
+            if len(portals) == 1:
+                output = load_all_snapshots(
+                    conn,
+                    args.all_from,
+                    portal=portals[0],
+                    last=args.last,
+                    include_partial=args.include_partial,
+                )
+            else:
+                output = {
+                    p: load_all_snapshots(
+                        conn,
+                        args.all_from,
+                        portal=p,
+                        last=args.last,
+                        include_partial=args.include_partial,
+                    )
+                    for p in portals
+                }
+        print(json.dumps(output, indent=2, ensure_ascii=False))
     finally:
         conn.close()
     return 0

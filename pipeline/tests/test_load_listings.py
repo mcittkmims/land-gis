@@ -458,3 +458,53 @@ def test_discover_snapshots_real_archive():
         src = manifest["sources"]["999"]
         assert src["status"] == "complete"
         assert src["pagination_complete"] is True
+
+
+def test_external_links_persisted_on_insert_and_update(db_conn, tmp_path, monkeypatch):
+    import pipeline.load_listings as ll
+
+    ext_portal = "test_extlink"
+    try:
+        raw_path = tmp_path / "ext_raw.json"
+        raw_path.write_text(
+            json.dumps(_make_advert("1", price={"unit": "UNIT_EUR", "value": 50000}, photos=["a.jpg"])),
+            encoding="utf-8",
+        )
+        ad_v1 = portal_999.parse_detail_file(raw_path)
+        assert ad_v1 is not None
+        ad_v1["portal"] = ext_portal
+        ad_v1["external_links"] = {"999": "105933479"}
+        snap1 = _write_snapshot(tmp_path, "el1", "2026-12-01T10:00:00+00:00", [])
+        m1 = json.loads((snap1 / "manifest.json").read_text(encoding="utf-8"))
+        m1["sources"] = {ext_portal: {"status": "complete", "pagination_complete": True}}
+        (snap1 / "manifest.json").write_text(json.dumps(m1), encoding="utf-8")
+
+        monkeypatch.setitem(ll.PARSERS, ext_portal, lambda _d: [ad_v1])
+        ll.load_snapshot(db_conn, snap1, portal=ext_portal)
+
+        with db_conn.cursor() as cur:
+            cur.execute(
+                "SELECT external_links FROM listing WHERE portal = %s AND external_id = '1'",
+                (ext_portal,),
+            )
+            assert cur.fetchone()[0] == {"999": "105933479"}
+
+        ad_v2 = dict(ad_v1, external_links={"999": "105999999"})
+        snap2 = _write_snapshot(tmp_path, "el2", "2026-12-02T10:00:00+00:00", [])
+        m2 = json.loads((snap2 / "manifest.json").read_text(encoding="utf-8"))
+        m2["sources"] = {ext_portal: {"status": "complete", "pagination_complete": True}}
+        (snap2 / "manifest.json").write_text(json.dumps(m2), encoding="utf-8")
+
+        monkeypatch.setitem(ll.PARSERS, ext_portal, lambda _d: [ad_v2])
+        ll.load_snapshot(db_conn, snap2, portal=ext_portal)
+
+        with db_conn.cursor() as cur:
+            cur.execute(
+                "SELECT external_links FROM listing WHERE portal = %s AND external_id = '1'",
+                (ext_portal,),
+            )
+            assert cur.fetchone()[0] == {"999": "105999999"}
+    finally:
+        with db_conn.cursor() as cur:
+            cur.execute("DELETE FROM listing WHERE portal = %s", (ext_portal,))
+        db_conn.commit()

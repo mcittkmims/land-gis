@@ -215,6 +215,7 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
         "groups": 0,
         "grouped_listings": 0,
         "tier1_pairs": 0,
+        "portal_link_pairs": 0,
         "tier2_pairs": 0,
         "propagated_listings": 0,
     }
@@ -240,7 +241,8 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
         # Load active listings.
         cur.execute(
             """
-            SELECT id, title, description, photos, area_m2, price, currency, location_kind
+            SELECT id, portal, external_id, title, description, photos,
+                   area_m2, price, currency, location_kind, external_links
             FROM listing
             WHERE active = TRUE
             ORDER BY id
@@ -249,12 +251,40 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
         areas: dict[int, Optional[float]] = {}
         tokens_by_id: dict[int, set[str]] = {}
         photos_by_id: dict[int, set[str]] = {}
+        portal_by_id: dict[int, str] = {}
+        by_key: dict[tuple[str, str], int] = {}
+        ext_links_by_id: dict[int, dict[str, str]] = {}
         for row in cur.fetchall():
-            lid, title, description, photos, area_m2, _price, _currency, _loc_kind = row
+            (
+                lid,
+                portal,
+                external_id,
+                title,
+                description,
+                photos,
+                area_m2,
+                _price,
+                _currency,
+                _loc_kind,
+                ext_links,
+            ) = row
             areas[lid] = float(area_m2) if area_m2 is not None else None
             combined_text = f"{title or ''} {description or ''}"
             tokens_by_id[lid] = normalize_tokens(combined_text)
             photos_by_id[lid] = photo_basenames(photos)
+            portal_by_id[lid] = portal
+            by_key[(portal, str(external_id))] = lid
+            if isinstance(ext_links, str):
+                try:
+                    ext_links = json.loads(ext_links)
+                except ValueError:
+                    ext_links = {}
+            if isinstance(ext_links, dict) and ext_links:
+                ext_links_by_id[lid] = {
+                    str(k): str(v).strip()
+                    for k, v in ext_links.items()
+                    if k and v is not None and str(v).strip()
+                }
 
         # Load direct (non-propagated) parcel matches for active listings.
         cur.execute(
@@ -293,6 +323,35 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
                 ):
                     uf.union(a_id, b_id, "same_parcel")
                     stats["tier1_pairs"] += 1
+
+        # Step B2: Explicit cross-portal links (e.g. Proimobil -> 999.md ID).
+        seen_portal_pairs: set[tuple[int, int]] = set()
+        for a_id, links in ext_links_by_id.items():
+            a_portal = portal_by_id[a_id]
+            for target_portal, target_ext_id in links.items():
+                b_id = by_key.get((target_portal, target_ext_id))
+                if b_id is None or b_id == a_id:
+                    continue
+                pair_key = (min(a_id, b_id), max(a_id, b_id))
+                if pair_key in seen_portal_pairs:
+                    continue
+                a_direct = direct_map.get(a_id)
+                b_direct = direct_map.get(b_id)
+                if a_direct and b_direct:
+                    if frozenset(a_direct.keys()) != frozenset(b_direct.keys()):
+                        continue
+                    if not _sale_types_compatible(
+                        a_direct, b_direct, areas.get(a_id), areas.get(b_id)
+                    ):
+                        continue
+                area_a = areas.get(a_id)
+                area_b = areas.get(b_id)
+                if area_a is not None and area_b is not None and area_a > 0 and area_b > 0:
+                    if abs(area_a - area_b) / max(area_a, area_b) > PORTION_AREA_DIFF_RATIO:
+                        continue
+                seen_portal_pairs.add(pair_key)
+                uf.union(a_id, b_id, f"portal_link({a_portal}->{target_portal})")
+                stats["portal_link_pairs"] += 1
 
         # Step C: Tier 2 — multi-signal fallback (never location alone).
         cur.execute(
