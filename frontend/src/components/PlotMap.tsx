@@ -35,35 +35,22 @@ interface PlotMapProps {
   singlePlot?: SinglePlotSpec;
 }
 
-const BASE_STYLE: maplibregl.StyleSpecification = {
-  version: 8,
-  sources: {
-    carto: {
-      type: 'raster',
-      tiles: [
-        'https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png',
-        'https://b.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png',
-        'https://c.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png',
-      ],
-      tileSize: 256,
-      attribution: '© OpenStreetMap contributors © CARTO',
-    },
-    esri: {
-      type: 'raster',
-      tiles: [
-        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-      ],
-      tileSize: 256,
-      attribution: '© Esri, Maxar, Earthstar Geographics',
-    },
-  },
-  layers: [
-    { id: 'basemap-vector', type: 'raster', source: 'carto', layout: { visibility: 'visible' } },
-    { id: 'basemap-ortho', type: 'raster', source: 'esri', layout: { visibility: 'none' } },
-  ],
-};
+const OPENFREEMAP_POSITRON_STYLE = 'https://tiles.openfreemap.org/styles/positron';
+const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 
-const EMPTY_FC = { type: 'FeatureCollection' as const, features: [] };
+function extractApproxCoords(f: MapFeature): [number, number] | null {
+  if (f.lon != null && f.lat != null) {
+    return [f.lon, f.lat];
+  }
+  const pt = parseGeoJson(f.geojson);
+  if (pt && pt.type === 'Point' && Array.isArray(pt.coordinates)) {
+    const [lon, lat] = pt.coordinates as [number, number];
+    if (typeof lon === 'number' && typeof lat === 'number') {
+      return [lon, lat];
+    }
+  }
+  return null;
+}
 
 export function PlotMap({
   baseMode,
@@ -85,6 +72,7 @@ export function PlotMap({
   const rawFeaturesRef = useRef<MapFeature[]>([]);
   const baseModeRef = useRef(baseMode);
   const selectedIdRef = useRef<number | null>(selectedId ?? null);
+  const hoveredApproxIdRef = useRef<number | null>(null);
   const filtersRef = useRef(filters);
   const savedIdsRef = useRef(savedIds);
   const onSelectRef = useRef(onSelectFeature);
@@ -103,30 +91,67 @@ export function PlotMap({
   onEmptyRef.current = onEmptyChange;
   singlePlotRef.current = singlePlot;
 
+  const paintApproxActive = () => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current || singlePlotRef.current) return;
+    const activeSrc = map.getSource('approx-active') as GeoJSONSource | undefined;
+    if (!activeSrc) return;
+
+    const activeFeatures: GeoJSON.Feature[] = [];
+    const seen = new Set<number>();
+    const candidates: { id: number | null; selected: number }[] = [
+      { id: hoveredApproxIdRef.current, selected: 0 },
+      { id: selectedIdRef.current, selected: 1 },
+    ];
+
+    for (const c of candidates) {
+      if (c.id == null || seen.has(c.id)) continue;
+      const f = featuresByIdRef.current.get(c.id);
+      if (!f || f.location_kind !== 'approximate') continue;
+      const coords = extractApproxCoords(f);
+      if (!coords) continue;
+      seen.add(c.id);
+      activeFeatures.push({
+        type: 'Feature',
+        properties: {
+          id: f.id,
+          selected: c.selected,
+        },
+        geometry: makeApproxCirclePolygon(coords[0], coords[1], f.approx_radius_m ?? 300),
+      });
+    }
+
+    activeSrc.setData({ type: 'FeatureCollection', features: activeFeatures });
+  };
+
   const paintExploreFeatures = (features: MapFeature[], selId: number | null) => {
     const map = mapRef.current;
     if (!map || !readyRef.current) return;
-    const src = map.getSource('plots') as GeoJSONSource | undefined;
-    if (!src) return;
+    const plotSrc = map.getSource('plots') as GeoJSONSource | undefined;
+    const approxPtsSrc = map.getSource('approx-points') as GeoJSONSource | undefined;
+    if (!plotSrc || !approxPtsSrc) return;
 
     const polyFeatures: GeoJSON.Feature[] = [];
+    const approxPointFeatures: GeoJSON.Feature[] = [];
+
     for (const f of features) {
-      let geom: GeoJsonGeom | null = null;
       if (f.location_kind === 'approximate') {
-        if (f.lat != null && f.lon != null) {
-          geom = makeApproxCirclePolygon(f.lon, f.lat, f.approx_radius_m ?? 300);
-        } else {
-          const pt = parseGeoJson(f.geojson);
-          if (pt && pt.type === 'Point' && Array.isArray(pt.coordinates)) {
-            const [lon, lat] = pt.coordinates as [number, number];
-            geom = makeApproxCirclePolygon(lon, lat, f.approx_radius_m ?? 300);
-          }
-        }
-      } else {
-        geom = parseGeoJson(f.geojson);
+        const coords = extractApproxCoords(f);
+        if (!coords) continue;
+        approxPointFeatures.push({
+          type: 'Feature',
+          properties: {
+            id: f.id,
+            selected: f.id === selId ? 1 : 0,
+            label: fmtShortPrice(f.price, f.currency),
+          },
+          geometry: { type: 'Point', coordinates: coords },
+        });
+        continue;
       }
-      if (!geom) continue;
-      if (geom.type !== 'Polygon' && geom.type !== 'MultiPolygon') continue;
+
+      const geom = parseGeoJson(f.geojson);
+      if (!geom || (geom.type !== 'Polygon' && geom.type !== 'MultiPolygon')) continue;
 
       polyFeatures.push({
         type: 'Feature',
@@ -140,18 +165,22 @@ export function PlotMap({
       });
     }
 
-    src.setData({ type: 'FeatureCollection', features: polyFeatures });
+    plotSrc.setData({ type: 'FeatureCollection', features: polyFeatures });
+    approxPtsSrc.setData({ type: 'FeatureCollection', features: approxPointFeatures });
+    paintApproxActive();
   };
 
   const paintSinglePlot = (spec: SinglePlotSpec) => {
     const map = mapRef.current;
     if (!map || !readyRef.current) return;
-    const src = map.getSource('plots') as GeoJSONSource | undefined;
-    if (!src) return;
+    const plotSrc = map.getSource('plots') as GeoJSONSource | undefined;
+    const approxActiveSrc = map.getSource('approx-active') as GeoJSONSource | undefined;
+    const approxPtsSrc = map.getSource('approx-points') as GeoJSONSource | undefined;
+    if (!plotSrc || !approxActiveSrc || !approxPtsSrc) return;
 
     const geoms: GeoJsonGeom[] = [];
-    const features: GeoJSON.Feature[] = [];
     if (spec.kind !== 'approximate' && spec.parcelsGeoJson.length > 0) {
+      const features: GeoJSON.Feature[] = [];
       for (const raw of spec.parcelsGeoJson) {
         const g = parseGeoJson(raw);
         if (g && (g.type === 'Polygon' || g.type === 'MultiPolygon')) {
@@ -163,22 +192,49 @@ export function PlotMap({
           });
         }
       }
+      plotSrc.setData({ type: 'FeatureCollection', features });
+      approxActiveSrc.setData(EMPTY_FC);
+      approxPtsSrc.setData(EMPTY_FC);
     } else if (spec.kind === 'approximate' && spec.lat != null && spec.lon != null) {
       const circle = makeApproxCirclePolygon(spec.lon, spec.lat, spec.approxRadiusM ?? 300);
       geoms.push(circle);
-      features.push({
-        type: 'Feature',
-        properties: { id: spec.id, kind: 'approximate', selected: 0, label: '' },
-        geometry: circle,
+      plotSrc.setData(EMPTY_FC);
+      approxActiveSrc.setData({
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            properties: { id: spec.id, selected: 0 },
+            geometry: circle,
+          },
+        ],
       });
+      approxPtsSrc.setData({
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            properties: { id: spec.id, selected: 0 },
+            geometry: { type: 'Point', coordinates: [spec.lon, spec.lat] },
+          },
+        ],
+      });
+    } else {
+      plotSrc.setData(EMPTY_FC);
+      approxActiveSrc.setData(EMPTY_FC);
+      approxPtsSrc.setData(EMPTY_FC);
     }
 
-    src.setData({ type: 'FeatureCollection', features });
     const bounds = getGeoJsonBounds(geoms);
     if (bounds) {
       map.fitBounds(bounds, {
         padding: 48,
-        maxZoom: spec.kind === 'approximate' ? 15 : 17.5,
+        maxZoom:
+          spec.kind === 'approximate'
+            ? spec.approxRadiusM && spec.approxRadiusM >= 2000
+              ? 13
+              : 15
+            : 17.5,
         duration: 0,
       });
     } else if (spec.lat != null && spec.lon != null) {
@@ -217,11 +273,16 @@ export function PlotMap({
         if (ctrl.signal.aborted) return;
         const clusterSrc = map.getSource('clusters') as GeoJSONSource | undefined;
         const plotSrc = map.getSource('plots') as GeoJSONSource | undefined;
-        if (!clusterSrc || !plotSrc) return;
+        const approxPtsSrc = map.getSource('approx-points') as GeoJSONSource | undefined;
+        const approxActiveSrc = map.getSource('approx-active') as GeoJSONSource | undefined;
+        if (!clusterSrc || !plotSrc || !approxPtsSrc || !approxActiveSrc) return;
 
         if (res.mode === 'clusters') {
           const clusters = res.clusters ?? [];
           plotSrc.setData(EMPTY_FC);
+          approxPtsSrc.setData(EMPTY_FC);
+          approxActiveSrc.setData(EMPTY_FC);
+          hoveredApproxIdRef.current = null;
           rawFeaturesRef.current = [];
           featuresByIdRef.current.clear();
           clusterSrc.setData({
@@ -239,6 +300,12 @@ export function PlotMap({
           rawFeaturesRef.current = features;
           featuresByIdRef.current.clear();
           for (const f of features) featuresByIdRef.current.set(f.id, f);
+          if (
+            hoveredApproxIdRef.current != null &&
+            !featuresByIdRef.current.has(hoveredApproxIdRef.current)
+          ) {
+            hoveredApproxIdRef.current = null;
+          }
           paintExploreFeatures(features, selectedIdRef.current);
           onEmptyRef.current?.(features.length === 0);
         }
@@ -251,25 +318,15 @@ export function PlotMap({
   useEffect(() => {
     if (!containerRef.current) return;
 
-    const initialStyle: maplibregl.StyleSpecification = {
-      ...BASE_STYLE,
-      layers: BASE_STYLE.layers.map((layer) => ({
-        ...layer,
-        layout: {
-          visibility:
-            layer.id === (baseModeRef.current === 'ortho' ? 'basemap-ortho' : 'basemap-vector')
-              ? 'visible'
-              : 'none',
-        },
-      })),
-    };
-
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: initialStyle,
-      center: singlePlotRef.current && singlePlotRef.current.lon != null && singlePlotRef.current.lat != null
-        ? [singlePlotRef.current.lon, singlePlotRef.current.lat]
-        : [28.86, 47.01],
+      style: OPENFREEMAP_POSITRON_STYLE,
+      center:
+        singlePlotRef.current &&
+        singlePlotRef.current.lon != null &&
+        singlePlotRef.current.lat != null
+          ? [singlePlotRef.current.lon, singlePlotRef.current.lat]
+          : [28.86, 47.01],
       zoom: singlePlotRef.current ? 15 : 10,
       attributionControl: { compact: true },
     });
@@ -279,9 +336,115 @@ export function PlotMap({
 
     map.on('load', () => {
       readyRef.current = true;
+
+      map.addSource('esri', {
+        type: 'raster',
+        tiles: [
+          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        ],
+        tileSize: 256,
+        maxzoom: 18,
+        attribution: '© Esri, Maxar, Earthstar Geographics',
+      });
+
+      map.addLayer({
+        id: 'basemap-ortho',
+        type: 'raster',
+        source: 'esri',
+        layout: {
+          visibility: baseModeRef.current === 'ortho' ? 'visible' : 'none',
+        },
+      });
+
+      map.addSource('approx-active', { type: 'geojson', data: EMPTY_FC });
+      map.addSource('approx-points', {
+        type: 'geojson',
+        data: EMPTY_FC,
+        cluster: !singlePlotRef.current,
+        clusterRadius: 32,
+        clusterMaxZoom: 18,
+      });
       map.addSource('plots', { type: 'geojson', data: EMPTY_FC });
       map.addSource('clusters', { type: 'geojson', data: EMPTY_FC });
 
+      // 1. Active/hovered approximate radius circle (under markers & exact parcels)
+      map.addLayer({
+        id: 'approx-active-fill',
+        type: 'fill',
+        source: 'approx-active',
+        paint: {
+          'fill-color': ['case', ['==', ['get', 'selected'], 1], '#F59E0B', '#14B8A6'],
+          'fill-opacity': 0.1,
+        },
+      });
+
+      map.addLayer({
+        id: 'approx-active-halo',
+        type: 'line',
+        source: 'approx-active',
+        paint: {
+          'line-color': '#FFFFFF',
+          'line-width': 3.6,
+          'line-opacity': 0.85,
+        },
+      });
+
+      map.addLayer({
+        id: 'approx-active-line',
+        type: 'line',
+        source: 'approx-active',
+        paint: {
+          'line-color': ['case', ['==', ['get', 'selected'], 1], '#D97706', '#0D9488'],
+          'line-width': 2.2,
+          'line-dasharray': [4, 3],
+        },
+      });
+
+      // 2. Clustered approximate pins (teal ringed badges)
+      map.addLayer({
+        id: 'approx-clusters',
+        type: 'circle',
+        source: 'approx-points',
+        filter: ['has', 'point_count'],
+        paint: {
+          'circle-color': '#CCFBF1',
+          'circle-stroke-color': '#0D9488',
+          'circle-stroke-width': 2,
+          'circle-radius': ['interpolate', ['linear'], ['get', 'point_count'], 2, 13, 20, 17, 100, 21],
+        },
+      });
+
+      map.addLayer({
+        id: 'approx-cluster-count',
+        type: 'symbol',
+        source: 'approx-points',
+        filter: ['has', 'point_count'],
+        layout: {
+          'text-field': ['get', 'point_count_abbreviated'],
+          'text-font': ['Noto Sans Bold'],
+          'text-size': 11,
+          'text-allow-overlap': true,
+        },
+        paint: {
+          'text-color': '#0F766E',
+        },
+      });
+
+      // 3. Individual approximate listing dots
+      map.addLayer({
+        id: 'approx-unclustered',
+        type: 'circle',
+        source: 'approx-points',
+        filter: ['!', ['has', 'point_count']],
+        paint: {
+          'circle-color': ['case', ['==', ['get', 'selected'], 1], '#FEF3C7', '#CCFBF1'],
+          'circle-stroke-color': ['case', ['==', ['get', 'selected'], 1], '#D97706', '#0D9488'],
+          'circle-stroke-width': 2,
+          'circle-radius': ['case', ['==', ['get', 'selected'], 1], 8, 6],
+        },
+      });
+
+      // 4. Exact & portion parcel polygons (always on top of approximate dots/circles)
       map.addLayer({
         id: 'plots-fill',
         type: 'fill',
@@ -293,51 +456,47 @@ export function PlotMap({
             '#F59E0B',
             ['==', ['get', 'kind'], 'portion'],
             '#D97706',
-            ['==', ['get', 'kind'], 'approximate'],
-            '#0D9488',
-            '#1D63DC',
+            '#2563EB',
           ],
-          'fill-opacity': [
-            'case',
-            ['==', ['get', 'selected'], 1],
-            0.38,
-            ['==', ['get', 'kind'], 'approximate'],
-            0.18,
-            0.3,
-          ],
+          'fill-opacity': ['case', ['==', ['get', 'selected'], 1], 0.42, 0.34],
         },
       });
 
       map.addLayer({
-        id: 'plots-line-solid',
+        id: 'plots-halo',
         type: 'line',
         source: 'plots',
-        filter: ['!=', ['get', 'kind'], 'approximate'],
         paint: {
-          'line-color': [
-            'case',
-            ['==', ['get', 'selected'], 1],
-            '#F59E0B',
-            ['==', ['get', 'kind'], 'portion'],
-            '#D97706',
-            '#1D63DC',
-          ],
+          'line-color': '#FFFFFF',
+          'line-width': 4,
+          'line-opacity': 0.9,
+        },
+      });
+
+      map.addLayer({
+        id: 'plots-line-exact',
+        type: 'line',
+        source: 'plots',
+        filter: ['==', ['get', 'kind'], 'exact_parcel'],
+        paint: {
+          'line-color': ['case', ['==', ['get', 'selected'], 1], '#F59E0B', '#1D63DC'],
           'line-width': ['case', ['==', ['get', 'selected'], 1], 3, 2],
         },
       });
 
       map.addLayer({
-        id: 'plots-line-dashed',
+        id: 'plots-line-portion',
         type: 'line',
         source: 'plots',
-        filter: ['==', ['get', 'kind'], 'approximate'],
+        filter: ['==', ['get', 'kind'], 'portion'],
         paint: {
-          'line-color': ['case', ['==', ['get', 'selected'], 1], '#F59E0B', '#0D9488'],
-          'line-width': ['case', ['==', ['get', 'selected'], 1], 2.8, 2],
-          'line-dasharray': [3, 2],
+          'line-color': ['case', ['==', ['get', 'selected'], 1], '#F59E0B', '#D97706'],
+          'line-width': ['case', ['==', ['get', 'selected'], 1], 3, 2],
+          'line-dasharray': [4, 2],
         },
       });
 
+      // 5. Zoomed-out server-side grid clusters
       map.addLayer({
         id: 'clusters-circle',
         type: 'circle',
@@ -357,7 +516,7 @@ export function PlotMap({
         layout: {
           'text-field': ['to-string', ['get', 'count']],
           'text-size': 12,
-          'text-font': ['Open Sans Semibold', 'Arial Unicode MS Regular'],
+          'text-font': ['Noto Sans Bold'],
           'text-allow-overlap': true,
         },
         paint: {
@@ -366,33 +525,99 @@ export function PlotMap({
       });
 
       if (!singlePlotRef.current) {
-        map.on('click', 'clusters-circle', (e: MapLayerMouseEvent) => {
-          const feat = e.features?.[0];
-          if (!feat || feat.geometry.type !== 'Point') return;
-          const [lon, lat] = feat.geometry.coordinates as [number, number];
-          map.easeTo({ center: [lon, lat], zoom: Math.min(14, Math.floor(map.getZoom()) + 2) });
-        });
+        const interactiveLayers = [
+          'plots-fill',
+          'approx-unclustered',
+          'approx-clusters',
+          'clusters-circle',
+        ];
 
-        map.on('click', 'plots-fill', (e: MapLayerMouseEvent) => {
-          const feat = e.features?.[0];
-          const id = feat?.properties?.id;
-          if (typeof id === 'number') {
-            const match = featuresByIdRef.current.get(id);
+        map.on('click', (e: MapLayerMouseEvent) => {
+          const hits = map.queryRenderedFeatures(e.point, { layers: interactiveLayers });
+          if (hits.length === 0) return;
+
+          const byLayer = (id: string) => hits.find((h) => h.layer.id === id);
+
+          const plotHit = byLayer('plots-fill');
+          if (plotHit && typeof plotHit.properties?.id === 'number') {
+            const match = featuresByIdRef.current.get(plotHit.properties.id);
             if (match) onSelectRef.current?.(match);
+            return;
+          }
+
+          const approxHit = byLayer('approx-unclustered');
+          if (approxHit && typeof approxHit.properties?.id === 'number') {
+            const match = featuresByIdRef.current.get(approxHit.properties.id);
+            if (match) onSelectRef.current?.(match);
+            return;
+          }
+
+          const approxClusterHit = byLayer('approx-clusters');
+          if (
+            approxClusterHit &&
+            approxClusterHit.geometry.type === 'Point' &&
+            typeof approxClusterHit.properties?.cluster_id === 'number'
+          ) {
+            const clusterId = approxClusterHit.properties.cluster_id;
+            const center = approxClusterHit.geometry.coordinates as [number, number];
+            const src = map.getSource('approx-points') as GeoJSONSource | undefined;
+            if (!src) return;
+            src
+              .getClusterExpansionZoom(clusterId)
+              .then((expansionZoom) => {
+                if (expansionZoom > Math.ceil(map.getZoom()) && expansionZoom <= 17) {
+                  map.easeTo({ center, zoom: expansionZoom });
+                } else {
+                  return src.getClusterLeaves(clusterId, 1, 0).then((leaves) => {
+                    const topId = leaves[0]?.properties?.id;
+                    if (typeof topId === 'number') {
+                      const match = featuresByIdRef.current.get(topId);
+                      if (match) onSelectRef.current?.(match);
+                    }
+                  });
+                }
+              })
+              .catch(() => {});
+            return;
+          }
+
+          const clusterHit = byLayer('clusters-circle');
+          if (clusterHit && clusterHit.geometry.type === 'Point') {
+            const [lon, lat] = clusterHit.geometry.coordinates as [number, number];
+            map.easeTo({ center: [lon, lat], zoom: Math.min(14, Math.floor(map.getZoom()) + 2) });
           }
         });
 
-        map.on('mouseenter', 'clusters-circle', () => {
+        const setPointer = () => {
           map.getCanvas().style.cursor = 'pointer';
-        });
-        map.on('mouseleave', 'clusters-circle', () => {
+        };
+        const clearPointer = () => {
           map.getCanvas().style.cursor = '';
-        });
-        map.on('mouseenter', 'plots-fill', () => {
+        };
+
+        map.on('mouseenter', 'plots-fill', setPointer);
+        map.on('mouseleave', 'plots-fill', clearPointer);
+        map.on('mouseenter', 'approx-clusters', setPointer);
+        map.on('mouseleave', 'approx-clusters', clearPointer);
+        map.on('mouseenter', 'clusters-circle', setPointer);
+        map.on('mouseleave', 'clusters-circle', clearPointer);
+
+        const handleApproxHover = (e: MapLayerMouseEvent) => {
           map.getCanvas().style.cursor = 'pointer';
-        });
-        map.on('mouseleave', 'plots-fill', () => {
+          const id = e.features?.[0]?.properties?.id;
+          if (typeof id === 'number' && hoveredApproxIdRef.current !== id) {
+            hoveredApproxIdRef.current = id;
+            paintApproxActive();
+          }
+        };
+        map.on('mouseenter', 'approx-unclustered', handleApproxHover);
+        map.on('mousemove', 'approx-unclustered', handleApproxHover);
+        map.on('mouseleave', 'approx-unclustered', () => {
           map.getCanvas().style.cursor = '';
+          if (hoveredApproxIdRef.current != null) {
+            hoveredApproxIdRef.current = null;
+            paintApproxActive();
+          }
         });
 
         map.on('moveend', () => {
@@ -415,11 +640,10 @@ export function PlotMap({
     };
   }, []);
 
-  // Switch basemap visibility
+  // Switch basemap visibility (OpenFreeMap vector underneath, Esri Ortho overlay on top)
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !readyRef.current) return;
-    map.setLayoutProperty('basemap-vector', 'visibility', baseMode === 'vector' ? 'visible' : 'none');
+    if (!map || !readyRef.current || !map.getLayer('basemap-ortho')) return;
     map.setLayoutProperty('basemap-ortho', 'visibility', baseMode === 'ortho' ? 'visible' : 'none');
   }, [baseMode]);
 

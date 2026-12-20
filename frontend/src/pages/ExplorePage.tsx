@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { fetchListings } from '../api';
+import { AerialParcelThumb, type AerialParcelInput } from '../components/AerialParcelThumb';
 import { BookmarkIcon } from '../components/BrandLogo';
-import { ListingThumb } from '../components/ListingThumb';
 import { PlotMap } from '../components/PlotMap';
 import { SearchToolbar } from '../components/SearchToolbar';
 import { useFilters } from '../filterContext';
@@ -25,7 +25,7 @@ interface SelectedPeek {
   priceStr: string;
   areaStr: string;
   kindStr: string;
-  thumb: string | null;
+  thumbListing: AerialParcelInput;
 }
 
 export function ExplorePage() {
@@ -105,7 +105,7 @@ export function ExplorePage() {
             priceStr: fmtPrice(selectedFromList.price, selectedFromList.currency),
             areaStr: selectedFromList.area_m2 != null ? `${fmtNum(selectedFromList.area_m2)} m²` : '',
             kindStr: kindLabel(selectedFromList.location_kind, selectedFromList.approx_radius_m),
-            thumb: selectedFromList.thumbnail_url,
+            thumbListing: selectedFromList,
           }
         : null;
 
@@ -117,7 +117,7 @@ export function ExplorePage() {
       priceStr: fmtPrice(f.price, f.currency),
       areaStr: f.area_m2 != null ? `${fmtNum(f.area_m2)} m²` : '',
       kindStr: kindLabel(f.location_kind, f.approx_radius_m),
-      thumb: f.thumbnail_url,
+      thumbListing: f,
     });
   };
 
@@ -130,10 +130,16 @@ export function ExplorePage() {
         priceStr: fmtPrice(p.price, p.currency),
         areaStr: p.area_m2 != null ? `${fmtNum(p.area_m2)} m²` : '',
         kindStr: kindLabel(p.location_kind, p.approx_radius_m),
-        thumb: p.thumbnail_url,
+        thumbListing: p,
       });
+      const focusZoom =
+        p.location_kind === 'exact_parcel' || p.location_kind === 'portion'
+          ? 16
+          : (p.approx_radius_m ?? 300) >= 2000
+            ? 13
+            : 14.5;
       seqRef.current += 1;
-      setFocusTarget({ lon: p.lon, lat: p.lat, zoom: 15, seq: seqRef.current });
+      setFocusTarget({ lon: p.lon, lat: p.lat, zoom: focusZoom, seq: seqRef.current });
     } else {
       navigate(`/plot/${p.id}`);
     }
@@ -204,11 +210,11 @@ export function ExplorePage() {
                   }`}
                 >
                   <div className="shrink-0">
-                    <ListingThumb
-                      src={p.thumbnail_url}
-                      alt={loc}
+                    <AerialParcelThumb
+                      listing={p}
+                      width={160}
+                      height={124}
                       className="w-[108px] h-[84px] rounded-lg"
-                      fallbackLabel={p.location_kind === 'village' ? 'Locality only' : 'No photo'}
                     />
                   </div>
                   <div className="min-w-0 flex-1 flex flex-col justify-between">
@@ -292,8 +298,8 @@ export function ExplorePage() {
               Portion
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full border border-dashed border-[#0D9488] bg-[#CCFBF1]" />
-              ~300 m
+              <span className="w-2.5 h-2.5 rounded-full border-2 border-[#0D9488] bg-[#CCFBF1]" />
+              Approx.
             </span>
           </div>
 
@@ -342,9 +348,11 @@ export function ExplorePage() {
 
           {activePeek ? (
             <div className="absolute bottom-4 left-4 right-4 sm:left-auto sm:right-4 sm:w-[368px] bg-[#FFFFFF] rounded-xl border border-[#DCE3EC] map-card-shadow p-2.5 flex items-center gap-3">
-              <ListingThumb
-                src={activePeek.thumb}
-                alt={activePeek.locality}
+              <AerialParcelThumb
+                listing={activePeek.thumbListing}
+                width={160}
+                height={120}
+                eager
                 className="w-[96px] h-[72px] rounded-lg shrink-0"
               />
               <div className="min-w-0 flex-1 space-y-0.5">

@@ -215,9 +215,9 @@ export function buildAerialTileSpec(
     };
   };
 
-  let chosenZoom = 11;
+  let chosenZoom = 10;
   let proj = projectAtZoom(chosenZoom);
-  for (let z = 17; z >= 11; z--) {
+  for (let z = 17; z >= 10; z--) {
     const candidate = projectAtZoom(z);
     if (candidate.spanX <= width * 0.76 && candidate.spanY <= height * 0.76) {
       chosenZoom = z;
@@ -226,7 +226,8 @@ export function buildAerialTileSpec(
     }
   }
 
-  if (chosenZoom === 17 && Math.max(proj.spanX, proj.spanY) < 32) {
+  const minTargetPx = Math.min(width, height) * 0.25;
+  if (chosenZoom === 17 && Math.max(proj.spanX, proj.spanY) < minTargetPx) {
     const z18 = projectAtZoom(18);
     if (z18.spanX <= width * 0.72 && z18.spanY <= height * 0.72) {
       chosenZoom = 18;

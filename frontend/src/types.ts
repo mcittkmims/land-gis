@@ -111,6 +111,10 @@ export interface NearbyListing {
   area_m2: number | null;
   area_original: string | null;
   location_kind: LocationKind;
+  approx_radius_m: number | null;
+  lat: number | null;
+  lon: number | null;
+  parcel_geojson: string | null;
   thumbnail_url: string | null;
   distance_km: number;
 }

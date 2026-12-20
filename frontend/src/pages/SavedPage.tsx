@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { fetchListingsByIds } from '../api';
+import { AerialParcelThumb } from '../components/AerialParcelThumb';
 import { KindDot } from '../components/BrandLogo';
-import { ListingThumb } from '../components/ListingThumb';
 import { PriceSparkline } from '../components/PriceHistoryChart';
 import { defaultFilters, useFilters } from '../filterContext';
 import {
@@ -166,7 +166,12 @@ export function SavedPage() {
                 >
                   <div className="relative">
                     <Link to={`/plot/${p.id}`} className="block">
-                      <ListingThumb src={p.thumbnail_url} alt={loc} className="w-full aspect-[4/3]" />
+                      <AerialParcelThumb
+                        listing={p}
+                        width={320}
+                        height={240}
+                        className="w-full aspect-[4/3]"
+                      />
                     </Link>
                     <button
                       type="button"
@@ -314,7 +319,12 @@ export function SavedPage() {
                     <div key={c.id} className="polaroid flex flex-col gap-3 rounded-sm">
                       <div className="relative">
                         <Link to={`/plot/${c.id}`} className="block">
-                          <ListingThumb src={c.thumbnail_url} alt={loc} className="w-full h-[170px]" />
+                          <AerialParcelThumb
+                            listing={c}
+                            width={320}
+                            height={240}
+                            className="w-full aspect-[4/3]"
+                          />
                         </Link>
                         <button
                           type="button"

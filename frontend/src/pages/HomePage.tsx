@@ -172,7 +172,7 @@ export function HomePage() {
         to={`/plot/${p.id}`}
         className={`polaroid ${rotCls} block w-full lg:w-[198px] max-w-[198px] mx-auto text-left`}
       >
-        <AerialParcelThumb listing={p} className="w-full aspect-[15/11]" />
+        <AerialParcelThumb listing={p} eager className="w-full aspect-[15/11]" />
         <div className="pt-2 text-center text-xs font-medium text-[#0F172A] truncate">{cap}</div>
       </Link>
     );

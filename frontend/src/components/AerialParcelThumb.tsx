@@ -1,27 +1,46 @@
 import { useId, useMemo } from 'react';
 import { displayLocality } from '../format';
 import { buildAerialTileSpec, makeApproxCirclePolygon, parseGeoJson } from '../geo';
-import type { ListingSummary } from '../types';
+import type { LocationKind } from '../types';
 import { ListingThumb } from './ListingThumb';
 
-const CANVAS_W = 180;
-const CANVAS_H = 132;
+export interface AerialParcelInput {
+  location_kind: LocationKind;
+  parcel_geojson?: string | null;
+  geojson?: string | null;
+  lat?: number | null;
+  lon?: number | null;
+  approx_radius_m?: number | null;
+  thumbnail_url?: string | null;
+  locality?: string | null;
+  commune?: string | null;
+  district?: string | null;
+}
 
 interface AerialParcelThumbProps {
-  listing: ListingSummary;
+  listing: AerialParcelInput;
   className?: string;
+  width?: number;
+  height?: number;
+  eager?: boolean;
+  fallbackLabel?: string;
 }
 
 export function AerialParcelThumb({
   listing,
   className = 'w-full aspect-[15/11]',
+  width = 180,
+  height = 132,
+  eager = false,
+  fallbackLabel,
 }: AerialParcelThumbProps) {
   const hatchId = useId();
+  const rawGeoJson = listing.parcel_geojson ?? listing.geojson ?? null;
 
   const spec = useMemo(() => {
     if (listing.location_kind === 'exact_parcel' || listing.location_kind === 'portion') {
-      const geom = parseGeoJson(listing.parcel_geojson);
-      return geom ? buildAerialTileSpec(geom, CANVAS_W, CANVAS_H) : null;
+      const geom = parseGeoJson(rawGeoJson);
+      return geom ? buildAerialTileSpec(geom, width, height) : null;
     }
     if (
       listing.location_kind === 'approximate' &&
@@ -33,15 +52,17 @@ export function AerialParcelThumb({
         listing.lat,
         listing.approx_radius_m ?? 300
       );
-      return buildAerialTileSpec(circle, CANVAS_W, CANVAS_H);
+      return buildAerialTileSpec(circle, width, height);
     }
     return null;
   }, [
     listing.location_kind,
-    listing.parcel_geojson,
+    rawGeoJson,
     listing.lat,
     listing.lon,
     listing.approx_radius_m,
+    width,
+    height,
   ]);
 
   if (!spec) {
@@ -50,6 +71,9 @@ export function AerialParcelThumb({
         src={listing.thumbnail_url}
         alt={displayLocality(listing)}
         className={className}
+        fallbackLabel={
+          fallbackLabel ?? (listing.location_kind === 'village' ? 'Locality only' : 'No photo')
+        }
       />
     );
   }
@@ -64,21 +88,22 @@ export function AerialParcelThumb({
           key={`${spec.zoom}-${tile.x}-${tile.y}`}
           src={tile.url}
           alt=""
+          loading={eager ? 'eager' : 'lazy'}
           draggable={false}
           decoding="async"
           className="absolute block pointer-events-none max-w-none"
           style={{
-            left: `${(tile.left / CANVAS_W) * 100}%`,
-            top: `${(tile.top / CANVAS_H) * 100}%`,
-            width: `${(256 / CANVAS_W) * 100}%`,
-            height: `${(256 / CANVAS_H) * 100}%`,
+            left: `${(tile.left / width) * 100}%`,
+            top: `${(tile.top / height) * 100}%`,
+            width: `${(256 / width) * 100}%`,
+            height: `${(256 / height) * 100}%`,
             maxWidth: 'none',
           }}
         />
       ))}
 
       <svg
-        viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
+        viewBox={`0 0 ${width} ${height}`}
         preserveAspectRatio="none"
         className="absolute inset-0 w-full h-full pointer-events-none"
       >

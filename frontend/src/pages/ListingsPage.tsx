@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { fetchListings } from '../api';
+import { AerialParcelThumb } from '../components/AerialParcelThumb';
 import { BookmarkIcon, KindDot } from '../components/BrandLogo';
-import { ListingThumb } from '../components/ListingThumb';
 import { SearchToolbar } from '../components/SearchToolbar';
 import { useFilters } from '../filterContext';
 import {
@@ -104,11 +104,11 @@ export function ListingsPage() {
                 <article key={p.id} className="group flex flex-col min-w-0">
                   <div className="relative overflow-hidden rounded-lg bg-[#F4F7FB]">
                     <Link to={`/plot/${p.id}`} className="block">
-                      <ListingThumb
-                        src={p.thumbnail_url}
-                        alt={loc}
+                      <AerialParcelThumb
+                        listing={p}
+                        width={320}
+                        height={240}
                         className="w-full aspect-[4/3] transition-transform duration-300 group-hover:scale-[1.02]"
-                        fallbackLabel={p.location_kind === 'village' ? 'Locality only' : 'No photo'}
                       />
                     </Link>
                     <button
@@ -201,9 +201,10 @@ export function ListingsPage() {
                   <tr key={p.id} className="hover:bg-[#F8FAFC]">
                     <td className="py-3 pr-4">
                       <Link to={`/plot/${p.id}`} className="flex items-center gap-3.5 group">
-                        <ListingThumb
-                          src={p.thumbnail_url}
-                          alt={loc}
+                        <AerialParcelThumb
+                          listing={p}
+                          width={136}
+                          height={96}
                           className="w-[68px] h-[48px] rounded-md shrink-0"
                         />
                         <div className="min-w-0">

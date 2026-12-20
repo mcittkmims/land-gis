@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { fetchListingDetail } from '../api';
+import { AerialParcelThumb } from '../components/AerialParcelThumb';
 import { BookmarkIcon, KindDot } from '../components/BrandLogo';
-import { ListingThumb } from '../components/ListingThumb';
 import { ParcelOutlineSvg } from '../components/ParcelOutlineSvg';
 import { PlotMap, type SinglePlotSpec } from '../components/PlotMap';
 import { PriceHistoryChart } from '../components/PriceHistoryChart';
@@ -501,9 +501,10 @@ export function PlotDetailPage() {
               return (
                 <Link key={n.id} to={`/plot/${n.id}`} className="group block min-w-0">
                   <div className="overflow-hidden rounded-lg bg-[#F4F7FB]">
-                    <ListingThumb
-                      src={n.thumbnail_url}
-                      alt={nLoc}
+                    <AerialParcelThumb
+                      listing={n}
+                      width={320}
+                      height={240}
                       className="w-full aspect-[4/3] transition-transform duration-300 group-hover:scale-[1.02]"
                     />
                   </div>
