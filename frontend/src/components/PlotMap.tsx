@@ -29,6 +29,7 @@ interface PlotMapProps {
   focusTarget?: { lon: number; lat: number; zoom?: number; seq: number } | null;
   zoomCommand?: { zoom: number; seq: number } | null;
   onSelectFeature?: (feature: MapFeature) => void;
+  onSelectCluster?: (features: MapFeature[]) => void;
   onZoomChange?: (zoom: number) => void;
   onEmptyChange?: (empty: boolean) => void;
   // Single plot mode (Plot Detail Aerial & Map tabs)
@@ -61,6 +62,7 @@ export function PlotMap({
   focusTarget,
   zoomCommand,
   onSelectFeature,
+  onSelectCluster,
   onZoomChange,
   onEmptyChange,
   singlePlot,
@@ -76,6 +78,7 @@ export function PlotMap({
   const filtersRef = useRef(filters);
   const savedIdsRef = useRef(savedIds);
   const onSelectRef = useRef(onSelectFeature);
+  const onSelectClusterRef = useRef(onSelectCluster);
   const onZoomRef = useRef(onZoomChange);
   const onEmptyRef = useRef(onEmptyChange);
   const singlePlotRef = useRef(singlePlot);
@@ -87,6 +90,7 @@ export function PlotMap({
   filtersRef.current = filters;
   savedIdsRef.current = savedIds;
   onSelectRef.current = onSelectFeature;
+  onSelectClusterRef.current = onSelectCluster;
   onZoomRef.current = onZoomChange;
   onEmptyRef.current = onEmptyChange;
   singlePlotRef.current = singlePlot;
@@ -568,11 +572,19 @@ export function PlotMap({
                 if (expansionZoom > Math.ceil(map.getZoom()) && expansionZoom <= 17) {
                   map.easeTo({ center, zoom: expansionZoom });
                 } else {
-                  return src.getClusterLeaves(clusterId, 1, 0).then((leaves) => {
-                    const topId = leaves[0]?.properties?.id;
-                    if (typeof topId === 'number') {
-                      const match = featuresByIdRef.current.get(topId);
-                      if (match) onSelectRef.current?.(match);
+                  return src.getClusterLeaves(clusterId, 20, 0).then((leaves) => {
+                    const matched = leaves
+                      .map((leaf) => {
+                        const leafId = leaf?.properties?.id;
+                        return typeof leafId === 'number'
+                          ? featuresByIdRef.current.get(leafId)
+                          : undefined;
+                      })
+                      .filter((f): f is MapFeature => f != null);
+                    if (matched.length > 1 && onSelectClusterRef.current) {
+                      onSelectClusterRef.current(matched);
+                    } else if (matched[0]) {
+                      onSelectRef.current?.(matched[0]);
                     }
                   });
                 }

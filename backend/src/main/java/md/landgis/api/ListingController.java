@@ -100,8 +100,8 @@ public class ListingController {
                        l.location_kind, l.approx_radius_m, l.locality, l.district, l.commune,
                        l.photos->>0 AS thumbnail_url,
                        l.first_seen_at, l.last_seen_at, l.active,
-                       COALESCE(ST_Y(mp.centroid), ST_Y(l.pin_geom)) AS lat,
-                       COALESCE(ST_X(mp.centroid), ST_X(l.pin_geom)) AS lon,
+                       COALESCE(ST_Y(mp.centroid), CASE WHEN l.location_kind <> 'village' THEN ST_Y(l.pin_geom) ELSE NULL END) AS lat,
+                       COALESCE(ST_X(mp.centroid), CASE WHEN l.location_kind <> 'village' THEN ST_X(l.pin_geom) ELSE NULL END) AS lon,
                        mp.cadastral_code, mp.land_use, mp.parcel_area_m2, mp.sale_type,
                        mp.parcel_geojson,
                        dgm.group_id AS duplicate_group_id,
@@ -268,7 +268,7 @@ public class ListingController {
                             WHERE lp.listing_id = l.id
                             ORDER BY pr.area_m2 DESC NULLS LAST
                             LIMIT 1),
-                           ST_Y(l.pin_geom)
+                           CASE WHEN l.location_kind <> 'village' THEN ST_Y(l.pin_geom) ELSE NULL END
                        ) AS lat,
                        COALESCE(
                            (SELECT ST_X(ST_Centroid(pr.geom))
@@ -277,7 +277,7 @@ public class ListingController {
                             WHERE lp.listing_id = l.id
                             ORDER BY pr.area_m2 DESC NULLS LAST
                             LIMIT 1),
-                           ST_X(l.pin_geom)
+                           CASE WHEN l.location_kind <> 'village' THEN ST_X(l.pin_geom) ELSE NULL END
                        ) AS lon,
                        dgm.group_id AS duplicate_group_id, dg.reason AS duplicate_reason
                 FROM listing l
@@ -341,11 +341,11 @@ public class ListingController {
                     SELECT l.id, l.locality, l.district, l.commune, l.price, l.currency,
                            l.area_m2, l.area_original, l.location_kind, l.approx_radius_m,
                            l.photos->>0 AS thumbnail_url,
-                           COALESCE(ST_Y(mp.centroid), ST_Y(l.pin_geom)) AS lat,
-                           COALESCE(ST_X(mp.centroid), ST_X(l.pin_geom)) AS lon,
+                           COALESCE(ST_Y(mp.centroid), CASE WHEN l.location_kind <> 'village' THEN ST_Y(l.pin_geom) ELSE NULL END) AS lat,
+                           COALESCE(ST_X(mp.centroid), CASE WHEN l.location_kind <> 'village' THEN ST_X(l.pin_geom) ELSE NULL END) AS lon,
                            mp.parcel_geojson,
                            ROUND((ST_DistanceSphere(
-                               COALESCE(mp.centroid, l.pin_geom),
+                               COALESCE(mp.centroid, CASE WHEN l.location_kind <> 'village' THEN l.pin_geom ELSE NULL END),
                                ST_SetSRID(ST_MakePoint(:refLon, :refLat), 4326)
                            ) / 1000.0)::numeric, 2) AS distance_km
                     FROM listing l
@@ -362,14 +362,14 @@ public class ListingController {
                     WHERE l.active = TRUE
                       AND l.id <> :id
                       AND (:gid::bigint IS NULL OR dgm.group_id IS DISTINCT FROM :gid::bigint)
-                      AND COALESCE(mp.centroid, l.pin_geom) IS NOT NULL
-                      AND COALESCE(mp.centroid, l.pin_geom) && ST_MakeEnvelope(:minLon, :minLat, :maxLon, :maxLat, 4326)
+                      AND COALESCE(mp.centroid, CASE WHEN l.location_kind <> 'village' THEN l.pin_geom ELSE NULL END) IS NOT NULL
+                      AND COALESCE(mp.centroid, CASE WHEN l.location_kind <> 'village' THEN l.pin_geom ELSE NULL END) && ST_MakeEnvelope(:minLon, :minLat, :maxLon, :maxLat, 4326)
                       AND ST_DistanceSphere(
-                          COALESCE(mp.centroid, l.pin_geom),
+                          COALESCE(mp.centroid, CASE WHEN l.location_kind <> 'village' THEN l.pin_geom ELSE NULL END),
                           ST_SetSRID(ST_MakePoint(:refLon, :refLat), 4326)
                       ) <= 25000
                     ORDER BY ST_DistanceSphere(
-                        COALESCE(mp.centroid, l.pin_geom),
+                        COALESCE(mp.centroid, CASE WHEN l.location_kind <> 'village' THEN l.pin_geom ELSE NULL END),
                         ST_SetSRID(ST_MakePoint(:refLon, :refLat), 4326)
                     ) ASC
                     LIMIT 3

@@ -85,7 +85,7 @@ public class MapController {
                              JOIN parcel pr ON pr.cadastral_code = lp.cadastral_code
                              WHERE lp.listing_id = l.id
                              LIMIT 1),
-                            l.pin_geom
+                            CASE WHEN l.location_kind <> 'village' THEN l.pin_geom ELSE NULL END
                         ) AS pt
                         FROM listing l
                         LEFT JOIN duplicate_group_member dgm ON dgm.listing_id = l.id
@@ -113,9 +113,9 @@ public class MapController {
                        dgm.group_id AS duplicate_group_id,
                        COALESCE((SELECT NULLIF(COUNT(*), 0) FROM duplicate_group_member m2 WHERE m2.group_id = dgm.group_id), 1) AS group_size,
                        lp.cadastral_code, lp.sale_type,
-                       COALESCE(ST_Y(ST_Centroid(pr.geom)), ST_Y(l.pin_geom)) AS lat,
-                       COALESCE(ST_X(ST_Centroid(pr.geom)), ST_X(l.pin_geom)) AS lon,
-                       COALESCE(ST_AsGeoJSON(pr.geom), ST_AsGeoJSON(l.pin_geom)) AS geojson
+                       COALESCE(ST_Y(ST_Centroid(pr.geom)), CASE WHEN l.location_kind <> 'village' THEN ST_Y(l.pin_geom) ELSE NULL END) AS lat,
+                       COALESCE(ST_X(ST_Centroid(pr.geom)), CASE WHEN l.location_kind <> 'village' THEN ST_X(l.pin_geom) ELSE NULL END) AS lon,
+                       COALESCE(ST_AsGeoJSON(pr.geom), CASE WHEN l.location_kind <> 'village' THEN ST_AsGeoJSON(l.pin_geom) ELSE NULL END) AS geojson
                 FROM listing l
                 LEFT JOIN duplicate_group_member dgm ON dgm.listing_id = l.id
                 LEFT JOIN listing_parcel lp ON lp.listing_id = l.id
@@ -124,7 +124,7 @@ public class MapController {
                 """ + filters + """
                   AND (
                       (pr.geom IS NOT NULL AND pr.geom && ST_MakeEnvelope(:minLon, :minLat, :maxLon, :maxLat, 4326))
-                      OR (pr.geom IS NULL AND l.pin_geom IS NOT NULL AND l.pin_geom && ST_MakeEnvelope(:minLon, :minLat, :maxLon, :maxLat, 4326))
+                      OR (pr.geom IS NULL AND l.location_kind <> 'village' AND l.pin_geom IS NOT NULL AND l.pin_geom && ST_MakeEnvelope(:minLon, :minLat, :maxLon, :maxLat, 4326))
                   )
                 ORDER BY CASE WHEN l.location_kind IN ('exact_parcel', 'portion') THEN 0 ELSE 1 END ASC, l.last_seen_at DESC
                 LIMIT 500

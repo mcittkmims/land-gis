@@ -47,6 +47,8 @@ export function ExplorePage() {
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [mapPeek, setMapPeek] = useState<SelectedPeek | null>(null);
+  const [clusterStack, setClusterStack] = useState<MapFeature[]>([]);
+  const [clusterIdx, setClusterIdx] = useState(0);
   const [mapEmpty, setMapEmpty] = useState(false);
 
   const savedIds = useMemo(() => saved.map((s) => s.id), [saved]);
@@ -60,6 +62,8 @@ export function ExplorePage() {
     const ctrl = new AbortController();
     setLoading(true);
     setError(null);
+    setClusterStack([]);
+    setClusterIdx(0);
     fetchListings(filters, { page: 0, size: 24, savedIds, signal: ctrl.signal })
       .then((res) => {
         setItems(res.items);
@@ -114,20 +118,43 @@ export function ExplorePage() {
           }
         : null;
 
+  const featureToPeek = (f: MapFeature): SelectedPeek => ({
+    id: f.id,
+    locality: displayLocality(f),
+    priceStr: fmtDisplayPrice(f.price, f.currency, filters.currency, rates).text,
+    areaStr: f.area_m2 != null ? `${fmtNum(f.area_m2)} m²` : '',
+    kindStr: kindLabel(f.location_kind, f.approx_radius_m),
+    thumbListing: f,
+  });
+
   const handleSelectFeature = (f: MapFeature) => {
+    setClusterStack([]);
+    setClusterIdx(0);
     setSelectedId(f.id);
-    setMapPeek({
-      id: f.id,
-      locality: displayLocality(f),
-      priceStr: fmtDisplayPrice(f.price, f.currency, filters.currency, rates).text,
-      areaStr: f.area_m2 != null ? `${fmtNum(f.area_m2)} m²` : '',
-      kindStr: kindLabel(f.location_kind, f.approx_radius_m),
-      thumbListing: f,
-    });
+    setMapPeek(featureToPeek(f));
+  };
+
+  const handleSelectCluster = (features: MapFeature[]) => {
+    if (features.length === 0) return;
+    setClusterStack(features);
+    setClusterIdx(0);
+    setSelectedId(features[0].id);
+    setMapPeek(featureToPeek(features[0]));
+  };
+
+  const stepCluster = (delta: number) => {
+    if (clusterStack.length < 2) return;
+    const nextIdx = (clusterIdx + delta + clusterStack.length) % clusterStack.length;
+    const nextFeat = clusterStack[nextIdx];
+    setClusterIdx(nextIdx);
+    setSelectedId(nextFeat.id);
+    setMapPeek(featureToPeek(nextFeat));
   };
 
   const handleSelectCard = (p: ListingSummary) => {
     if (p.lat != null && p.lon != null) {
+      setClusterStack([]);
+      setClusterIdx(0);
       setSelectedId(p.id);
       setMapPeek({
         id: p.id,
@@ -292,6 +319,7 @@ export function ExplorePage() {
             focusTarget={focusTarget}
             zoomCommand={zoomCmd}
             onSelectFeature={handleSelectFeature}
+            onSelectCluster={handleSelectCluster}
             onZoomChange={setMapZoom}
             onEmptyChange={setMapEmpty}
             className="w-full h-[560px] lg:h-[calc(100vh-132px)] min-h-[560px]"
@@ -377,12 +405,37 @@ export function ExplorePage() {
                   {[activePeek.areaStr, activePeek.kindStr].filter(Boolean).join(' · ')}
                 </div>
                 <div className="flex items-center justify-between gap-2 pt-0.5 text-xs">
-                  <Link
-                    to={`/plot/${activePeek.id}`}
-                    className="font-medium text-[#1D63DC] hover:underline"
-                  >
-                    View plot
-                  </Link>
+                  <div className="flex items-center gap-2.5">
+                    <Link
+                      to={`/plot/${activePeek.id}`}
+                      className="font-medium text-[#1D63DC] hover:underline whitespace-nowrap"
+                    >
+                      View plot
+                    </Link>
+                    {clusterStack.length > 1 && (
+                      <div className="inline-flex items-center gap-1 rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-1 py-0.5 font-mono text-[11px] text-[#334155] tabular">
+                        <button
+                          type="button"
+                          onClick={() => stepCluster(-1)}
+                          aria-label="Previous listing at this location"
+                          className="px-1 rounded hover:bg-[#E2E8F0] cursor-pointer"
+                        >
+                          ‹
+                        </button>
+                        <span>
+                          {clusterIdx + 1} / {clusterStack.length}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => stepCluster(1)}
+                          aria-label="Next listing at this location"
+                          className="px-1 rounded hover:bg-[#E2E8F0] cursor-pointer"
+                        >
+                          ›
+                        </button>
+                      </div>
+                    )}
+                  </div>
                   {mapOnly && (
                     <button
                       type="button"
