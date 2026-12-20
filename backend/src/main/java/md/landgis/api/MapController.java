@@ -120,6 +120,7 @@ public class MapController {
                       (pr.geom IS NOT NULL AND pr.geom && ST_MakeEnvelope(:minLon, :minLat, :maxLon, :maxLat, 4326))
                       OR (pr.geom IS NULL AND l.pin_geom IS NOT NULL AND l.pin_geom && ST_MakeEnvelope(:minLon, :minLat, :maxLon, :maxLat, 4326))
                   )
+                ORDER BY CASE WHEN l.location_kind IN ('exact_parcel', 'portion') THEN 0 ELSE 1 END ASC, l.last_seen_at DESC
                 LIMIT 500
                 """;
         List<Map<String, Object>> features = jdbc.queryForList(featuresSql, p);

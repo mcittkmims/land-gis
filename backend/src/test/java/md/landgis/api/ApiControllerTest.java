@@ -241,6 +241,7 @@ class ApiControllerTest {
         assertThat(sql).contains("l.area_m2 >= :minArea");
         assertThat(sql).contains("l.currency = :currency");
         assertThat(sql).contains("group_size");
+        assertThat(sql).contains("CASE WHEN l.location_kind IN ('exact_parcel', 'portion')");
         assertThat(sql).contains("LIMIT 500");
 
         Map<String, Object> values = paramsCaptor.getValue().getValues();

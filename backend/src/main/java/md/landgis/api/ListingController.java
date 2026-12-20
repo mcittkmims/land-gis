@@ -326,8 +326,11 @@ public class ListingController {
                     .addValue("maxLat", refLat + 0.25);
             List<Map<String, Object>> nearby = jdbc.queryForList("""
                     SELECT l.id, l.locality, l.district, l.commune, l.price, l.currency,
-                           l.area_m2, l.area_original, l.location_kind,
+                           l.area_m2, l.area_original, l.location_kind, l.approx_radius_m,
                            l.photos->>0 AS thumbnail_url,
+                           COALESCE(ST_Y(mp.centroid), ST_Y(l.pin_geom)) AS lat,
+                           COALESCE(ST_X(mp.centroid), ST_X(l.pin_geom)) AS lon,
+                           mp.parcel_geojson,
                            ROUND((ST_DistanceSphere(
                                COALESCE(mp.centroid, l.pin_geom),
                                ST_SetSRID(ST_MakePoint(:refLon, :refLat), 4326)
@@ -335,7 +338,8 @@ public class ListingController {
                     FROM listing l
                     LEFT JOIN duplicate_group_member dgm ON dgm.listing_id = l.id
                     LEFT JOIN LATERAL (
-                        SELECT ST_Centroid(pr.geom) AS centroid
+                        SELECT ST_Centroid(pr.geom) AS centroid,
+                               ST_AsGeoJSON(pr.geom, 6) AS parcel_geojson
                         FROM listing_parcel lp
                         JOIN parcel pr ON pr.cadastral_code = lp.cadastral_code
                         WHERE lp.listing_id = l.id
