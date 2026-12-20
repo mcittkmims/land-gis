@@ -1,0 +1,148 @@
+package md.landgis.api;
+
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest({HealthController.class, ListingController.class, MapController.class})
+class ApiControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private JdbcTemplate jdbcTemplate;
+
+    @MockitoBean
+    private NamedParameterJdbcTemplate namedParameterJdbcTemplate;
+
+    @Test
+    void healthReturnsOkWithCounts() throws Exception {
+        when(jdbcTemplate.queryForObject("SELECT PostGIS_Version()", String.class)).thenReturn("3.4 USE_GEOS=1");
+        when(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM listing", Long.class)).thenReturn(42L);
+        when(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM parcel", Long.class)).thenReturn(128L);
+
+        mockMvc.perform(get("/api/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ok"))
+                .andExpect(jsonPath("$.postgis").value("3.4 USE_GEOS=1"))
+                .andExpect(jsonPath("$.listings").value(42))
+                .andExpect(jsonPath("$.parcels").value(128));
+    }
+
+    @Test
+    void listingsReturnsCachedPagedResultsWithFilters() throws Exception {
+        when(namedParameterJdbcTemplate.queryForObject(anyString(), any(MapSqlParameterSource.class), eq(Long.class)))
+                .thenReturn(1L);
+        when(namedParameterJdbcTemplate.queryForList(anyString(), any(MapSqlParameterSource.class)))
+                .thenReturn(List.of(Map.of("id", 1L, "portal", "999", "currency", "EUR", "area_m2", 650.0)));
+
+        mockMvc.perform(get("/api/listings")
+                        .param("portal", "999")
+                        .param("currency", "EUR")
+                        .param("minArea", "500"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "max-age=300, public"))
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(1))
+                .andExpect(jsonPath("$.items[0].portal").value("999"));
+    }
+
+    @Test
+    void listingDetailReturnsNotFoundWhenMissing() throws Exception {
+        when(namedParameterJdbcTemplate.queryForList(anyString(), any(MapSqlParameterSource.class)))
+                .thenReturn(List.of());
+
+        mockMvc.perform(get("/api/listings/999"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void mapClustersReturnsCachedClusterMode() throws Exception {
+        when(namedParameterJdbcTemplate.queryForList(anyString(), any(MapSqlParameterSource.class)))
+                .thenReturn(List.of(Map.of("count", 5, "lat", 47.01, "lon", 28.86)));
+
+        mockMvc.perform(get("/api/map")
+                        .param("minLon", "28.7")
+                        .param("minLat", "46.9")
+                        .param("maxLon", "29.0")
+                        .param("maxLat", "47.1")
+                        .param("zoom", "10"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "max-age=300, public"))
+                .andExpect(jsonPath("$.mode").value("clusters"))
+                .andExpect(jsonPath("$.clusters[0].count").value(5));
+    }
+
+    @Test
+    void mapFeaturesAppliesFiltersAndIncludesGroupSize() throws Exception {
+        when(namedParameterJdbcTemplate.queryForList(anyString(), any(MapSqlParameterSource.class)))
+                .thenReturn(List.of(Map.of(
+                        "id", 10L,
+                        "portal", "proimobil",
+                        "currency", "EUR",
+                        "area_m2", 750.0,
+                        "group_size", 2
+                )));
+
+        mockMvc.perform(get("/api/map")
+                        .param("minLon", "28.8")
+                        .param("minLat", "47.0")
+                        .param("maxLon", "28.9")
+                        .param("maxLat", "47.05")
+                        .param("zoom", "15")
+                        .param("portal", "proimobil")
+                        .param("minArea", "500")
+                        .param("currency", "EUR"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "max-age=300, public"))
+                .andExpect(jsonPath("$.mode").value("features"))
+                .andExpect(jsonPath("$.features[0].group_size").value(2));
+
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<MapSqlParameterSource> paramsCaptor = ArgumentCaptor.forClass(MapSqlParameterSource.class);
+        verify(namedParameterJdbcTemplate).queryForList(sqlCaptor.capture(), paramsCaptor.capture());
+
+        String sql = sqlCaptor.getValue();
+        assertThat(sql).contains("l.portal = :portal");
+        assertThat(sql).contains("l.area_m2 >= :minArea");
+        assertThat(sql).contains("l.currency = :currency");
+        assertThat(sql).contains("group_size");
+
+        Map<String, Object> values = paramsCaptor.getValue().getValues();
+        assertThat(values.get("portal")).isEqualTo("proimobil");
+        assertThat(values.get("minArea")).isEqualTo(500.0);
+        assertThat(values.get("currency")).isEqualTo("EUR");
+    }
+
+    @Test
+    void mapRejectsInvertedBoundingBox() throws Exception {
+        mockMvc.perform(get("/api/map")
+                        .param("minLon", "29.0")
+                        .param("minLat", "47.0")
+                        .param("maxLon", "28.8")
+                        .param("maxLat", "47.05")
+                        .param("zoom", "15"))
+                .andExpect(status().isBadRequest());
+    }
+}
