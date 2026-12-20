@@ -464,7 +464,72 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
     return stats
 
 
-def deduplicate(conn: Any, *, manage_transaction: bool = True) -> dict[str, int]:
+def demote_default_pins(conn: Any) -> dict[str, int]:
+    """Demote misleading whole-city and stacked portal default-centroid pins to ``village``.
+
+    Never touches ``exact_parcel`` or ``portion`` rows and keeps ``pin_geom``
+    archived in PostGIS for future parcel-finder runs.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE listing
+            SET location_kind = 'village'
+            WHERE location_kind = 'approximate'
+              AND approx_radius_m >= 3000
+            """
+        )
+        demoted_radius_3000 = cur.rowcount
+
+        cur.execute(
+            """
+            WITH pin_groups AS (
+                SELECT ST_SnapToGrid(l.pin_geom, 0.0001) AS g
+                FROM listing l
+                LEFT JOIN duplicate_group_member dgm ON dgm.listing_id = l.id
+                WHERE l.pin_geom IS NOT NULL
+                  AND l.location_kind = 'approximate'
+                GROUP BY 1
+                HAVING COUNT(DISTINCT COALESCE(dgm.group_id, -l.id)) >= 3
+            )
+            UPDATE listing l
+            SET location_kind = 'village'
+            FROM pin_groups pg
+            WHERE l.location_kind = 'approximate'
+              AND l.pin_geom IS NOT NULL
+              AND ST_SnapToGrid(l.pin_geom, 0.0001) = pg.g
+            """
+        )
+        demoted_default_centroids = cur.rowcount
+
+        cur.execute(
+            """
+            UPDATE listing
+            SET location_kind = 'village'
+            WHERE location_kind = 'approximate'
+              AND pin_geom IS NOT NULL
+              AND COALESCE(commune, '') NOT ILIKE 'Chi%in%'
+              AND (
+                  ST_DWithin(pin_geom, ST_SetSRID(ST_MakePoint(28.8337, 47.0230), 4326), 0.0006)
+                  OR ST_DWithin(pin_geom, ST_SetSRID(ST_MakePoint(28.8638, 47.0105), 4326), 0.0006)
+              )
+            """
+        )
+        demoted_chisinau_fallback = cur.rowcount
+
+    return {
+        "demoted_radius_3000": demoted_radius_3000,
+        "demoted_default_centroids": demoted_default_centroids,
+        "demoted_chisinau_fallback": demoted_chisinau_fallback,
+    }
+
+
+def deduplicate(
+    conn: Any,
+    *,
+    manage_transaction: bool = True,
+    clean_default_pins: bool = False,
+) -> dict[str, int]:
     """Run two-tier deduplication and parcel propagation.
 
     By default wraps the work in ``pipeline.db.transaction(conn)`` so any
@@ -474,8 +539,14 @@ def deduplicate(conn: Any, *, manage_transaction: bool = True) -> dict[str, int]
     """
     if manage_transaction:
         with transaction(conn):
-            return _run_deduplicate(conn)
-    return _run_deduplicate(conn)
+            stats = _run_deduplicate(conn)
+            if clean_default_pins:
+                stats.update(demote_default_pins(conn))
+            return stats
+    stats = _run_deduplicate(conn)
+    if clean_default_pins:
+        stats.update(demote_default_pins(conn))
+    return stats
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -496,7 +567,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     conn = get_conn(args.dsn)
     try:
-        stats = deduplicate(conn)
+        stats = deduplicate(conn, clean_default_pins=True)
     finally:
         conn.close()
 

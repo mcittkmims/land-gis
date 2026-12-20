@@ -155,7 +155,7 @@ def _step_deduplicate() -> dict[str, int]:
 
     conn = get_conn()
     try:
-        return dedup_mod.deduplicate(conn)
+        return dedup_mod.deduplicate(conn, clean_default_pins=True)
     finally:
         conn.close()
 

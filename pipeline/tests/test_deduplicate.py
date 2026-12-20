@@ -631,3 +631,36 @@ class TestDeduplicateIntegration:
         assert _parcels_for_listing(tx_conn, src) == [(p1, "duplicate_group", "whole")]
         assert _location_kind(tx_conn, src) == "exact_parcel"
         assert _groups_for_ids(tx_conn, [bad_src, bad_dst]) == []
+
+
+def test_demote_default_pins_cleans_whole_city_and_centroid_stacks(tx_conn):
+    with tx_conn.cursor() as cur:
+        # Whole-city radius >= 3000m (approximate -> village)
+        whole_city = _insert_listing(tx_conn, portal="999", lon=28.5100, lat=47.1100)
+        cur.execute("UPDATE listing SET approx_radius_m = 3000 WHERE id = %s", (whole_city,))
+
+        # 3 unrelated approximate listings on the same 10m pixel -> village
+        s1 = _insert_listing(tx_conn, portal="999", lon=28.5200, lat=47.1200, title="Plot A")
+        s2 = _insert_listing(tx_conn, portal="999", lon=28.5200, lat=47.1200, title="Plot B")
+        s3 = _insert_listing(tx_conn, portal="999", lon=28.5200, lat=47.1200, title="Plot C")
+
+        # Unique real approximate listing (300m) -> stays approximate
+        real_pin = _insert_listing(tx_conn, portal="999", lon=28.5300, lat=47.1300)
+        cur.execute("UPDATE listing SET approx_radius_m = 300 WHERE id = %s", (real_pin,))
+
+        # Matched exact_parcel with approx_radius_m = 3000 -> stays exact_parcel
+        matched = _insert_listing(tx_conn, portal="999", lon=28.5400, lat=47.1400)
+        cur.execute(
+            "UPDATE listing SET approx_radius_m = 3000, location_kind = 'exact_parcel' WHERE id = %s",
+            (matched,),
+        )
+
+    stats = dedup.demote_default_pins(tx_conn)
+    assert stats["demoted_radius_3000"] >= 1
+    assert stats["demoted_default_centroids"] >= 3
+    assert _location_kind(tx_conn, whole_city) == "village"
+    assert _location_kind(tx_conn, s1) == "village"
+    assert _location_kind(tx_conn, s2) == "village"
+    assert _location_kind(tx_conn, s3) == "village"
+    assert _location_kind(tx_conn, real_pin) == "approximate"
+    assert _location_kind(tx_conn, matched) == "exact_parcel"
