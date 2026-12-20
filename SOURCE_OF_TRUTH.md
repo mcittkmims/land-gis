@@ -135,9 +135,9 @@ Accounts, alerts, currency conversion, price prediction, ownership checks, posti
   - Add a rolling cleanup policy for new daily raw snapshots (keep the Sep–Dec archive untouched during development).
 
 ## Next
-1. Build the interactive React + MapLibre map UI in `frontend/` (plot outlines, approximate circles, filters, price history, duplicate groups).
-2. Schedule daily collection and run the remaining parcel-finder backlog.
-3. Configure Cloudflare Free edge protection (Tunnel, Bot Fight Mode/Turnstile, WAF, `X-Proxy-Token`) before public launch.
+1. Schedule daily collection and run the remaining parcel-finder backlog.
+2. Configure Cloudflare Free edge protection (Tunnel, Bot Fight Mode/Turnstile, WAF, `X-Proxy-Token`) before public launch.
+3. Optional polish: switch MapLibre `Ortho` layer from Esri World Imagery to self-hosted Moldova AGCC orthophoto tiles when ready for production.
 
 ## Decisions
 - 2026-12-02: fresh start. This file is the reference; the older course documents are background only.
