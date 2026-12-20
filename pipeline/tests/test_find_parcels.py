@@ -330,9 +330,96 @@ def test_selection_sql_never_downgrades_v9_in_text_only_mode():
     find_parcels._select_target_ids(conn, text_only=True, force=False)
     assert "finder_version IS NULL" in captured[-1][0]
 
-    find_parcels._select_target_ids(conn, text_only=False, force=False)
-    assert "finder_version IS NULL OR finder_version <> %s" in captured[-1][0]
-    assert captured[-1][1] == (config.FINDER_VERSION,)
+    find_parcels._select_target_ids(conn, text_only=False, no_lightglue=True, force=False)
+    sql_fast, params_fast = captured[-1]
+    assert "finder_version IS NULL" in sql_fast
+    assert "NOT EXISTS" in sql_fast
+    assert "method <> 'duplicate_group'" in sql_fast
+    assert params_fast == (f"{config.FINDER_VERSION}-text",)
+
+    find_parcels._select_target_ids(conn, text_only=False, no_lightglue=False, force=False)
+    sql_full, params_full = captured[-1]
+    assert "finder_version IS NULL" in sql_full
+    assert "finder_version <> %s" in sql_full
+    assert "NOT EXISTS" in sql_full
+    assert "method <> 'duplicate_group'" in sql_full
+    assert params_full == (config.FINDER_VERSION,)
+
+
+def test_no_lightglue_versions_and_skips_download_on_text_match(monkeypatch):
+    rows = [
+        {
+            "id": 1,
+            "title": "Text match",
+            "description": "0121103.0022",
+            "photos": ["https://example.com/a.jpg"],
+            "area_m2": 1600.0,
+            "lat": 47.0,
+            "lon": 28.8,
+            "pin_zoom": 15,
+            "district": None,
+            "commune": None,
+            "locality": None,
+        },
+        {
+            "id": 2,
+            "title": "Unmatched photo ad",
+            "description": "",
+            "photos": ["https://example.com/b.jpg"],
+            "area_m2": 600.0,
+            "lat": 47.0,
+            "lon": 28.8,
+            "pin_zoom": 15,
+            "district": None,
+            "commune": None,
+            "locality": None,
+        },
+    ]
+
+    saved = []
+    downloaded = []
+
+    class _FakePf2:
+        @staticmethod
+        def parcel_info(codes):
+            return {c: 1600.0 for c in codes}
+
+        @staticmethod
+        def find_parcels(ad, ocr):
+            return {}
+
+    def fake_pre(ad, pf2_mod):
+        if ad["id"] == "1":
+            return {"01211030022": ["text"]}
+        return {}
+
+    def fake_download(urls, dest_dir, listing_id):
+        downloaded.append(listing_id)
+        return []
+
+    def fake_save(conn, listing_id, matches, has_pin, finder_version):
+        saved.append((listing_id, len(matches), finder_version))
+        return len(matches)
+
+    monkeypatch.delenv("PF_L", raising=False)
+    monkeypatch.setattr(find_parcels, "_load_pf2", lambda: _FakePf2)
+    monkeypatch.setattr(find_parcels, "_fetch_listings_by_ids", lambda c, ids: rows)
+    monkeypatch.setattr(find_parcels, "find_text_and_gps_only", fake_pre)
+    monkeypatch.setattr(find_parcels, "download_photos", fake_download)
+    monkeypatch.setattr(find_parcels, "run_ocr", lambda paths: {})
+    monkeypatch.setattr(find_parcels, "save_result", fake_save)
+
+    stats = find_parcels._process_batch(
+        None,
+        [1, 2],
+        text_only=False,
+        finder_version="v9-fast",
+        no_lightglue=True,
+    )
+    assert os.environ.get("PF_L") == "0"
+    assert downloaded == [2]  # listing 1 skipped download because text matched
+    assert saved == [(1, 1, "v9"), (2, 0, "v9-fast")]
+    assert stats == {"processed": 2, "matched": 1, "unmatched": 1, "parcels_written": 1, "errors": 0}
 
 
 def test_save_result_postgres_roundtrip():

@@ -26,6 +26,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 
@@ -378,6 +379,7 @@ def _select_target_ids(
     limit: Optional[int] = None,
     ids: Optional[Sequence[int]] = None,
     text_only: bool = False,
+    no_lightglue: bool = False,
     force: bool = False,
 ) -> List[int]:
     params: List[Any] = []
@@ -389,13 +391,43 @@ def _select_target_ids(
             sql = "SELECT id FROM listing WHERE active = TRUE ORDER BY id"
         else:
             sql = "SELECT id FROM listing WHERE active = TRUE AND finder_version IS NULL ORDER BY id"
+    elif no_lightglue:
+        if force:
+            sql = "SELECT id FROM listing WHERE active = TRUE ORDER BY id"
+        else:
+            sql = (
+                "SELECT id FROM listing "
+                "WHERE active = TRUE "
+                "AND ("
+                "    finder_version IS NULL "
+                "    OR ("
+                "        finder_version = %s "
+                "        AND NOT EXISTS ("
+                "            SELECT 1 FROM listing_parcel lp "
+                "            WHERE lp.listing_id = listing.id AND lp.method <> 'duplicate_group'"
+                "        )"
+                "    )"
+                ") "
+                "ORDER BY id"
+            )
+            params.append(f"{config.FINDER_VERSION}-text")
     else:
         if force:
             sql = "SELECT id FROM listing WHERE active = TRUE ORDER BY id"
         else:
             sql = (
                 "SELECT id FROM listing "
-                "WHERE active = TRUE AND (finder_version IS NULL OR finder_version <> %s) "
+                "WHERE active = TRUE "
+                "AND ("
+                "    finder_version IS NULL "
+                "    OR ("
+                "        finder_version <> %s "
+                "        AND NOT EXISTS ("
+                "            SELECT 1 FROM listing_parcel lp "
+                "            WHERE lp.listing_id = listing.id AND lp.method <> 'duplicate_group'"
+                "        )"
+                "    )"
+                ") "
                 "ORDER BY id"
             )
             params.append(config.FINDER_VERSION)
@@ -424,15 +456,20 @@ def _process_batch(
     ids: Sequence[int],
     text_only: bool,
     finder_version: str,
+    no_lightglue: bool = False,
 ) -> Dict[str, int]:
     stats = {"processed": 0, "matched": 0, "unmatched": 0, "parcels_written": 0, "errors": 0}
     if not ids:
         return stats
 
+    if no_lightglue:
+        os.environ["PF_L"] = "0"
+
     pf2_mod = _load_pf2()
     rows = _fetch_listings_by_ids(conn, ids)
     tmp_ctx = None if text_only else tempfile.TemporaryDirectory(prefix="landgis_pf_")
     tmp_dir = tmp_ctx.name if tmp_ctx is not None else None
+    t0 = time.monotonic()
 
     try:
         for row in rows:
@@ -442,28 +479,38 @@ def _process_batch(
                 if text_only:
                     found = find_text_and_gps_only(ad, pf2_mod)
                 else:
-                    photos_raw = row.get("photos")
-                    if isinstance(photos_raw, str):
-                        try:
-                            photos_raw = json.loads(photos_raw)
-                        except ValueError:
-                            photos_raw = []
-                    photo_dir = os.path.join(tmp_dir, str(listing_id))  # type: ignore[arg-type]
-                    photo_paths = download_photos(photos_raw, photo_dir, listing_id)
-                    ocr = run_ocr(photo_paths)
-                    ad["files"] = photo_paths
-                    found = pf2_mod.find_parcels(ad, ocr)
-                    if os.path.isdir(photo_dir):
-                        shutil.rmtree(photo_dir, ignore_errors=True)
+                    # Short-circuit on explicit text cadastral codes to avoid downloading photos.
+                    pre = find_text_and_gps_only(ad, pf2_mod)
+                    if pre and any("text" in tags for tags in pre.values()):
+                        found = pre
+                    else:
+                        photos_raw = row.get("photos")
+                        if isinstance(photos_raw, str):
+                            try:
+                                photos_raw = json.loads(photos_raw)
+                            except ValueError:
+                                photos_raw = []
+                        photo_dir = os.path.join(tmp_dir, str(listing_id))  # type: ignore[arg-type]
+                        photo_paths = download_photos(photos_raw, photo_dir, listing_id)
+                        ocr = run_ocr(photo_paths)
+                        ad["files"] = photo_paths
+                        found = pf2_mod.find_parcels(ad, ocr)
+                        if os.path.isdir(photo_dir):
+                            shutil.rmtree(photo_dir, ignore_errors=True)
 
                 parcel_areas = pf2_mod.parcel_info(list(found)) if found else {}
                 matches = classify_matches(found, ad["area"], parcel_areas)
+                row_version = (
+                    config.FINDER_VERSION
+                    if (no_lightglue and matches)
+                    else finder_version
+                )
                 written = save_result(
                     conn,
                     listing_id,
                     matches,
                     has_pin=(ad["pin"] is not None),
-                    finder_version=finder_version,
+                    finder_version=row_version,
                 )
                 stats["processed"] += 1
                 if written > 0:
@@ -471,6 +518,16 @@ def _process_batch(
                     stats["parcels_written"] += written
                 else:
                     stats["unmatched"] += 1
+                if stats["processed"] % 10 == 0 or stats["processed"] == len(rows):
+                    log.info(
+                        "processed=%d/%d matched=%d parcels_written=%d errors=%d elapsed=%.1fs",
+                        stats["processed"],
+                        len(rows),
+                        stats["matched"],
+                        stats["parcels_written"],
+                        stats["errors"],
+                        time.monotonic() - t0,
+                    )
             except Exception as exc:  # noqa: BLE001
                 log.exception("Failed processing listing %s: %s", listing_id, exc)
                 stats["errors"] += 1
@@ -540,13 +597,22 @@ def run_find_parcels(
     limit: Optional[int] = None,
     ids: Optional[Sequence[int]] = None,
     text_only: bool = False,
+    no_lightglue: bool = False,
     batch_size: int = 15,
     force: bool = False,
     worker_batch: bool = False,
 ) -> Dict[str, int]:
     """Run Parcel Finder v9 across selected listings and return summary stats."""
+    if text_only and no_lightglue:
+        raise ValueError("text_only and no_lightglue are mutually exclusive")
+
     configure_pf_env()
-    finder_version = f"{config.FINDER_VERSION}-text" if text_only else config.FINDER_VERSION
+    if text_only:
+        finder_version = f"{config.FINDER_VERSION}-text"
+    elif no_lightglue:
+        finder_version = f"{config.FINDER_VERSION}-fast"
+    else:
+        finder_version = config.FINDER_VERSION
 
     conn = get_conn()
     try:
@@ -555,16 +621,21 @@ def run_find_parcels(
             limit=limit,
             ids=ids,
             text_only=text_only,
+            no_lightglue=no_lightglue,
             force=force,
         )
     finally:
         conn.close()
 
     if not target_ids:
-        log.info("No listings selected for parcel finding (text_only=%s).", text_only)
+        log.info(
+            "No listings selected for parcel finding (text_only=%s, no_lightglue=%s).",
+            text_only,
+            no_lightglue,
+        )
         return {"processed": 0, "matched": 0, "unmatched": 0, "parcels_written": 0, "errors": 0}
 
-    if not text_only and not worker_batch and len(target_ids) > batch_size:
+    if not text_only and not no_lightglue and not worker_batch and len(target_ids) > batch_size:
         return _run_subprocess_batches(target_ids, batch_size=batch_size, force=force)
 
     conn = get_conn()
@@ -574,6 +645,7 @@ def run_find_parcels(
             target_ids,
             text_only=text_only,
             finder_version=finder_version,
+            no_lightglue=no_lightglue,
         )
     finally:
         conn.close()
@@ -594,7 +666,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Run Parcel Finder v9 against listings in Postgres.")
     parser.add_argument("--limit", type=int, default=None, help="Maximum number of listings to process.")
     parser.add_argument("--ids", type=str, default=None, help="Comma-separated listing IDs.")
-    parser.add_argument("--text-only", action="store_true", help="Only match text cadastral numbers and GPS.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--text-only", action="store_true", help="Only match text cadastral numbers and GPS.")
+    mode.add_argument(
+        "--no-lightglue",
+        action="store_true",
+        help="Run text, photo OCR, GPS, e-Cadastru (A/B/G), and SIFT (S) without LightGlue.",
+    )
     parser.add_argument("--batch-size", type=int, default=15, help="Listings per subprocess batch in full mode.")
     parser.add_argument("--force", action="store_true", help="Re-process listings even if already checked.")
     parser.add_argument("--worker-batch", action="store_true", help=argparse.SUPPRESS)
@@ -609,6 +687,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         limit=args.limit,
         ids=_parse_ids(args.ids),
         text_only=args.text_only,
+        no_lightglue=args.no_lightglue,
         batch_size=max(1, args.batch_size),
         force=args.force,
         worker_batch=args.worker_batch,
