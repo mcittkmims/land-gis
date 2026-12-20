@@ -335,4 +335,49 @@ class ApiControllerTest {
                         .param("minArea", "-5"))
                 .andExpect(status().isBadRequest());
     }
+
+    @Test
+    void facetsReturnsDistrictsCommunesAndTerrainTypes() throws Exception {
+        when(namedParameterJdbcTemplate.queryForList(anyString(), any(MapSqlParameterSource.class)))
+                .thenReturn(List.of(Map.of("name", "Chișinău", "count", 3455)))
+                .thenReturn(List.of(Map.of("name", "Durlești", "district", "Chișinău", "count", 570)))
+                .thenReturn(List.of(Map.of("key", "construction", "count", 3920)));
+
+        mockMvc.perform(get("/api/listings/facets")
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-Requested-With", "land-gis-web"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "max-age=600, public"))
+                .andExpect(jsonPath("$.districts[0].name").value("Chișinău"))
+                .andExpect(jsonPath("$.communes[0].name").value("Durlești"))
+                .andExpect(jsonPath("$.terrain_types[0].key").value("construction"));
+    }
+
+    @Test
+    void listingsSupportsDistrictCommuneAndTerrainTypes() throws Exception {
+        when(namedParameterJdbcTemplate.queryForObject(anyString(), any(MapSqlParameterSource.class), eq(Long.class)))
+                .thenReturn(1L);
+        when(namedParameterJdbcTemplate.queryForList(anyString(), any(MapSqlParameterSource.class)))
+                .thenReturn(List.of(Map.of("id", 1L, "terrain_type", "agricultural")));
+
+        mockMvc.perform(get("/api/listings")
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-Requested-With", "land-gis-web")
+                        .param("district", "Chișinău mun.")
+                        .param("commune", "Durleşti")
+                        .param("terrainTypes", "agricultural,garden"))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<MapSqlParameterSource> paramsCaptor = ArgumentCaptor.forClass(MapSqlParameterSource.class);
+        verify(namedParameterJdbcTemplate).queryForList(sqlCaptor.capture(), paramsCaptor.capture());
+
+        String sql = sqlCaptor.getValue();
+        assertThat(sql).contains("ILIKE :district");
+        assertThat(sql).contains("ILIKE :commune");
+        assertThat(sql).contains("l.terrain_type IN (:terrainTypes)");
+        assertThat(paramsCaptor.getValue().getValue("district")).isEqualTo("Chișinău");
+        assertThat(paramsCaptor.getValue().getValue("commune")).isEqualTo("Durlești");
+        assertThat(paramsCaptor.getValue().getValue("terrainTypes")).isEqualTo(List.of("agricultural", "garden"));
+    }
 }

@@ -38,6 +38,9 @@ public class MapController {
             @RequestParam double maxLat,
             @RequestParam(defaultValue = "10") int zoom,
             @RequestParam(required = false) String q,
+            @RequestParam(required = false) String district,
+            @RequestParam(required = false) String commune,
+            @RequestParam(required = false) String terrainTypes,
             @RequestParam(required = false) String portal,
             @RequestParam(required = false) String portals,
             @RequestParam(required = false) String currency,
@@ -68,8 +71,9 @@ public class MapController {
                 .addValue("maxLat", maxLat);
 
         StringBuilder filters = new StringBuilder();
-        ListingController.appendCommonFilters(filters, p, q, portal, portals, currency, minPrice, maxPrice,
-                minArea, maxArea, locationKind, locationKinds, dropsOnly, dupsOnly, ids, exchangeRateService);
+        ListingController.appendCommonFilters(filters, p, q, district, commune, terrainTypes, portal, portals,
+                currency, minPrice, maxPrice, minArea, maxArea, locationKind, locationKinds, dropsOnly, dupsOnly,
+                ids, exchangeRateService);
 
         if (zoom < 13) {
             double cellDeg = zoom <= 8 ? 0.15 : zoom <= 10 ? 0.05 : 0.015;

@@ -18,9 +18,17 @@ import java.util.*;
 public class ListingController {
 
     private static final CacheControl CACHE = CacheControl.maxAge(Duration.ofMinutes(5)).cachePublic();
+    private static final CacheControl FACETS_CACHE = CacheControl.maxAge(Duration.ofMinutes(10)).cachePublic();
     static final Set<String> ALLOWED_PORTALS = Set.of("999", "proimobil", "casamare");
     static final Set<String> ALLOWED_KINDS = Set.of("exact_parcel", "portion", "approximate", "village");
     static final Set<String> ALLOWED_CURRENCIES = Set.of("EUR", "MDL", "USD");
+    static final Set<String> ALLOWED_TERRAIN_TYPES = Set.of(
+            "construction", "agricultural", "garden", "commercial", "forest_water"
+    );
+    static final String NORM_DISTRICT_EXPR =
+            "TRIM(regexp_replace(translate(COALESCE(l.district, ''), 'şţŞŢ', 'șțȘȚ'), '\\s+mun\\.?$', '', 'i'))";
+    static final String NORM_COMMUNE_EXPR =
+            "TRIM(translate(COALESCE(l.commune, ''), 'şţŞŢ', 'șțȘȚ'))";
     static final String NORM_PRICE_EXPR = """
             (CASE l.currency
                 WHEN 'EUR' THEN l.price * :fxEur
@@ -42,6 +50,9 @@ public class ListingController {
     @GetMapping
     public ResponseEntity<Map<String, Object>> list(
             @RequestParam(required = false) String q,
+            @RequestParam(required = false) String district,
+            @RequestParam(required = false) String commune,
+            @RequestParam(required = false) String terrainTypes,
             @RequestParam(required = false) String portal,
             @RequestParam(required = false) String portals,
             @RequestParam(required = false) String currency,
@@ -72,8 +83,9 @@ public class ListingController {
             where.append(" AND l.active = TRUE ");
         }
 
-        appendCommonFilters(where, params, q, portal, portals, currency, minPrice, maxPrice,
-                minArea, maxArea, locationKind, locationKinds, dropsOnly, dupsOnly, ids, exchangeRateService);
+        appendCommonFilters(where, params, q, district, commune, terrainTypes, portal, portals, currency,
+                minPrice, maxPrice, minArea, maxArea, locationKind, locationKinds, dropsOnly, dupsOnly, ids,
+                exchangeRateService);
 
         String countSql = """
                 SELECT COUNT(*)
@@ -97,6 +109,7 @@ public class ListingController {
                        l.area_m2, l.area_original, l.price, l.currency,
                        ROUND((CASE l.currency WHEN 'EUR' THEN l.price * :fxEur WHEN 'MDL' THEN l.price * :fxMdl WHEN 'USD' THEN l.price * :fxUsd ELSE NULL END)::numeric, 0) AS normalized_price,
                        :targetCurrency AS normalized_currency,
+                       l.terrain_type,
                        l.location_kind, l.approx_radius_m, l.locality, l.district, l.commune,
                        l.photos->>0 AS thumbnail_url,
                        l.first_seen_at, l.last_seen_at, l.active,
@@ -141,6 +154,46 @@ public class ListingController {
         return ResponseEntity.ok()
                 .cacheControl(CACHE)
                 .body(Map.of("total", total != null ? total : 0L, "page", page, "size", safeSize, "items", items));
+    }
+
+    @GetMapping("/facets")
+    public ResponseEntity<Map<String, Object>> facets() {
+        MapSqlParameterSource empty = new MapSqlParameterSource();
+        List<Map<String, Object>> districts = jdbc.queryForList("""
+                SELECT TRIM(regexp_replace(translate(COALESCE(l.district, ''), 'şţŞŢ', 'șțȘȚ'), '\\s+mun\\.?$', '', 'i')) AS name,
+                       COUNT(*) AS count
+                FROM listing l
+                WHERE l.active = TRUE
+                  AND TRIM(COALESCE(l.district, '')) <> ''
+                GROUP BY 1
+                ORDER BY COUNT(*) DESC, 1 ASC
+                """, empty);
+
+        List<Map<String, Object>> communes = jdbc.queryForList("""
+                SELECT TRIM(translate(COALESCE(l.commune, ''), 'şţŞŢ', 'șțȘȚ')) AS name,
+                       TRIM(regexp_replace(translate(COALESCE(l.district, ''), 'şţŞŢ', 'șțȘȚ'), '\\s+mun\\.?$', '', 'i')) AS district,
+                       COUNT(*) AS count
+                FROM listing l
+                WHERE l.active = TRUE
+                  AND TRIM(COALESCE(l.commune, '')) <> ''
+                GROUP BY 1, 2
+                ORDER BY COUNT(*) DESC, 1 ASC
+                LIMIT 250
+                """, empty);
+
+        List<Map<String, Object>> terrainTypes = jdbc.queryForList("""
+                SELECT l.terrain_type AS key, COUNT(*) AS count
+                FROM listing l
+                WHERE l.active = TRUE AND l.terrain_type IS NOT NULL
+                GROUP BY l.terrain_type
+                ORDER BY COUNT(*) DESC
+                """, empty);
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("districts", districts);
+        body.put("communes", communes);
+        body.put("terrain_types", terrainTypes);
+        return ResponseEntity.ok().cacheControl(FACETS_CACHE).body(body);
     }
 
     @GetMapping("/suggest")
@@ -258,7 +311,7 @@ public class ListingController {
         List<Map<String, Object>> rows = jdbc.queryForList("""
                 SELECT l.id, l.portal, l.external_id, l.url, l.title, l.description,
                        l.photos::text AS photos_json, l.area_m2, l.area_original,
-                       l.price, l.currency, l.location_kind, l.approx_radius_m,
+                       l.price, l.currency, l.terrain_type, l.location_kind, l.approx_radius_m,
                        l.locality, l.district, l.commune,
                        l.first_seen_at, l.last_seen_at, l.active,
                        COALESCE(
@@ -409,6 +462,9 @@ public class ListingController {
             StringBuilder where,
             MapSqlParameterSource params,
             String q,
+            String district,
+            String commune,
+            String terrainTypes,
             String portal,
             String portals,
             String currency,
@@ -463,6 +519,32 @@ public class ListingController {
                      )
                     """);
             params.addValue("qLike", "%" + trimmed + "%");
+        }
+
+        if (district != null && !district.isBlank()) {
+            String dNorm = normalizePlace(district, true);
+            if (!dNorm.isEmpty()) {
+                where.append(" AND ").append(NORM_DISTRICT_EXPR).append(" ILIKE :district ");
+                params.addValue("district", dNorm);
+            }
+        }
+
+        if (commune != null && !commune.isBlank()) {
+            String cNorm = normalizePlace(commune, false);
+            if (!cNorm.isEmpty()) {
+                where.append(" AND ").append(NORM_COMMUNE_EXPR).append(" ILIKE :commune ");
+                params.addValue("commune", cNorm);
+            }
+        }
+
+        if (terrainTypes != null && !terrainTypes.isBlank()) {
+            List<String> validTypes = parseWhitelistedCsv(terrainTypes, ALLOWED_TERRAIN_TYPES);
+            if (validTypes.isEmpty()) {
+                where.append(" AND 1=0 ");
+            } else {
+                where.append(" AND l.terrain_type IN (:terrainTypes) ");
+                params.addValue("terrainTypes", validTypes);
+            }
         }
 
         if (portals != null && !portals.isBlank()) {
@@ -536,6 +618,18 @@ public class ListingController {
                 params.addValue("ids", parsedIds);
             }
         }
+    }
+
+    private static String normalizePlace(String raw, boolean stripMunSuffix) {
+        String s = raw.trim();
+        if (s.length() > 80) {
+            s = s.substring(0, 80);
+        }
+        s = s.replace('ş', 'ș').replace('ţ', 'ț').replace('Ş', 'Ș').replace('Ţ', 'Ț');
+        if (stripMunSuffix) {
+            s = s.replaceAll("(?i)\\s+mun\\.?$", "").trim();
+        }
+        return s;
     }
 
     private static List<String> parseWhitelistedCsv(String csv, Set<String> allowlist) {
