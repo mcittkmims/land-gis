@@ -126,6 +126,7 @@ class ApiControllerTest {
         assertThat(sql).contains("dgm.group_id IS NOT NULL");
         assertThat(sql).contains("l.id IN (:ids)");
         assertThat(sql).contains("l.price ASC NULLS LAST");
+        assertThat(sql).contains("parcel_geojson");
         assertThat(paramsCaptor.getValue().getValue("qLike")).isEqualTo("%Durlești%");
         assertThat(paramsCaptor.getValue().getValue("portals")).isEqualTo(List.of("999", "casamare"));
         assertThat(paramsCaptor.getValue().getValue("ids")).isEqualTo(List.of(1712L, 11470L));

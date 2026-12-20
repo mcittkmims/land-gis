@@ -1,10 +1,81 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { fetchHealth, fetchListings, fetchSuggestions } from '../api';
-import { ListingThumb } from '../components/ListingThumb';
+import { AerialParcelThumb } from '../components/AerialParcelThumb';
 import { useFilters, defaultFilters } from '../filterContext';
 import { areaSummary, displayLocality, fmtShortPrice } from '../format';
 import type { AreaUnit, CurrencyFilter, ListingSummary, SuggestionItem } from '../types';
+
+function selectHomeSamples(
+  parcelItems: ListingSummary[],
+  approxItems: ListingSummary[]
+): ListingSummary[] {
+  const validParcels = parcelItems.filter((p) => p.parcel_geojson != null);
+  const validExact = validParcels.filter((p) => p.location_kind === 'exact_parcel');
+  const preferredExact = validExact.filter(
+    (p) =>
+      p.price != null &&
+      p.parcel_area_m2 != null &&
+      p.parcel_area_m2 >= 400 &&
+      p.parcel_area_m2 <= 5000
+  );
+  const validPortions = validParcels.filter((p) => p.location_kind === 'portion');
+  const validApprox = approxItems.filter(
+    (p) => p.lat != null && p.lon != null && p.price != null
+  );
+
+  const slots: (ListingSummary | null)[] = [null, null, null, null, null, null];
+  const usedIds = new Set<number>();
+  const usedLocs = new Set<string>();
+
+  const locKey = (p: ListingSummary) => displayLocality(p).toLowerCase();
+
+  const pick = (pools: ListingSummary[][], uniqueLoc: boolean): ListingSummary | null => {
+    for (const pool of pools) {
+      for (const item of pool) {
+        if (usedIds.has(item.id)) continue;
+        if (uniqueLoc && usedLocs.has(locKey(item))) continue;
+        usedIds.add(item.id);
+        usedLocs.add(locKey(item));
+        return item;
+      }
+    }
+    return null;
+  };
+
+  slots[0] = pick([preferredExact, validExact], true);
+  slots[1] = pick([preferredExact, validExact], true);
+  slots[2] = pick([validPortions, preferredExact, validExact], true);
+  slots[3] = pick([preferredExact, validExact], true);
+  slots[4] = pick([validApprox, preferredExact, validExact], true);
+  slots[5] = pick([preferredExact, validExact], true);
+
+  const allPool = [...preferredExact, ...validExact, ...validPortions, ...validApprox];
+  for (let i = 0; i < slots.length; i++) {
+    if (!slots[i]) {
+      slots[i] = pick([allPool], true) ?? pick([allPool], false);
+    }
+  }
+
+  return slots.filter((p): p is ListingSummary => p != null);
+}
+
+function polaroidCaption(p: ListingSummary): string {
+  const loc = displayLocality(p);
+  if (
+    p.location_kind === 'portion' &&
+    p.area_m2 != null &&
+    p.parcel_area_m2 != null &&
+    p.parcel_area_m2 > p.area_m2 &&
+    p.area_m2 >= 100
+  ) {
+    return `${loc} · ${Math.round(p.area_m2 / 100)}/${Math.round(p.parcel_area_m2 / 100)} ari`;
+  }
+  if (p.location_kind === 'approximate') {
+    return `${loc} · ~${p.approx_radius_m ?? 300} m`;
+  }
+  return `${loc} · ${fmtShortPrice(p.price, p.currency)}`;
+}
 
 export function HomePage() {
   const { filters, setFilters, setPrevBrowsePath } = useFilters();
@@ -26,10 +97,18 @@ export function HomePage() {
       })
       .catch(() => {});
 
-    const sampleFilters = defaultFilters();
-    sampleFilters.kinds = ['exact_parcel', 'portion', 'approximate'];
-    fetchListings(sampleFilters, { page: 0, size: 6, signal: ctrl.signal })
-      .then((res) => setSamples(res.items.slice(0, 6)))
+    const parcelFilters = defaultFilters();
+    parcelFilters.kinds = ['exact_parcel', 'portion'];
+    const approxFilters = defaultFilters();
+    approxFilters.kinds = ['approximate'];
+
+    Promise.all([
+      fetchListings(parcelFilters, { page: 0, size: 36, signal: ctrl.signal }),
+      fetchListings(approxFilters, { page: 0, size: 12, signal: ctrl.signal }),
+    ])
+      .then(([parcelRes, approxRes]) => {
+        setSamples(selectHomeSamples(parcelRes.items, approxRes.items));
+      })
       .catch(() => {});
     return () => ctrl.abort();
   }, [setPrevBrowsePath]);
@@ -86,18 +165,31 @@ export function HomePage() {
     `Min–max ${filters.areaUnit === 'ari' ? 'ari' : 'm²'}`;
 
   const renderPolaroid = (p: ListingSummary, rotCls: string) => {
-    const cap = `${displayLocality(p)} · ${fmtShortPrice(p.price, p.currency)}`;
+    const cap = polaroidCaption(p);
     return (
       <Link
         key={p.id}
         to={`/plot/${p.id}`}
-        className={`polaroid ${rotCls} block w-full max-w-[198px] text-left`}
+        className={`polaroid ${rotCls} block w-full lg:w-[198px] max-w-[198px] mx-auto text-left`}
       >
-        <ListingThumb src={p.thumbnail_url} alt={cap} className="w-full h-[132px]" />
+        <AerialParcelThumb listing={p} className="w-full aspect-[15/11]" />
         <div className="pt-2 text-center text-xs font-medium text-[#0F172A] truncate">{cap}</div>
       </Link>
     );
   };
+
+  const renderPlaceholderPolaroid = (key: string, rotCls: string) => (
+    <div
+      key={key}
+      className={`polaroid ${rotCls} block w-full lg:w-[198px] max-w-[198px] mx-auto text-left`}
+      aria-hidden="true"
+    >
+      <div className="w-full aspect-[15/11] bg-[#E8EEF5]" />
+      <div className="pt-2.5 flex justify-center">
+        <div className="h-3 w-24 rounded bg-[#E8EEF5]" />
+      </div>
+    </div>
+  );
 
   const leftItems = [samples[0], samples[2], samples[3]].filter(Boolean) as ListingSummary[];
   const rightItems = [samples[1], samples[4], samples[5]].filter(Boolean) as ListingSummary[];
@@ -108,11 +200,23 @@ export function HomePage() {
     <section className="relative bg-[#F6F9FC] px-4 sm:px-8 py-10 lg:py-12 min-h-[calc(100vh-64px)] flex items-center">
       <div className="w-full max-w-[1360px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
         <div className="hidden lg:flex lg:col-span-3 flex-col items-center gap-5">
-          {leftItems.map((p, idx) => (
-            <div key={p.id} className={idx === 1 ? 'self-start -mt-3' : idx === 2 ? 'self-end -mt-3' : 'self-end'}>
-              {renderPolaroid(p, leftRots[idx])}
-            </div>
-          ))}
+          {samples.length === 0
+            ? leftRots.map((rot, idx) => (
+                <div
+                  key={`pl-l-${idx}`}
+                  className={idx === 1 ? 'self-start -mt-3' : idx === 2 ? 'self-end -mt-3' : 'self-end'}
+                >
+                  {renderPlaceholderPolaroid(`pl-l-${idx}`, rot)}
+                </div>
+              ))
+            : leftItems.map((p, idx) => (
+                <div
+                  key={p.id}
+                  className={idx === 1 ? 'self-start -mt-3' : idx === 2 ? 'self-end -mt-3' : 'self-end'}
+                >
+                  {renderPolaroid(p, leftRots[idx])}
+                </div>
+              ))}
         </div>
 
         <div className="lg:col-span-6 text-center px-2 space-y-5">
@@ -344,11 +448,23 @@ export function HomePage() {
         </div>
 
         <div className="hidden lg:flex lg:col-span-3 flex-col items-center gap-5">
-          {rightItems.map((p, idx) => (
-            <div key={p.id} className={idx === 1 ? 'self-end -mt-3' : idx === 2 ? 'self-start -mt-3' : 'self-start'}>
-              {renderPolaroid(p, rightRots[idx])}
-            </div>
-          ))}
+          {samples.length === 0
+            ? rightRots.map((rot, idx) => (
+                <div
+                  key={`pl-r-${idx}`}
+                  className={idx === 1 ? 'self-end -mt-3' : idx === 2 ? 'self-start -mt-3' : 'self-start'}
+                >
+                  {renderPlaceholderPolaroid(`pl-r-${idx}`, rot)}
+                </div>
+              ))
+            : rightItems.map((p, idx) => (
+                <div
+                  key={p.id}
+                  className={idx === 1 ? 'self-end -mt-3' : idx === 2 ? 'self-start -mt-3' : 'self-start'}
+                >
+                  {renderPolaroid(p, rightRots[idx])}
+                </div>
+              ))}
         </div>
 
         {samples.length > 0 && (

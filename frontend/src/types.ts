@@ -56,6 +56,7 @@ export interface ListingSummary {
   land_use: string | null;
   parcel_area_m2: number | null;
   sale_type: string | null;
+  parcel_geojson: string | null;
   duplicate_group_id: number | null;
   group_size: number;
   group_portals: string;

@@ -133,3 +133,151 @@ export function geojsonToSvgPolygons(
       .join(' ')
   );
 }
+
+export interface AerialTile {
+  x: number;
+  y: number;
+  left: number;
+  top: number;
+  url: string;
+}
+
+export interface AerialTileSpec {
+  zoom: number;
+  width: number;
+  height: number;
+  tiles: AerialTile[];
+  svgPaths: string[];
+  centerX: number;
+  centerY: number;
+}
+
+export function lonLatToWorldPx(lon: number, lat: number, zoom: number): [number, number] {
+  const clampedLat = Math.max(-85.05112878, Math.min(85.05112878, lat));
+  const scale = 256 * Math.pow(2, zoom);
+  const x = ((lon + 180) / 360) * scale;
+  const latRad = (clampedLat * Math.PI) / 180;
+  const y = ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * scale;
+  return [x, y];
+}
+
+export function buildAerialTileSpec(
+  geom: GeoJsonGeom,
+  width = 180,
+  height = 132
+): AerialTileSpec | null {
+  const polygons: [number, number][][][] = [];
+
+  if (geom.type === 'Polygon' && Array.isArray(geom.coordinates)) {
+    const rings = (geom.coordinates as unknown[]).filter(
+      (r): r is [number, number][] => Array.isArray(r) && r.length >= 3
+    );
+    if (rings.length > 0) polygons.push(rings);
+  } else if (geom.type === 'MultiPolygon' && Array.isArray(geom.coordinates)) {
+    for (const poly of geom.coordinates as unknown[]) {
+      if (!Array.isArray(poly)) continue;
+      const rings = poly.filter(
+        (r): r is [number, number][] => Array.isArray(r) && r.length >= 3
+      );
+      if (rings.length > 0) polygons.push(rings);
+    }
+  }
+
+  if (polygons.length === 0) return null;
+
+  const projectAtZoom = (z: number) => {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+
+    const projected = polygons.map((rings) =>
+      rings.map((ring) =>
+        ring.map(([lon, lat]) => {
+          const [px, py] = lonLatToWorldPx(lon, lat, z);
+          if (px < minX) minX = px;
+          if (px > maxX) maxX = px;
+          if (py < minY) minY = py;
+          if (py > maxY) maxY = py;
+          return [px, py] as [number, number];
+        })
+      )
+    );
+
+    return {
+      projected,
+      minX,
+      maxX,
+      minY,
+      maxY,
+      spanX: maxX - minX,
+      spanY: maxY - minY,
+    };
+  };
+
+  let chosenZoom = 11;
+  let proj = projectAtZoom(chosenZoom);
+  for (let z = 17; z >= 11; z--) {
+    const candidate = projectAtZoom(z);
+    if (candidate.spanX <= width * 0.76 && candidate.spanY <= height * 0.76) {
+      chosenZoom = z;
+      proj = candidate;
+      break;
+    }
+  }
+
+  if (chosenZoom === 17 && Math.max(proj.spanX, proj.spanY) < 32) {
+    const z18 = projectAtZoom(18);
+    if (z18.spanX <= width * 0.72 && z18.spanY <= height * 0.72) {
+      chosenZoom = 18;
+      proj = z18;
+    }
+  }
+
+  const midX = (proj.minX + proj.maxX) / 2;
+  const midY = (proj.minY + proj.maxY) / 2;
+  const originX = midX - width / 2;
+  const originY = midY - height / 2;
+
+  const maxTileIndex = Math.pow(2, chosenZoom) - 1;
+  const minTx = Math.max(0, Math.floor(originX / 256));
+  const maxTx = Math.min(maxTileIndex, Math.floor((originX + width - 1) / 256));
+  const minTy = Math.max(0, Math.floor(originY / 256));
+  const maxTy = Math.min(maxTileIndex, Math.floor((originY + height - 1) / 256));
+
+  const tiles: AerialTile[] = [];
+  for (let ty = minTy; ty <= maxTy; ty++) {
+    for (let tx = minTx; tx <= maxTx; tx++) {
+      tiles.push({
+        x: tx,
+        y: ty,
+        left: tx * 256 - originX,
+        top: ty * 256 - originY,
+        url: `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${chosenZoom}/${ty}/${tx}`,
+      });
+    }
+  }
+
+  const svgPaths = proj.projected.map((rings) =>
+    rings
+      .map((ring) => {
+        const cmds = ring.map(([px, py], i) => {
+          const sx = (px - originX).toFixed(1);
+          const sy = (py - originY).toFixed(1);
+          return `${i === 0 ? 'M' : 'L'}${sx},${sy}`;
+        });
+        return `${cmds.join(' ')} Z`;
+      })
+      .join(' ')
+  );
+
+  return {
+    zoom: chosenZoom,
+    width,
+    height,
+    tiles,
+    svgPaths,
+    centerX: width / 2,
+    centerY: height / 2,
+  };
+}

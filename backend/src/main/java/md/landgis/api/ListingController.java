@@ -90,6 +90,7 @@ public class ListingController {
                        COALESCE(ST_Y(mp.centroid), ST_Y(l.pin_geom)) AS lat,
                        COALESCE(ST_X(mp.centroid), ST_X(l.pin_geom)) AS lon,
                        mp.cadastral_code, mp.land_use, mp.parcel_area_m2, mp.sale_type,
+                       mp.parcel_geojson,
                        dgm.group_id AS duplicate_group_id,
                        COALESCE((SELECT COUNT(*) FROM duplicate_group_member m2 WHERE m2.group_id = dgm.group_id), 1) AS group_size,
                        CASE WHEN dgm.group_id IS NOT NULL THEN (
@@ -106,7 +107,8 @@ public class ListingController {
                 LEFT JOIN duplicate_group_member dgm ON dgm.listing_id = l.id
                 LEFT JOIN LATERAL (
                     SELECT lp.cadastral_code, lp.sale_type, pr.land_use, pr.area_m2 AS parcel_area_m2,
-                           ST_Centroid(pr.geom) AS centroid
+                           ST_Centroid(pr.geom) AS centroid,
+                           ST_AsGeoJSON(pr.geom, 6) AS parcel_geojson
                     FROM listing_parcel lp
                     JOIN parcel pr ON pr.cadastral_code = lp.cadastral_code
                     WHERE lp.listing_id = l.id
