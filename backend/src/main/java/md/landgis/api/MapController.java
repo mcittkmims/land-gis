@@ -48,6 +48,9 @@ public class MapController {
                 || minLon < -180 || maxLon > 180 || minLat < -90 || maxLat > 90) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid bounding box");
         }
+        if (zoom >= 13 && ((maxLon - minLon) > 0.5 || (maxLat - minLat) > 0.5)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Bounding box too large for detailed zoom");
+        }
 
         MapSqlParameterSource p = new MapSqlParameterSource()
                 .addValue("minLon", minLon)
@@ -132,7 +135,7 @@ public class MapController {
                       (pr.geom IS NOT NULL AND pr.geom && ST_MakeEnvelope(:minLon, :minLat, :maxLon, :maxLat, 4326))
                       OR (pr.geom IS NULL AND l.pin_geom IS NOT NULL AND l.pin_geom && ST_MakeEnvelope(:minLon, :minLat, :maxLon, :maxLat, 4326))
                   )
-                LIMIT 1000
+                LIMIT 500
                 """;
         List<Map<String, Object>> features = jdbc.queryForList(featuresSql, p);
 

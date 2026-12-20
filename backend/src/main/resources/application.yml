@@ -1,5 +1,9 @@
 server:
   port: 8080
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
 
 spring:
   application:
@@ -14,7 +18,15 @@ spring:
 
 app:
   cors:
-    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173}
+    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
+  security:
+    enforce-frontend-only: ${APP_SECURITY_ENFORCE_FRONTEND_ONLY:true}
+    frontend-header-value: ${APP_SECURITY_FRONTEND_HEADER:land-gis-web}
+    allow-same-origin-fetch: ${APP_SECURITY_ALLOW_SAME_ORIGIN_FETCH:true}
+    proxy-token: ${APP_SECURITY_PROXY_TOKEN:}
+    rate-limit-enabled: ${APP_SECURITY_RATE_LIMIT_ENABLED:true}
+    rate-limit-per-minute: ${APP_SECURITY_RATE_LIMIT_PER_MINUTE:60}
+    trust-proxy-headers: ${APP_SECURITY_TRUST_PROXY_HEADERS:true}
 
 management:
   endpoints:

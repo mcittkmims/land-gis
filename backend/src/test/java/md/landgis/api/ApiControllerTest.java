@@ -42,7 +42,9 @@ class ApiControllerTest {
         when(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM listing", Long.class)).thenReturn(42L);
         when(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM parcel", Long.class)).thenReturn(128L);
 
-        mockMvc.perform(get("/api/health"))
+        mockMvc.perform(get("/api/health")
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-Requested-With", "land-gis-web"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ok"))
                 .andExpect(jsonPath("$.postgis").value("3.4 USE_GEOS=1"))
@@ -58,6 +60,8 @@ class ApiControllerTest {
                 .thenReturn(List.of(Map.of("id", 1L, "portal", "999", "currency", "EUR", "area_m2", 650.0)));
 
         mockMvc.perform(get("/api/listings")
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-Requested-With", "land-gis-web")
                         .param("portal", "999")
                         .param("currency", "EUR")
                         .param("minArea", "500"))
@@ -73,8 +77,19 @@ class ApiControllerTest {
         when(namedParameterJdbcTemplate.queryForList(anyString(), any(MapSqlParameterSource.class)))
                 .thenReturn(List.of());
 
-        mockMvc.perform(get("/api/listings/999"))
+        mockMvc.perform(get("/api/listings/999")
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-Requested-With", "land-gis-web"))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void listingsRejectsDeepPagination() throws Exception {
+        mockMvc.perform(get("/api/listings")
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-Requested-With", "land-gis-web")
+                        .param("page", "51"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -83,6 +98,8 @@ class ApiControllerTest {
                 .thenReturn(List.of(Map.of("count", 5, "lat", 47.01, "lon", 28.86)));
 
         mockMvc.perform(get("/api/map")
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-Requested-With", "land-gis-web")
                         .param("minLon", "28.7")
                         .param("minLat", "46.9")
                         .param("maxLon", "29.0")
@@ -106,6 +123,8 @@ class ApiControllerTest {
                 )));
 
         mockMvc.perform(get("/api/map")
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-Requested-With", "land-gis-web")
                         .param("minLon", "28.8")
                         .param("minLat", "47.0")
                         .param("maxLon", "28.9")
@@ -128,6 +147,7 @@ class ApiControllerTest {
         assertThat(sql).contains("l.area_m2 >= :minArea");
         assertThat(sql).contains("l.currency = :currency");
         assertThat(sql).contains("group_size");
+        assertThat(sql).contains("LIMIT 500");
 
         Map<String, Object> values = paramsCaptor.getValue().getValues();
         assertThat(values.get("portal")).isEqualTo("proimobil");
@@ -138,10 +158,25 @@ class ApiControllerTest {
     @Test
     void mapRejectsInvertedBoundingBox() throws Exception {
         mockMvc.perform(get("/api/map")
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-Requested-With", "land-gis-web")
                         .param("minLon", "29.0")
                         .param("minLat", "47.0")
                         .param("maxLon", "28.8")
                         .param("maxLat", "47.05")
+                        .param("zoom", "15"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void mapRejectsOversizedDetailedBoundingBox() throws Exception {
+        mockMvc.perform(get("/api/map")
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-Requested-With", "land-gis-web")
+                        .param("minLon", "26.6")
+                        .param("minLat", "45.5")
+                        .param("maxLon", "30.0")
+                        .param("maxLat", "48.4")
                         .param("zoom", "15"))
                 .andExpect(status().isBadRequest());
     }

@@ -36,8 +36,11 @@ public class ListingController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size
     ) {
-        int safeSize = Math.min(Math.max(size, 1), 200);
-        int offset = Math.max(page, 0) * safeSize;
+        if (page < 0 || page > 50) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid page");
+        }
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        int offset = page * safeSize;
 
         StringBuilder where = new StringBuilder(" WHERE 1=1 ");
         MapSqlParameterSource params = new MapSqlParameterSource();
