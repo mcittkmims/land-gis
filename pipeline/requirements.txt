@@ -1,0 +1,11 @@
+psycopg2-binary>=2.9
+shapely>=2.0
+pyproj>=3.6
+pytest>=7.4
+
+# Optional (needed for full parcel finder v9 with LightGlue + computer vision;
+# already installed in research/parcel_finder/venv_dl):
+# torch>=2.0
+# kornia>=0.7
+# opencv-python-headless>=4.8
+# numpy>=1.24
