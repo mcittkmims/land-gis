@@ -140,7 +140,7 @@ export function PlotDetailPage() {
   if (loading) {
     return (
       <div className="max-w-[1180px] mx-auto px-4 sm:px-8 pt-6 pb-16">
-        <div className="text-sm text-[#64748B]">Loading listing…</div>
+        <div className="text-sm text-[var(--text-muted)]">Loading listing…</div>
       </div>
     );
   }
@@ -151,12 +151,12 @@ export function PlotDetailPage() {
         <button
           type="button"
           onClick={() => navigate(prevBrowsePath || '/listings')}
-          className="text-xs text-[#64748B] hover:text-[#0F172A] font-medium cursor-pointer"
+          className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] font-medium cursor-pointer"
         >
           ← Back
         </button>
-        <div className="text-base font-semibold text-[#0F172A]">Listing not found</div>
-        <p className="text-sm text-[#475569]">{error ?? 'This listing is no longer available.'}</p>
+        <div className="text-base font-semibold text-[var(--text-primary)]">Listing not found</div>
+        <p className="text-sm text-[var(--text-secondary)]">{error ?? 'This listing is no longer available.'}</p>
       </div>
     );
   }
@@ -230,7 +230,7 @@ export function PlotDetailPage() {
   specItems.push({
     label: 'Location',
     node: (
-      <span className="inline-flex items-center gap-1.5 font-sans font-medium text-[#0F172A]">
+      <span className="inline-flex items-center gap-1.5 font-sans font-medium text-[var(--text-primary)]">
         <KindDot kind={detail.location_kind} />
         <span>{locationVal}</span>
       </span>
@@ -258,8 +258,8 @@ export function PlotDetailPage() {
       onClick={() => setTab(id)}
       className={`px-3 py-1.5 rounded-lg text-xs cursor-pointer transition-colors whitespace-nowrap ${
         activeTab === id
-          ? 'bg-[#F1F5F9] text-[#0F172A] font-medium'
-          : 'text-[#64748B] hover:text-[#0F172A] hover:bg-[#F8FAFC]'
+          ? 'bg-[var(--bg-muted)] text-[var(--text-primary)] font-medium'
+          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
       }`}
     >
       {label}
@@ -272,8 +272,8 @@ export function PlotDetailPage() {
       onClick={() => toggleSave(detail.id)}
       className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs sm:text-sm font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
         savedFlag
-          ? 'border-[#0F172A] bg-[#0F172A] text-[#FFFFFF]'
-          : 'border-[#0F172A] bg-[#FFFFFF] text-[#0F172A] hover:bg-[#F8FAFC]'
+          ? 'border-[var(--btn-dark-bg)] bg-[var(--btn-dark-bg)] text-[var(--btn-dark-text)]'
+          : 'border-[var(--btn-dark-bg)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
       }`}
     >
       <BookmarkIcon filled={savedFlag} size={14} />
@@ -285,17 +285,17 @@ export function PlotDetailPage() {
 
   const priceBlock = (
     <div className="tabular">
-      <div className="text-2xl font-mono font-semibold text-[#0F172A] leading-none whitespace-nowrap">
+      <div className="text-2xl font-mono font-semibold text-[var(--text-primary)] leading-none whitespace-nowrap">
         {detailDisp.text}
       </div>
-      <div className="text-xs font-mono text-[#64748B] mt-1.5 whitespace-nowrap">
+      <div className="text-xs font-mono text-[var(--text-muted)] mt-1.5 whitespace-nowrap">
         {fmtPerM2(detailDisp.value, detail.area_m2, filters.currency)}
         {delta != null && delta < 0 && (
-          <span className="text-[#15803D] font-semibold ml-1">{fmtDelta(delta)}</span>
+          <span className="text-[var(--text-positive)] font-semibold ml-1">{fmtDelta(delta)}</span>
         )}
       </div>
       {detailDisp.originalText && (
-        <div className="text-xs font-mono text-[#64748B] mt-1 whitespace-nowrap">
+        <div className="text-xs font-mono text-[var(--text-muted)] mt-1 whitespace-nowrap">
           Published: {detailDisp.originalText}
         </div>
       )}
@@ -308,7 +308,7 @@ export function PlotDetailPage() {
         <button
           type="button"
           onClick={() => navigate(prevBrowsePath || '/listings')}
-          className="text-xs text-[#64748B] hover:text-[#0F172A] font-medium cursor-pointer"
+          className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] font-medium cursor-pointer"
         >
           ← Back
         </button>
@@ -317,7 +317,7 @@ export function PlotDetailPage() {
       {hasStage ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
           <div className="lg:col-span-7">
-            <div className="w-full aspect-[4/3] rounded-xl overflow-hidden bg-[#F4F7FB] relative">
+            <div className="w-full aspect-[4/3] rounded-xl overflow-hidden bg-[var(--bg-thumb)] relative">
               {activeTab === 'outline' && (
                 <ParcelOutlineSvg geojsonList={parcelGeoJsons} kind={detail.location_kind} />
               )}
@@ -336,12 +336,12 @@ export function PlotDetailPage() {
                     className="w-full h-full object-cover block"
                   />
                   {photos.length > 1 && (
-                    <div className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 bg-[#FFFFFF] rounded-lg px-2 py-1 shadow-sm text-xs text-[#0F172A]">
+                    <div className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 bg-[var(--bg-surface)] rounded-lg px-2 py-1 shadow-sm text-xs text-[var(--text-primary)]">
                       <button
                         type="button"
                         onClick={() => setPhotoIdx((i) => (i - 1 + photos.length) % photos.length)}
                         aria-label="Previous photo"
-                        className="px-1.5 py-0.5 hover:bg-[#F1F5F9] rounded cursor-pointer"
+                        className="px-1.5 py-0.5 hover:bg-[var(--bg-muted)] rounded cursor-pointer"
                       >
                         ‹
                       </button>
@@ -352,7 +352,7 @@ export function PlotDetailPage() {
                         type="button"
                         onClick={() => setPhotoIdx((i) => (i + 1) % photos.length)}
                         aria-label="Next photo"
-                        className="px-1.5 py-0.5 hover:bg-[#F1F5F9] rounded cursor-pointer"
+                        className="px-1.5 py-0.5 hover:bg-[var(--bg-muted)] rounded cursor-pointer"
                       >
                         ›
                       </button>
@@ -371,8 +371,8 @@ export function PlotDetailPage() {
           </div>
 
           <div className="lg:col-span-5">
-            <div className="text-sm text-[#64748B]">{sub ? `${loc} · ${sub}` : loc}</div>
-            <h1 className="text-2xl sm:text-[28px] font-semibold tracking-tight text-[#0F172A] leading-tight mt-1">
+            <div className="text-sm text-[var(--text-muted)]">{sub ? `${loc} · ${sub}` : loc}</div>
+            <h1 className="text-2xl sm:text-[28px] font-semibold tracking-tight text-[var(--text-primary)] leading-tight mt-1">
               {detail.title || loc}
             </h1>
             <div className="mt-5 flex items-center justify-between gap-4">
@@ -382,10 +382,12 @@ export function PlotDetailPage() {
             <div className="mt-7 grid grid-cols-2 gap-x-6 gap-y-4">
               {specItems.map((item) => (
                 <div key={item.label} className="min-w-0">
-                  <div className="text-xs text-[#64748B]">{item.label}</div>
+                  <div className="text-xs text-[var(--text-muted)]">{item.label}</div>
                   <div
                     className={`text-sm mt-0.5 tabular break-words ${
-                      item.mono ? 'font-mono text-[#0F172A]' : 'font-medium text-[#0F172A]'
+                      item.mono
+                        ? 'font-mono text-[var(--text-primary)]'
+                        : 'font-medium text-[var(--text-primary)]'
                     }`}
                   >
                     {item.node}
@@ -399,8 +401,8 @@ export function PlotDetailPage() {
         <div>
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-5">
             <div className="min-w-0">
-              <div className="text-sm text-[#64748B]">{sub ? `${loc} · ${sub}` : loc}</div>
-              <h1 className="text-2xl sm:text-[28px] font-semibold tracking-tight text-[#0F172A] leading-tight mt-1">
+              <div className="text-sm text-[var(--text-muted)]">{sub ? `${loc} · ${sub}` : loc}</div>
+              <h1 className="text-2xl sm:text-[28px] font-semibold tracking-tight text-[var(--text-primary)] leading-tight mt-1">
                 {detail.title || loc}
               </h1>
             </div>
@@ -412,10 +414,12 @@ export function PlotDetailPage() {
           <div className="mt-7 grid grid-cols-2 sm:grid-cols-3 gap-x-8 gap-y-4">
             {specItems.map((item) => (
               <div key={item.label} className="min-w-0">
-                <div className="text-xs text-[#64748B]">{item.label}</div>
+                <div className="text-xs text-[var(--text-muted)]">{item.label}</div>
                 <div
                   className={`text-sm mt-0.5 tabular break-words ${
-                    item.mono ? 'font-mono text-[#0F172A]' : 'font-medium text-[#0F172A]'
+                    item.mono
+                      ? 'font-mono text-[var(--text-primary)]'
+                      : 'font-medium text-[var(--text-primary)]'
                   }`}
                 >
                   {item.node}
@@ -440,13 +444,13 @@ export function PlotDetailPage() {
         <aside className="lg:col-span-4 space-y-8">
           <div>
             <div className="flex items-baseline justify-between gap-2 mb-3">
-              <h2 className="text-base font-semibold text-[#0F172A]">
+              <h2 className="text-base font-semibold text-[var(--text-primary)]">
                 {portalOffers.length === 1
                   ? 'Listed on'
                   : `${portalOffers.length} active listings`}
               </h2>
               {spreadLabel && (
-                <span className="text-xs font-mono font-semibold text-[#15803D] tabular whitespace-nowrap">
+                <span className="text-xs font-mono font-semibold text-[var(--text-positive)] tabular whitespace-nowrap">
                   {spreadLabel}
                 </span>
               )}
@@ -458,17 +462,17 @@ export function PlotDetailPage() {
                   href={offer.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="group px-3.5 py-2.5 rounded-lg bg-[#F8FAFC] hover:bg-[#EFF6FF] flex items-center justify-between gap-3 transition-colors"
+                  className="group px-3.5 py-2.5 rounded-lg bg-[var(--bg-subtle)] hover:bg-[var(--bg-accent-soft)] flex items-center justify-between gap-3 transition-colors"
                 >
                   <div className="min-w-0">
-                    <div className="text-sm font-medium text-[#0F172A] group-hover:text-[#1D63DC] group-hover:underline truncate">
+                    <div className="text-sm font-medium text-[var(--text-primary)] group-hover:text-[var(--text-accent)] group-hover:underline truncate">
                       {portalLabel(offer.portal)}
                     </div>
-                    <div className="text-xs text-[#64748B]">{fmtShortDate(offer.date)}</div>
+                    <div className="text-xs text-[var(--text-muted)]">{fmtShortDate(offer.date)}</div>
                   </div>
-                  <div className="text-right font-mono font-semibold text-sm text-[#0F172A] tabular whitespace-nowrap">
+                  <div className="text-right font-mono font-semibold text-sm text-[var(--text-primary)] tabular whitespace-nowrap">
                     {fmtPrice(offer.price, offer.currency)}{' '}
-                    <span className="text-[#64748B] group-hover:text-[#1D63DC] ml-0.5">↗</span>
+                    <span className="text-[var(--text-muted)] group-hover:text-[var(--text-accent)] ml-0.5">↗</span>
                   </div>
                 </a>
               ))}
@@ -478,19 +482,19 @@ export function PlotDetailPage() {
           {savedFlag && (
             <div className="space-y-2.5">
               <label className="block space-y-1.5">
-                <span className="text-sm font-semibold text-[#0F172A]">Personal note</span>
+                <span className="text-sm font-semibold text-[var(--text-primary)]">Personal note</span>
                 <input
                   type="text"
                   value={getNote(detail.id)}
                   onChange={(e) => updateNote(detail.id, e.target.value)}
                   placeholder="Add a note..."
-                  className="w-full px-3.5 py-2.5 rounded-lg bg-[#F8FAFC] border border-transparent focus:bg-[#FFFFFF] focus:border-[#CBD5E1] text-xs text-[#0F172A] focus:outline-none"
+                  className="w-full px-3.5 py-2.5 rounded-lg bg-[var(--bg-subtle)] border border-transparent focus:bg-[var(--bg-surface)] focus:border-[var(--border-hover)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
                 />
               </label>
               {saved.length >= 2 && (
                 <Link
                   to="/saved?mode=compare"
-                  className="inline-block text-xs font-semibold text-[#1D63DC] hover:underline"
+                  className="inline-block text-xs font-semibold text-[var(--text-accent)] hover:underline"
                 >
                   Compare saved plots
                 </Link>
@@ -502,14 +506,14 @@ export function PlotDetailPage() {
 
       {detail.nearby.length > 0 && (
         <section className="mt-16 space-y-5">
-          <h2 className="text-base font-semibold text-[#0F172A]">Nearby listings</h2>
+          <h2 className="text-base font-semibold text-[var(--text-primary)]">Nearby listings</h2>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-7 gap-y-8">
             {detail.nearby.map((n) => {
               const nLoc = displayLocality(n);
               const nDisp = fmtDisplayPrice(n.price, n.currency, filters.currency, rates);
               return (
                 <Link key={n.id} to={`/plot/${n.id}`} className="group block min-w-0">
-                  <div className="overflow-hidden rounded-lg bg-[#F4F7FB]">
+                  <div className="overflow-hidden rounded-lg bg-[var(--bg-thumb)]">
                     <AerialParcelThumb
                       listing={n}
                       width={320}
@@ -519,10 +523,10 @@ export function PlotDetailPage() {
                   </div>
                   <div className="pt-3 flex items-start justify-between gap-3 min-w-0">
                     <div className="min-w-0 flex-1">
-                      <div className="text-sm font-semibold text-[#0F172A] group-hover:text-[#1D63DC] truncate">
+                      <div className="text-sm font-semibold text-[var(--text-primary)] group-hover:text-[var(--text-accent)] truncate">
                         {nLoc}
                       </div>
-                      <div className="text-xs text-[#64748B] tabular mt-0.5 truncate">
+                      <div className="text-xs text-[var(--text-muted)] tabular mt-0.5 truncate">
                         {Number(n.distance_km).toFixed(1)} km away
                         {n.area_m2 != null ? ` · ${fmtNum(n.area_m2)} m²` : ''} ·{' '}
                         {kindShort(n.location_kind, n.approx_radius_m)}
@@ -530,12 +534,12 @@ export function PlotDetailPage() {
                     </div>
                     <div className="text-right shrink-0 tabular">
                       <div
-                        className="text-sm font-mono font-semibold text-[#0F172A] whitespace-nowrap"
+                        className="text-sm font-mono font-semibold text-[var(--text-primary)] whitespace-nowrap"
                         title={nDisp.originalText ? `Published as ${nDisp.originalText}` : undefined}
                       >
                         {nDisp.text}
                       </div>
-                      <div className="text-xs font-mono text-[#64748B] mt-0.5 whitespace-nowrap">
+                      <div className="text-xs font-mono text-[var(--text-muted)] mt-0.5 whitespace-nowrap">
                         {fmtPerM2(nDisp.value, n.area_m2, filters.currency)}
                       </div>
                     </div>

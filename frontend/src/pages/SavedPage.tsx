@@ -95,24 +95,24 @@ export function SavedPage() {
   const bestUnitLabel = currencyPerM2Unit(filters.currency).trim();
 
   return (
-    <div className="bg-[#F6F9FC] min-h-[calc(100vh-64px)] px-4 sm:px-8 py-8">
+    <div className="bg-[var(--bg-canvas)] min-h-[calc(100vh-64px)] px-4 sm:px-8 py-8">
       <div className="max-w-6xl mx-auto space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-0.5">
-            <h1 className="text-2xl font-bold text-[#0F172A]">Saved</h1>
-            {subtitle && <p className="text-sm text-[#475569] tabular">{subtitle}</p>}
+            <h1 className="text-2xl font-bold text-[var(--text-primary)]">Saved</h1>
+            {subtitle && <p className="text-sm text-[var(--text-secondary)] tabular">{subtitle}</p>}
           </div>
 
           {saved.length > 0 && (
             <div className="flex flex-wrap items-center gap-2.5">
-              <div className="inline-flex rounded-lg bg-[#FFFFFF] p-0.5 border border-[#DCE3EC] text-xs sm:text-sm">
+              <div className="inline-flex rounded-lg bg-[var(--bg-surface)] p-0.5 border border-[var(--border-strong)] text-xs sm:text-sm">
                 <button
                   type="button"
                   onClick={() => setMode('list')}
                   className={`px-4 py-1.5 rounded-md cursor-pointer ${
                     mode === 'list'
-                      ? 'bg-[#0F172A] text-[#FFFFFF] font-semibold'
-                      : 'text-[#475569] hover:text-[#0F172A]'
+                      ? 'bg-[var(--btn-dark-bg)] text-[var(--btn-dark-text)] font-semibold'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   List
@@ -122,8 +122,8 @@ export function SavedPage() {
                   onClick={() => setMode('compare')}
                   className={`px-4 py-1.5 rounded-md cursor-pointer ${
                     mode === 'compare'
-                      ? 'bg-[#0F172A] text-[#FFFFFF] font-semibold'
-                      : 'text-[#475569] hover:text-[#0F172A]'
+                      ? 'bg-[var(--btn-dark-bg)] text-[var(--btn-dark-text)] font-semibold'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   Compare
@@ -132,7 +132,7 @@ export function SavedPage() {
               <button
                 type="button"
                 onClick={showOnMap}
-                className="px-3.5 py-2 rounded-lg border border-[#DCE3EC] bg-[#FFFFFF] hover:bg-[#F8FAFC] text-xs sm:text-sm font-medium text-[#0F172A] cursor-pointer whitespace-nowrap"
+                className="px-3.5 py-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-xs sm:text-sm font-medium text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
               >
                 Show on map
               </button>
@@ -142,7 +142,7 @@ export function SavedPage() {
                   clearAll();
                   setExcluded([]);
                 }}
-                className="px-2 py-1 text-xs font-medium text-[#475569] hover:text-[#0F172A] underline underline-offset-2 cursor-pointer whitespace-nowrap"
+                className="px-2 py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-2 cursor-pointer whitespace-nowrap"
               >
                 Clear all
               </button>
@@ -151,14 +151,14 @@ export function SavedPage() {
         </div>
 
         {saved.length === 0 ? (
-          <div className="rounded-lg bg-[#FFFFFF] border border-[#E7EDF4] p-12 text-center space-y-2">
-            <div className="text-base font-semibold text-[#0F172A]">No saved plots yet</div>
-            <p className="text-sm text-[#475569] max-w-md mx-auto">
+          <div className="rounded-lg bg-[var(--bg-surface)] border border-[var(--border-default)] p-12 text-center space-y-2">
+            <div className="text-base font-semibold text-[var(--text-primary)]">No saved plots yet</div>
+            <p className="text-sm text-[var(--text-secondary)] max-w-md mx-auto">
               Save plots while browsing to revisit or compare them here.
             </p>
           </div>
         ) : loading && items.length === 0 ? (
-          <div className="text-sm text-[#64748B]">Loading saved plots…</div>
+          <div className="text-sm text-[var(--text-muted)]">Loading saved plots…</div>
         ) : mode === 'list' ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {items.map(({ entry, plot: p }) => {
@@ -168,7 +168,7 @@ export function SavedPage() {
               return (
                 <article
                   key={p.id}
-                  className="bg-[#FFFFFF] rounded-lg border border-[#E7EDF4] overflow-hidden flex flex-col"
+                  className="bg-[var(--bg-surface)] rounded-lg border border-[var(--border-default)] overflow-hidden flex flex-col"
                 >
                   <div className="relative">
                     <Link to={`/plot/${p.id}`} className="block">
@@ -185,7 +185,7 @@ export function SavedPage() {
                         removeSaved(p.id);
                         setExcluded((cur) => cur.filter((x) => x !== p.id));
                       }}
-                      className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-md bg-[#FFFFFF] border border-[#DCE3EC] text-xs font-medium text-[#0F172A] shadow-sm cursor-pointer hover:bg-[#F8FAFC]"
+                      className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] shadow-sm cursor-pointer hover:bg-[var(--bg-subtle)]"
                     >
                       Remove
                     </button>
@@ -197,23 +197,23 @@ export function SavedPage() {
                         <div className="flex items-baseline justify-between gap-2">
                           <Link
                             to={`/plot/${p.id}`}
-                            className="text-base font-semibold text-[#0F172A] hover:text-[#1D63DC] hover:underline truncate"
+                            className="text-base font-semibold text-[var(--text-primary)] hover:text-[var(--text-accent)] hover:underline truncate"
                           >
                             {loc}
                           </Link>
                           <span
-                            className="text-base font-mono font-semibold text-[#0F172A] tabular whitespace-nowrap"
+                            className="text-base font-mono font-semibold text-[var(--text-primary)] tabular whitespace-nowrap"
                             title={disp.originalText ? `Published as ${disp.originalText}` : undefined}
                           >
                             {disp.text}
                           </span>
                         </div>
-                        <div className="flex items-baseline justify-between gap-2 text-xs text-[#64748B] mt-0.5">
+                        <div className="flex items-baseline justify-between gap-2 text-xs text-[var(--text-muted)] mt-0.5">
                           <span className="font-mono truncate">{p.cadastral_code ?? '—'}</span>
                           <span className="font-mono whitespace-nowrap">
                             {fmtPerM2(disp.value, p.area_m2, filters.currency)}
                             {delta != null && delta < 0 && (
-                              <span className="text-[#15803D] font-semibold ml-1">
+                              <span className="text-[var(--text-positive)] font-semibold ml-1">
                                 {fmtDelta(delta)}
                               </span>
                             )}
@@ -221,24 +221,24 @@ export function SavedPage() {
                         </div>
                       </div>
 
-                      <div className="space-y-1 text-xs text-[#475569] border-t border-[#EEF2F6] pt-2">
+                      <div className="space-y-1 text-xs text-[var(--text-secondary)] border-t border-[var(--border-subtle)] pt-2">
                         <div className="flex justify-between gap-2">
                           <span>Area</span>
-                          <span className="font-mono text-[#0F172A]">
+                          <span className="font-mono text-[var(--text-primary)]">
                             {p.area_m2 != null ? `${fmtNum(p.area_m2)} m²` : '—'}
                             {p.area_original ? ` · ${p.area_original}` : ''}
                           </span>
                         </div>
                         <div className="flex justify-between gap-2">
                           <span>Location</span>
-                          <span className="inline-flex items-center gap-1.5 text-[#0F172A]">
+                          <span className="inline-flex items-center gap-1.5 text-[var(--text-primary)]">
                             <KindDot kind={p.location_kind} />
                             <span>{kindLabel(p.location_kind, p.approx_radius_m)}</span>
                           </span>
                         </div>
                         <div className="flex justify-between gap-2">
                           <span>Portals</span>
-                          <span className="text-[#0F172A] text-right">
+                          <span className="text-[var(--text-primary)] text-right">
                             {formatPortalList(p.group_portals || p.portal)}
                           </span>
                         </div>
@@ -250,7 +250,7 @@ export function SavedPage() {
                         onChange={(e) => updateNote(p.id, e.target.value)}
                         placeholder="Add a note..."
                         aria-label={`Personal note for ${loc}`}
-                        className="w-full px-3 py-2 rounded-lg border border-[#DCE3EC] bg-[#F8FAFC] focus:bg-[#FFFFFF] focus:border-[#1D63DC] text-xs text-[#0F172A] focus:outline-none"
+                        className="w-full px-3 py-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] focus:bg-[var(--bg-surface)] focus:border-[var(--accent-solid)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -259,15 +259,15 @@ export function SavedPage() {
             })}
           </div>
         ) : items.length < 2 ? (
-          <div className="rounded-lg bg-[#FFFFFF] border border-[#E7EDF4] p-12 text-center">
-            <div className="text-base font-semibold text-[#0F172A]">
+          <div className="rounded-lg bg-[var(--bg-surface)] border border-[var(--border-default)] p-12 text-center">
+            <div className="text-base font-semibold text-[var(--text-primary)]">
               Save at least 2 plots to compare.
             </div>
           </div>
         ) : (
           <div className="space-y-5">
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-medium text-[#475569] mr-1">Comparing:</span>
+              <span className="font-medium text-[var(--text-secondary)] mr-1">Comparing:</span>
               {items.map(({ plot: p }) => {
                 const shown = !excluded.includes(p.id);
                 return (
@@ -277,8 +277,8 @@ export function SavedPage() {
                     onClick={() => toggleExcluded(p.id)}
                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-medium cursor-pointer transition-colors ${
                       shown
-                        ? 'border-[#1D63DC] bg-[#EFF6FF] text-[#1D63DC]'
-                        : 'border-[#DCE3EC] bg-[#FFFFFF] text-[#64748B] hover:text-[#0F172A]'
+                        ? 'border-[var(--accent-solid)] bg-[var(--bg-accent-soft)] text-[var(--text-accent)]'
+                        : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     <span>
@@ -291,7 +291,7 @@ export function SavedPage() {
                 <button
                   type="button"
                   onClick={() => setExcluded([])}
-                  className="px-2 py-1 text-[#475569] hover:text-[#0F172A] underline underline-offset-2 cursor-pointer"
+                  className="px-2 py-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-2 cursor-pointer"
                 >
                   Show all
                 </button>
@@ -299,14 +299,14 @@ export function SavedPage() {
             </div>
 
             {activeCompare.length === 0 ? (
-              <div className="rounded-lg bg-[#FFFFFF] border border-[#E7EDF4] p-10 text-center space-y-3">
-                <div className="text-sm font-semibold text-[#0F172A]">
+              <div className="rounded-lg bg-[var(--bg-surface)] border border-[var(--border-default)] p-10 text-center space-y-3">
+                <div className="text-sm font-semibold text-[var(--text-primary)]">
                   All saved plots are hidden from this comparison
                 </div>
                 <button
                   type="button"
                   onClick={() => setExcluded([])}
-                  className="px-4 py-2 rounded-lg bg-[#0F172A] text-[#FFFFFF] text-xs font-semibold cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-[var(--btn-dark-bg)] text-[var(--btn-dark-text)] text-xs font-semibold cursor-pointer"
                 >
                   Show all saved plots
                 </button>
@@ -339,7 +339,7 @@ export function SavedPage() {
                         <button
                           type="button"
                           onClick={() => toggleExcluded(c.id)}
-                          className="absolute top-2 right-2 px-2.5 py-1 rounded-md bg-[#FFFFFF] border border-[#DCE3EC] text-xs font-medium text-[#0F172A] shadow-sm cursor-pointer hover:bg-[#F8FAFC]"
+                          className="absolute top-2 right-2 px-2.5 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] shadow-sm cursor-pointer hover:bg-[var(--bg-subtle)]"
                         >
                           Hide
                         </button>
@@ -347,36 +347,36 @@ export function SavedPage() {
 
                       <div className="px-1 space-y-2.5 flex-1 flex flex-col">
                         <Link to={`/plot/${c.id}`} className="block">
-                          <div className="text-base font-bold text-[#0F172A] hover:text-[#1D63DC] hover:underline">
+                          <div className="text-base font-bold text-[var(--text-primary)] hover:text-[var(--text-accent)] hover:underline">
                             {loc}
                           </div>
-                          <div className="text-xs font-mono text-[#475569]">
+                          <div className="text-xs font-mono text-[var(--text-secondary)]">
                             {c.cadastral_code ?? '—'}
                           </div>
                         </Link>
 
                         <div className="flex items-baseline justify-between gap-2">
-                          <span className="text-xl font-mono font-bold tabular text-[#0F172A]">
+                          <span className="text-xl font-mono font-bold tabular text-[var(--text-primary)]">
                             {disp.text}
                           </span>
                           {delta != null && delta < 0 && (
-                            <span className="text-xs font-mono font-semibold text-[#15803D]">
+                            <span className="text-xs font-mono font-semibold text-[var(--text-positive)]">
                               {fmtDelta(delta)}
                             </span>
                           )}
                         </div>
                         {disp.originalText && (
-                          <div className="text-xs text-[#64748B] font-mono -mt-1.5">
+                          <div className="text-xs text-[var(--text-muted)] font-mono -mt-1.5">
                             Published: {disp.originalText}
                           </div>
                         )}
 
-                        <div className="space-y-1.5 text-xs border-t border-[#EEF2F6] pt-2.5 text-[#475569]">
+                        <div className="space-y-1.5 text-xs border-t border-[var(--border-subtle)] pt-2.5 text-[var(--text-secondary)]">
                           <div className="flex justify-between items-baseline gap-2">
                             <span>Price / m²</span>
                             <span
                               className={`font-mono text-right ${
-                                isBest ? 'text-[#15803D] font-semibold' : 'text-[#0F172A]'
+                                isBest ? 'text-[var(--text-positive)] font-semibold' : 'text-[var(--text-primary)]'
                               }`}
                             >
                               {fmtPerM2(disp.value, c.area_m2, filters.currency)}
@@ -385,28 +385,28 @@ export function SavedPage() {
                           </div>
                           <div className="flex justify-between gap-2">
                             <span>Area</span>
-                            <span className="font-mono text-[#0F172A] text-right">
+                            <span className="font-mono text-[var(--text-primary)] text-right">
                               {c.area_m2 != null ? `${fmtNum(c.area_m2)} m²` : '—'}
                               {c.area_original ? ` · ${c.area_original}` : ''}
                             </span>
                           </div>
                           <div className="flex justify-between items-center gap-2">
                             <span>Location</span>
-                            <span className="inline-flex items-center gap-1.5 text-[#0F172A] text-right">
+                            <span className="inline-flex items-center gap-1.5 text-[var(--text-primary)] text-right">
                               <KindDot kind={c.location_kind} />
                               <span>{kindLabel(c.location_kind, c.approx_radius_m)}</span>
                             </span>
                           </div>
                           <div className="flex justify-between gap-2">
                             <span>Portals</span>
-                            <span className="text-right text-[#0F172A]">
+                            <span className="text-right text-[var(--text-primary)]">
                               {formatPortalList(c.group_portals || c.portal)}
                             </span>
                           </div>
                         </div>
 
-                        <div className="pt-2 border-t border-[#EEF2F6]">
-                          <div className="text-xs text-[#64748B] mb-1">Price history</div>
+                        <div className="pt-2 border-t border-[var(--border-subtle)]">
+                          <div className="text-xs text-[var(--text-muted)] mb-1">Price history</div>
                           <PriceSparkline
                             currentPrice={c.price}
                             initialPrice={c.initial_price}
@@ -416,9 +416,9 @@ export function SavedPage() {
                         </div>
 
                         {entry.note.trim() && (
-                          <div className="pt-2 border-t border-[#EEF2F6] text-xs mt-auto">
-                            <span className="text-[#64748B]">Note: </span>
-                            <span className="text-[#0F172A]">{entry.note.trim()}</span>
+                          <div className="pt-2 border-t border-[var(--border-subtle)] text-xs mt-auto">
+                            <span className="text-[var(--text-muted)]">Note: </span>
+                            <span className="text-[var(--text-primary)]">{entry.note.trim()}</span>
                           </div>
                         )}
                       </div>

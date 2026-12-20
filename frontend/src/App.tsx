@@ -12,7 +12,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <FilterProvider>
-        <div className="bg-[#FFFFFF] text-[#0F172A] min-h-screen flex flex-col">
+        <div className="bg-[var(--bg-page)] text-[var(--text-primary)] min-h-screen flex flex-col">
           <Navbar />
           <main className="flex-1 min-w-0">
             <Routes>

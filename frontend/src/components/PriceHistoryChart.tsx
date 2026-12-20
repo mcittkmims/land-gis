@@ -38,18 +38,18 @@ export function PriceHistoryChart({
   if (!hasChange) {
     return (
       <section className="space-y-2">
-        <h2 className="text-base font-semibold text-[#0F172A]">Price history</h2>
-        <p className="text-sm text-[#475569]">
+        <h2 className="text-base font-semibold text-[var(--text-primary)]">Price history</h2>
+        <p className="text-sm text-[var(--text-secondary)]">
           {firstLabel === lastLabel ? (
             <>
               No price changes recorded since{' '}
-              <span className="font-mono text-[#0F172A]">{firstLabel}</span>.
+              <span className="font-mono text-[var(--text-primary)]">{firstLabel}</span>.
             </>
           ) : (
             <>
               Price has stayed unchanged from{' '}
-              <span className="font-mono text-[#0F172A]">{firstLabel}</span> to{' '}
-              <span className="font-mono text-[#0F172A]">{lastLabel}</span>.
+              <span className="font-mono text-[var(--text-primary)]">{firstLabel}</span> to{' '}
+              <span className="font-mono text-[var(--text-primary)]">{lastLabel}</span>.
             </>
           )}
         </p>
@@ -96,30 +96,30 @@ export function PriceHistoryChart({
 
   return (
     <section className="space-y-4">
-      <h2 className="text-base font-semibold text-[#0F172A]">Price history</h2>
+      <h2 className="text-base font-semibold text-[var(--text-primary)]">Price history</h2>
 
-      <div className="rounded-xl bg-[#F8FAFC] p-4 sm:p-5 space-y-3">
+      <div className="rounded-xl bg-[var(--bg-subtle)] p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex flex-wrap items-center gap-2.5">
-            <span className="font-mono font-semibold text-[#475569]">{selPt.date}</span>
-            <span className="text-base font-mono font-bold text-[#0F172A] tabular">
+            <span className="font-mono font-semibold text-[var(--text-secondary)]">{selPt.date}</span>
+            <span className="text-base font-mono font-bold text-[var(--text-primary)] tabular">
               {fmtNum(selPt.value)} {sym}
             </span>
             {prevPt == null ? (
-              <span className="text-xs font-mono font-medium text-[#1D63DC]">Listed</span>
+              <span className="text-xs font-mono font-medium text-[var(--text-accent)]">Listed</span>
             ) : stepDiff < 0 ? (
-              <span className="text-xs font-mono font-semibold text-[#15803D] tabular">
+              <span className="text-xs font-mono font-semibold text-[var(--text-positive)] tabular">
                 −{fmtNum(Math.abs(stepDiff))} {sym} · {stepPct}%
               </span>
             ) : stepDiff > 0 ? (
-              <span className="text-xs font-mono font-semibold text-[#B45309] tabular">
+              <span className="text-xs font-mono font-semibold text-[var(--text-warning)] tabular">
                 +{fmtNum(stepDiff)} {sym} · +{stepPct}%
               </span>
             ) : (
-              <span className="text-xs font-mono text-[#64748B]">No change</span>
+              <span className="text-xs font-mono text-[var(--text-muted)]">No change</span>
             )}
           </div>
-          {selPpm && <span className="font-mono text-[#64748B] tabular">{selPpm}</span>}
+          {selPpm && <span className="font-mono text-[var(--text-muted)] tabular">{selPpm}</span>}
         </div>
 
         <svg viewBox={`0 0 ${W} ${H}`} className="w-full block" role="img" aria-label="Price history chart">
@@ -127,14 +127,14 @@ export function PriceHistoryChart({
             const ty = yAt(tv);
             return (
               <g key={i}>
-                <line x1={x0} y1={ty} x2={x1} y2={ty} stroke="#E7EDF4" strokeWidth={1} />
+                <line x1={x0} y1={ty} x2={x1} y2={ty} stroke="var(--chart-grid)" strokeWidth={1} />
                 <text
                   x={72}
                   y={ty + 4}
                   textAnchor="end"
                   fontSize="12"
                   fontFamily="monospace"
-                  fill="#64748B"
+                  fill="var(--chart-axis)"
                 >
                   {fmtShortPrice(Math.round(tv), currency)}
                 </text>
@@ -142,17 +142,17 @@ export function PriceHistoryChart({
             );
           })}
 
-          <path d={areaD} fill="#1D63DC" fillOpacity={0.08} />
+          <path d={areaD} fill="var(--chart-stroke)" fillOpacity={0.12} />
           <line
             x1={focusX}
             y1={y0}
             x2={focusX}
             y2={y1}
-            stroke="#94A3B8"
+            stroke="var(--chart-guide)"
             strokeWidth={1}
             strokeDasharray="3,3"
           />
-          <path d={stepD} fill="none" stroke="#1D63DC" strokeWidth={2.6} strokeLinejoin="round" />
+          <path d={stepD} fill="none" stroke="var(--chart-stroke)" strokeWidth={2.6} strokeLinejoin="round" />
 
           {history.map((pt, i) => {
             const tx = xAt(i);
@@ -170,7 +170,7 @@ export function PriceHistoryChart({
                 fontSize="12"
                 fontFamily="monospace"
                 fontWeight={isSel ? 700 : 400}
-                fill={isSel ? '#0F172A' : '#64748B'}
+                fill={isSel ? 'var(--text-primary)' : 'var(--chart-axis)'}
               >
                 {pt.date}
               </text>
@@ -181,7 +181,7 @@ export function PriceHistoryChart({
             const cx = xAt(i);
             const cy = yAt(pt.value);
             const prev = i > 0 ? history[i - 1].value : pt.value;
-            const col = i === 0 ? '#1D63DC' : pt.value < prev ? '#16A34A' : pt.value > prev ? '#D97706' : '#1D63DC';
+            const col = i === 0 ? 'var(--chart-stroke)' : pt.value < prev ? '#16A34A' : pt.value > prev ? '#D97706' : 'var(--chart-stroke)';
             const isSel = i === selIdx;
             return (
               <g
@@ -189,9 +189,9 @@ export function PriceHistoryChart({
                 onClick={() => setSelectedIdx(i)}
                 className="cursor-pointer"
               >
-                <circle cx={cx} cy={cy} r={14} fill="#1D63DC" fillOpacity={0} />
-                {isSel && <circle cx={cx} cy={cy} r={9} fill={col} fillOpacity={0.18} />}
-                <circle cx={cx} cy={cy} r={4.5} fill={col} stroke="#FFFFFF" strokeWidth={1.8} />
+                <circle cx={cx} cy={cy} r={14} fill="var(--chart-stroke)" fillOpacity={0} />
+                {isSel && <circle cx={cx} cy={cy} r={9} fill={col} fillOpacity={0.22} />}
+                <circle cx={cx} cy={cy} r={4.5} fill={col} stroke="var(--chart-dot-ring)" strokeWidth={1.8} />
               </g>
             );
           })}
@@ -208,7 +208,7 @@ export function PriceHistoryChart({
             const pct = prev && prev.value > 0 ? ((diff / prev.value) * 100).toFixed(1) : null;
             const dotCol =
               i === 0
-                ? 'bg-[#1D63DC]'
+                ? 'bg-[var(--chart-stroke)]'
                 : diff < 0
                   ? 'bg-[#16A34A]'
                   : diff > 0
@@ -221,30 +221,30 @@ export function PriceHistoryChart({
                 type="button"
                 onClick={() => setSelectedIdx(i)}
                 className={`w-full px-3 py-2 rounded-lg text-left flex flex-wrap items-center justify-between gap-2 cursor-pointer transition-colors ${
-                  isSel ? 'bg-[#EFF6FF]' : 'bg-transparent hover:bg-[#F8FAFC]'
+                  isSel ? 'bg-[var(--bg-accent-soft)]' : 'bg-transparent hover:bg-[var(--bg-subtle)]'
                 }`}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
                   <span className={`w-2.5 h-2.5 rounded-full ${dotCol} shrink-0`} />
-                  <span className="text-xs font-mono text-[#475569] w-14 shrink-0">{pt.date}</span>
+                  <span className="text-xs font-mono text-[var(--text-secondary)] w-14 shrink-0">{pt.date}</span>
                   {i === 0 ? (
-                    <span className="text-xs text-[#64748B]">Listed</span>
+                    <span className="text-xs text-[var(--text-muted)]">Listed</span>
                   ) : diff < 0 ? (
-                    <span className="text-xs font-mono font-semibold text-[#15803D] tabular">
+                    <span className="text-xs font-mono font-semibold text-[var(--text-positive)] tabular">
                       −{fmtNum(Math.abs(diff))} {sym} · {pct}%
                     </span>
                   ) : diff > 0 ? (
-                    <span className="text-xs font-mono font-semibold text-[#B45309] tabular">
+                    <span className="text-xs font-mono font-semibold text-[var(--text-warning)] tabular">
                       +{fmtNum(diff)} {sym} · +{pct}%
                     </span>
                   ) : (
-                    <span className="text-xs text-[#64748B]">Unchanged</span>
+                    <span className="text-xs text-[var(--text-muted)]">Unchanged</span>
                   )}
                 </span>
                 <span
                   className={`text-xs sm:text-sm font-mono tabular shrink-0 ${
                     isSel ? 'font-bold' : 'font-semibold'
-                  } text-[#0F172A]`}
+                  } text-[var(--text-primary)]`}
                 >
                   {fmtNum(pt.value)} {sym}
                 </span>
@@ -279,11 +279,11 @@ export function PriceSparkline({
     return (
       <div className="space-y-1">
         <svg viewBox={`0 0 ${w} ${h}`} className="w-full block" style={{ maxHeight: h }}>
-          <line x1="8" y1="18" x2={w - 8} y2="18" stroke="#1D63DC" strokeWidth="2" strokeOpacity="0.45" />
-          <circle cx="8" cy="18" r="3" fill="#1D63DC" fillOpacity="0.65" />
-          <circle cx={w - 8} cy="18" r="3.5" fill="#1D63DC" />
+          <line x1="8" y1="18" x2={w - 8} y2="18" stroke="var(--chart-stroke)" strokeWidth="2" strokeOpacity="0.45" />
+          <circle cx="8" cy="18" r="3" fill="var(--chart-stroke)" fillOpacity="0.65" />
+          <circle cx={w - 8} cy="18" r="3.5" fill="var(--chart-stroke)" />
         </svg>
-        <div className="text-xs font-mono text-[#64748B]">
+        <div className="text-xs font-mono text-[var(--text-muted)]">
           Steady since {fmtShortDate(firstSeenAt)}
         </div>
       </div>
@@ -303,24 +303,24 @@ export function PriceSparkline({
       <svg viewBox={`0 0 ${w} ${h}`} className="w-full block" style={{ maxHeight: h }}>
         <path
           d={`M 8 ${y0} H 110 V ${y1} H ${w - 8} V ${h - 1} H 8 Z`}
-          fill="#1D63DC"
-          fillOpacity="0.08"
+          fill="var(--chart-stroke)"
+          fillOpacity="0.12"
         />
         <path
           d={`M 8 ${y0} H 110 V ${y1} H ${w - 8}`}
           fill="none"
-          stroke="#1D63DC"
+          stroke="var(--chart-stroke)"
           strokeWidth="2.2"
           strokeLinejoin="round"
         />
-        <circle cx="8" cy={y0} r="2.5" fill="#1D63DC" />
+        <circle cx="8" cy={y0} r="2.5" fill="var(--chart-stroke)" />
         <circle cx={w - 8} cy={y1} r="3.8" fill={endCol} />
       </svg>
-      <div className="flex items-center justify-between text-xs font-mono tabular text-[#475569]">
+      <div className="flex items-center justify-between text-xs font-mono tabular text-[var(--text-secondary)]">
         <span>
           {fmtShortPrice(init, currency).replace(` ${sym}`, '')} → {fmtShortPrice(cur, currency)}
         </span>
-        <span className={dropped ? 'text-[#15803D]' : 'text-[#B45309]'}>
+        <span className={dropped ? 'text-[var(--text-positive)]' : 'text-[var(--text-warning)]'}>
           {dropped ? '−' : '+'}
           {pct}%
         </span>

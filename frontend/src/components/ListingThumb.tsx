@@ -18,7 +18,7 @@ export function ListingThumb({
   if (!src || failed) {
     return (
       <div
-        className={`flex flex-col items-center justify-center bg-[#F4F7FB] text-[#64748B] text-xs px-2 text-center ${className}`}
+        className={`flex flex-col items-center justify-center bg-[var(--bg-thumb)] text-[var(--text-muted)] text-xs px-2 text-center ${className}`}
       >
         <svg
           width="24"
@@ -44,7 +44,7 @@ export function ListingThumb({
       alt={alt}
       loading="lazy"
       onError={() => setFailed(true)}
-      className={`object-cover block bg-[#F4F7FB] ${className}`}
+      className={`object-cover block bg-[var(--bg-thumb)] ${className}`}
     />
   );
 }

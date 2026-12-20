@@ -124,8 +124,8 @@ export function FilterModal() {
       onClick={() => switchCurrency(val)}
       className={`px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer border ${
         filters.currency === val
-          ? 'bg-[#0F172A] border-[#0F172A] text-[#FFFFFF]'
-          : 'bg-[#FFFFFF] border-[#DCE3EC] text-[#334155] hover:bg-[#F6F9FC]'
+          ? 'bg-[var(--btn-dark-bg)] border-[var(--btn-dark-bg)] text-[var(--btn-dark-text)]'
+          : 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-body)] hover:bg-[var(--bg-canvas)]'
       }`}
     >
       {label}
@@ -150,17 +150,17 @@ export function FilterModal() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="filters-title"
-        className="w-full max-w-xl bg-[#FFFFFF] border border-[#DCE3EC] rounded-xl map-card-shadow flex flex-col max-h-[90vh] overflow-hidden"
+        className="w-full max-w-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-xl map-card-shadow flex flex-col max-h-[90vh] overflow-hidden"
       >
-        <div className="px-5 py-4 border-b border-[#E7EDF4] flex items-center justify-between">
-          <h2 id="filters-title" className="text-base font-bold text-[#0F172A]">
+        <div className="px-5 py-4 border-b border-[var(--border-default)] flex items-center justify-between">
+          <h2 id="filters-title" className="text-base font-bold text-[var(--text-primary)]">
             Filters
           </h2>
           <button
             type="button"
             aria-label="Close filters"
             onClick={() => setFiltersOpen(false)}
-            className="w-8 h-8 rounded-full hover:bg-[#F1F5F9] text-[#475569] text-lg cursor-pointer flex items-center justify-center"
+            className="w-8 h-8 rounded-full hover:bg-[var(--bg-muted)] text-[var(--text-secondary)] text-lg cursor-pointer flex items-center justify-center"
           >
             ×
           </button>
@@ -169,8 +169,8 @@ export function FilterModal() {
         <div className="p-5 overflow-y-auto space-y-5">
           <section className="space-y-2.5">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h3 className="text-sm font-semibold text-[#0F172A]">Price &amp; currency</h3>
-              <span className="text-xs text-[#64748B] tabular">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">Price &amp; currency</h3>
+              <span className="text-xs text-[var(--text-muted)] tabular">
                 All ads normalized · 1 € = {rates.mdl_per_unit.EUR.toFixed(2)} MDL
               </span>
             </div>
@@ -180,7 +180,7 @@ export function FilterModal() {
               {curBtn('USD', 'USD')}
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <label className="text-xs text-[#475569] space-y-1">
+              <label className="text-xs text-[var(--text-secondary)] space-y-1">
                 <span>Min price ({curSym})</span>
                 <input
                   type="text"
@@ -192,14 +192,14 @@ export function FilterModal() {
                   }
                   placeholder="Any"
                   aria-invalid={Boolean(priceError)}
-                  className={`w-full px-3 py-2 rounded-lg border text-sm font-mono text-[#0F172A] focus:outline-none ${
+                  className={`w-full px-3 py-2 rounded-lg border bg-[var(--bg-surface)] text-sm font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
                     priceError
-                      ? 'border-[#DC2626] focus:border-[#DC2626]'
-                      : 'border-[#DCE3EC] focus:border-[#1D63DC]'
+                      ? 'border-[var(--text-danger)] focus:border-[var(--text-danger)]'
+                      : 'border-[var(--border-strong)] focus:border-[var(--accent-solid)]'
                   }`}
                 />
               </label>
-              <label className="text-xs text-[#475569] space-y-1">
+              <label className="text-xs text-[var(--text-secondary)] space-y-1">
                 <span>Max price ({curSym})</span>
                 <input
                   type="text"
@@ -211,32 +211,32 @@ export function FilterModal() {
                   }
                   placeholder="Any"
                   aria-invalid={Boolean(priceError)}
-                  className={`w-full px-3 py-2 rounded-lg border text-sm font-mono text-[#0F172A] focus:outline-none ${
+                  className={`w-full px-3 py-2 rounded-lg border bg-[var(--bg-surface)] text-sm font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
                     priceError
-                      ? 'border-[#DC2626] focus:border-[#DC2626]'
-                      : 'border-[#DCE3EC] focus:border-[#1D63DC]'
+                      ? 'border-[var(--text-danger)] focus:border-[var(--text-danger)]'
+                      : 'border-[var(--border-strong)] focus:border-[var(--accent-solid)]'
                   }`}
                 />
               </label>
             </div>
             {priceError && (
-              <p role="alert" className="text-xs text-[#DC2626]">
+              <p role="alert" className="text-xs text-[var(--text-danger)]">
                 {priceError}
               </p>
             )}
           </section>
 
-          <section className="space-y-2.5 pt-4 border-t border-[#EEF2F6]">
+          <section className="space-y-2.5 pt-4 border-t border-[var(--border-subtle)]">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-[#0F172A]">Area range</h3>
-              <div className="inline-flex rounded-lg bg-[#F1F5F9] p-0.5 border border-[#E2E8F0] text-xs">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">Area range</h3>
+              <div className="inline-flex rounded-lg bg-[var(--bg-muted)] p-0.5 border border-[var(--border-default)] text-xs">
                 <button
                   type="button"
                   onClick={() => switchAreaUnit('m2')}
                   className={`px-3 py-1 rounded-md cursor-pointer ${
                     filters.areaUnit === 'm2'
-                      ? 'bg-[#FFFFFF] text-[#0F172A] font-semibold shadow-sm'
-                      : 'text-[#475569]'
+                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-sm'
+                      : 'text-[var(--text-secondary)]'
                   }`}
                 >
                   m²
@@ -246,8 +246,8 @@ export function FilterModal() {
                   onClick={() => switchAreaUnit('ari')}
                   className={`px-3 py-1 rounded-md cursor-pointer ${
                     filters.areaUnit === 'ari'
-                      ? 'bg-[#FFFFFF] text-[#0F172A] font-semibold shadow-sm'
-                      : 'text-[#475569]'
+                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-sm'
+                      : 'text-[var(--text-secondary)]'
                   }`}
                 >
                   ari
@@ -255,7 +255,7 @@ export function FilterModal() {
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <label className="text-xs text-[#475569] space-y-1">
+              <label className="text-xs text-[var(--text-secondary)] space-y-1">
                 <span>Min {unitLbl}</span>
                 <input
                   type="text"
@@ -267,14 +267,14 @@ export function FilterModal() {
                   }
                   placeholder="Any"
                   aria-invalid={Boolean(areaError)}
-                  className={`w-full px-3 py-2 rounded-lg border text-sm font-mono text-[#0F172A] focus:outline-none ${
+                  className={`w-full px-3 py-2 rounded-lg border bg-[var(--bg-surface)] text-sm font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
                     areaError
-                      ? 'border-[#DC2626] focus:border-[#DC2626]'
-                      : 'border-[#DCE3EC] focus:border-[#1D63DC]'
+                      ? 'border-[var(--text-danger)] focus:border-[var(--text-danger)]'
+                      : 'border-[var(--border-strong)] focus:border-[var(--accent-solid)]'
                   }`}
                 />
               </label>
-              <label className="text-xs text-[#475569] space-y-1">
+              <label className="text-xs text-[var(--text-secondary)] space-y-1">
                 <span>Max {unitLbl}</span>
                 <input
                   type="text"
@@ -286,23 +286,23 @@ export function FilterModal() {
                   }
                   placeholder="Any"
                   aria-invalid={Boolean(areaError)}
-                  className={`w-full px-3 py-2 rounded-lg border text-sm font-mono text-[#0F172A] focus:outline-none ${
+                  className={`w-full px-3 py-2 rounded-lg border bg-[var(--bg-surface)] text-sm font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
                     areaError
-                      ? 'border-[#DC2626] focus:border-[#DC2626]'
-                      : 'border-[#DCE3EC] focus:border-[#1D63DC]'
+                      ? 'border-[var(--text-danger)] focus:border-[var(--text-danger)]'
+                      : 'border-[var(--border-strong)] focus:border-[var(--accent-solid)]'
                   }`}
                 />
               </label>
             </div>
             {areaError && (
-              <p role="alert" className="text-xs text-[#DC2626]">
+              <p role="alert" className="text-xs text-[var(--text-danger)]">
                 {areaError}
               </p>
             )}
           </section>
 
-          <section className="space-y-2.5 pt-4 border-t border-[#EEF2F6]">
-            <h3 className="text-sm font-semibold text-[#0F172A]">Location</h3>
+          <section className="space-y-2.5 pt-4 border-t border-[var(--border-subtle)]">
+            <h3 className="text-sm font-semibold text-[var(--text-primary)]">Location</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {kindOptions.map((opt) => {
                 const checked = filters.kinds.includes(opt.key);
@@ -311,19 +311,19 @@ export function FilterModal() {
                     key={opt.key}
                     className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer ${
                       checked
-                        ? 'border-[#1D63DC] bg-[#EFF6FF]'
-                        : 'border-[#E7EDF4] bg-[#FFFFFF] hover:bg-[#F8FAFC]'
+                        ? 'border-[var(--accent-solid)] bg-[var(--bg-accent-soft)]'
+                        : 'border-[var(--border-default)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)]'
                     }`}
                   >
                     <input
                       type="checkbox"
                       checked={checked}
                       onChange={() => toggleKind(opt.key)}
-                      className="mt-0.5 accent-[#1D63DC]"
+                      className="mt-0.5 accent-[var(--accent-solid)]"
                     />
                     <span className="min-w-0">
-                      <span className="block text-xs font-semibold text-[#0F172A]">{opt.label}</span>
-                      <span className="block text-xs text-[#64748B]">{opt.desc}</span>
+                      <span className="block text-xs font-semibold text-[var(--text-primary)]">{opt.label}</span>
+                      <span className="block text-xs text-[var(--text-muted)]">{opt.desc}</span>
                     </span>
                   </label>
                 );
@@ -331,8 +331,8 @@ export function FilterModal() {
             </div>
           </section>
 
-          <section className="space-y-2.5 pt-4 border-t border-[#EEF2F6]">
-            <h3 className="text-sm font-semibold text-[#0F172A]">Portals</h3>
+          <section className="space-y-2.5 pt-4 border-t border-[var(--border-subtle)]">
+            <h3 className="text-sm font-semibold text-[var(--text-primary)]">Portals</h3>
             <div className="flex flex-wrap gap-2">
               {ALL_PORTALS.map((portal) => {
                 const checked = filters.portals.includes(portal);
@@ -341,15 +341,15 @@ export function FilterModal() {
                     key={portal}
                     className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-medium cursor-pointer ${
                       checked
-                        ? 'border-[#1D63DC] bg-[#EFF6FF] text-[#1D63DC]'
-                        : 'border-[#DCE3EC] bg-[#FFFFFF] text-[#334155] hover:bg-[#F8FAFC]'
+                        ? 'border-[var(--accent-solid)] bg-[var(--bg-accent-soft)] text-[var(--text-accent)]'
+                        : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-body)] hover:bg-[var(--bg-subtle)]'
                     }`}
                   >
                     <input
                       type="checkbox"
                       checked={checked}
                       onChange={() => togglePortal(portal)}
-                      className="accent-[#1D63DC]"
+                      className="accent-[var(--accent-solid)]"
                     />
                     <span>{portalLabel(portal)}</span>
                   </label>
@@ -358,15 +358,15 @@ export function FilterModal() {
             </div>
           </section>
 
-          <section className="space-y-2.5 pt-4 border-t border-[#EEF2F6]">
-            <h3 className="text-sm font-semibold text-[#0F172A]">Only show</h3>
-            <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-[#334155]">
+          <section className="space-y-2.5 pt-4 border-t border-[var(--border-subtle)]">
+            <h3 className="text-sm font-semibold text-[var(--text-primary)]">Only show</h3>
+            <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-[var(--text-body)]">
               <label className="inline-flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={filters.dropsOnly}
                   onChange={(e) => setFilters((cur) => ({ ...cur, dropsOnly: e.target.checked }))}
-                  className="accent-[#1D63DC]"
+                  className="accent-[var(--accent-solid)]"
                 />
                 <span>Price drops</span>
               </label>
@@ -375,7 +375,7 @@ export function FilterModal() {
                   type="checkbox"
                   checked={filters.dupsOnly}
                   onChange={(e) => setFilters((cur) => ({ ...cur, dupsOnly: e.target.checked }))}
-                  className="accent-[#1D63DC]"
+                  className="accent-[var(--accent-solid)]"
                 />
                 <span>Multiple portals</span>
               </label>
@@ -384,7 +384,7 @@ export function FilterModal() {
                   type="checkbox"
                   checked={filters.savedOnly}
                   onChange={(e) => setFilters((cur) => ({ ...cur, savedOnly: e.target.checked }))}
-                  className="accent-[#1D63DC]"
+                  className="accent-[var(--accent-solid)]"
                 />
                 <span>Saved only ({saved.length})</span>
               </label>
@@ -392,11 +392,11 @@ export function FilterModal() {
           </section>
         </div>
 
-        <div className="px-5 py-4 border-t border-[#E7EDF4] flex items-center justify-between gap-3 bg-[#FFFFFF]">
+        <div className="px-5 py-4 border-t border-[var(--border-default)] flex items-center justify-between gap-3 bg-[var(--bg-surface)]">
           <button
             type="button"
             onClick={() => resetFilters(true)}
-            className="text-xs sm:text-sm font-medium text-[#475569] hover:text-[#0F172A] underline underline-offset-2 cursor-pointer"
+            className="text-xs sm:text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-2 cursor-pointer"
           >
             Reset
           </button>
@@ -404,7 +404,7 @@ export function FilterModal() {
             type="button"
             disabled={hasError}
             onClick={() => setFiltersOpen(false)}
-            className="px-5 py-2.5 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] disabled:opacity-45 disabled:cursor-not-allowed text-[#FFFFFF] text-xs sm:text-sm font-semibold cursor-pointer tabular"
+            className="px-5 py-2.5 rounded-lg bg-[var(--btn-dark-bg)] hover:bg-[var(--btn-dark-hover)] disabled:opacity-45 disabled:cursor-not-allowed text-[var(--btn-dark-text)] text-xs sm:text-sm font-semibold cursor-pointer tabular"
           >
             {matchCount == null
               ? 'Show plots'

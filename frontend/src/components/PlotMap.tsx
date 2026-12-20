@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import maplibregl, { type GeoJSONSource, type MapLayerMouseEvent } from 'maplibre-gl';
 import { fetchMap } from '../api';
 import { fmtShortPrice } from '../format';
@@ -36,7 +36,8 @@ interface PlotMapProps {
   singlePlot?: SinglePlotSpec;
 }
 
-const OPENFREEMAP_POSITRON_STYLE = 'https://tiles.openfreemap.org/styles/positron';
+const OPENFREEMAP_LIGHT_STYLE = 'https://tiles.openfreemap.org/styles/positron';
+const OPENFREEMAP_DARK_STYLE = 'https://tiles.openfreemap.org/styles/dark';
 const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 
 function extractApproxCoords(f: MapFeature): [number, number] | null {
@@ -84,6 +85,19 @@ export function PlotMap({
   const singlePlotRef = useRef(singlePlot);
   const abortRef = useRef<AbortController | null>(null);
   const fetchTimerRef = useRef<number | null>(null);
+  const viewRef = useRef<{ center: [number, number]; zoom: number } | null>(null);
+  const [isDark, setIsDark] = useState<boolean>(() =>
+    typeof window !== 'undefined' &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => setIsDark(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
 
   baseModeRef.current = baseMode;
   selectedIdRef.current = selectedId ?? null;
@@ -322,16 +336,21 @@ export function PlotMap({
   useEffect(() => {
     if (!containerRef.current) return;
 
+    const savedView = viewRef.current;
+    const initialCenter: [number, number] = savedView
+      ? savedView.center
+      : singlePlotRef.current &&
+          singlePlotRef.current.lon != null &&
+          singlePlotRef.current.lat != null
+        ? [singlePlotRef.current.lon, singlePlotRef.current.lat]
+        : [28.86, 47.01];
+    const initialZoom = savedView ? savedView.zoom : singlePlotRef.current ? 15 : 10;
+
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: OPENFREEMAP_POSITRON_STYLE,
-      center:
-        singlePlotRef.current &&
-        singlePlotRef.current.lon != null &&
-        singlePlotRef.current.lat != null
-          ? [singlePlotRef.current.lon, singlePlotRef.current.lat]
-          : [28.86, 47.01],
-      zoom: singlePlotRef.current ? 15 : 10,
+      style: isDark ? OPENFREEMAP_DARK_STYLE : OPENFREEMAP_LIGHT_STYLE,
+      center: initialCenter,
+      zoom: initialZoom,
       attributionControl: { compact: true },
     });
 
@@ -411,8 +430,8 @@ export function PlotMap({
         source: 'approx-points',
         filter: ['has', 'point_count'],
         paint: {
-          'circle-color': '#CCFBF1',
-          'circle-stroke-color': '#0D9488',
+          'circle-color': isDark ? '#134E4A' : '#CCFBF1',
+          'circle-stroke-color': isDark ? '#2DD4BF' : '#0D9488',
           'circle-stroke-width': 2,
           'circle-radius': ['interpolate', ['linear'], ['get', 'point_count'], 2, 13, 20, 17, 100, 21],
         },
@@ -430,7 +449,7 @@ export function PlotMap({
           'text-allow-overlap': true,
         },
         paint: {
-          'text-color': '#0F766E',
+          'text-color': isDark ? '#CCFBF1' : '#0F766E',
         },
       });
 
@@ -441,8 +460,18 @@ export function PlotMap({
         source: 'approx-points',
         filter: ['!', ['has', 'point_count']],
         paint: {
-          'circle-color': ['case', ['==', ['get', 'selected'], 1], '#FEF3C7', '#CCFBF1'],
-          'circle-stroke-color': ['case', ['==', ['get', 'selected'], 1], '#D97706', '#0D9488'],
+          'circle-color': [
+            'case',
+            ['==', ['get', 'selected'], 1],
+            '#FEF3C7',
+            isDark ? '#134E4A' : '#CCFBF1',
+          ],
+          'circle-stroke-color': [
+            'case',
+            ['==', ['get', 'selected'], 1],
+            '#D97706',
+            isDark ? '#2DD4BF' : '#0D9488',
+          ],
           'circle-stroke-width': 2,
           'circle-radius': ['case', ['==', ['get', 'selected'], 1], 8, 6],
         },
@@ -473,7 +502,7 @@ export function PlotMap({
         paint: {
           'line-color': '#FFFFFF',
           'line-width': 4,
-          'line-opacity': 0.9,
+          'line-opacity': isDark ? 0.55 : 0.9,
         },
       });
 
@@ -507,7 +536,7 @@ export function PlotMap({
         source: 'clusters',
         paint: {
           'circle-color': '#1D63DC',
-          'circle-stroke-color': '#FFFFFF',
+          'circle-stroke-color': isDark ? '#0B1120' : '#FFFFFF',
           'circle-stroke-width': 2,
           'circle-radius': ['interpolate', ['linear'], ['get', 'count'], 1, 16, 50, 22, 500, 30],
         },
@@ -633,6 +662,8 @@ export function PlotMap({
         });
 
         map.on('moveend', () => {
+          const c = map.getCenter();
+          viewRef.current = { center: [c.lng, c.lat], zoom: map.getZoom() };
           if (fetchTimerRef.current) window.clearTimeout(fetchTimerRef.current);
           fetchTimerRef.current = window.setTimeout(loadExploreData, 220);
         });
@@ -644,13 +675,19 @@ export function PlotMap({
     });
 
     return () => {
+      try {
+        const c = map.getCenter();
+        viewRef.current = { center: [c.lng, c.lat], zoom: map.getZoom() };
+      } catch {
+        // map may not be initialized
+      }
       readyRef.current = false;
       if (fetchTimerRef.current) window.clearTimeout(fetchTimerRef.current);
       if (abortRef.current) abortRef.current.abort();
       map.remove();
       mapRef.current = null;
     };
-  }, []);
+  }, [isDark]);
 
   // Switch basemap visibility (OpenFreeMap vector underneath, Esri Ortho overlay on top)
   useEffect(() => {
@@ -694,5 +731,5 @@ export function PlotMap({
     map.easeTo({ zoom: zoomCommand.zoom });
   }, [zoomCommand?.seq]);
 
-  return <div ref={containerRef} className={`${className} bg-[#F4F7FB]`} />;
+  return <div ref={containerRef} className={`${className} bg-[var(--bg-thumb)]`} />;
 }

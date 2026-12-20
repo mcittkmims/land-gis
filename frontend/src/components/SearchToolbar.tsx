@@ -133,7 +133,7 @@ export function SearchToolbar({
 
   return (
     <>
-      <div className="border-b border-[#E7EDF4] bg-[#FFFFFF]">
+      <div className="border-b border-[var(--border-default)] bg-[var(--bg-surface)]">
         <div className={wrapCls}>
           <div className="flex flex-1 min-w-[240px] max-w-xl items-center gap-2 relative">
             <div className="relative flex-1 min-w-0">
@@ -185,9 +185,11 @@ export function SearchToolbar({
                   }
                 }}
                 placeholder="Search address, village, street, or cadastral code..."
-                className={`w-full pl-9 pr-8 py-2 rounded-lg border border-[#DCE3EC] ${
-                  isExplore ? 'bg-[#F8FAFC] focus:bg-[#FFFFFF]' : 'bg-[#FFFFFF]'
-                } focus:border-[#1D63DC] text-xs sm:text-sm text-[#0F172A] focus:outline-none`}
+                className={`w-full pl-9 pr-8 py-2 rounded-lg border border-[var(--border-strong)] ${
+                  isExplore
+                    ? 'bg-[var(--bg-subtle)] focus:bg-[var(--bg-surface)]'
+                    : 'bg-[var(--bg-surface)]'
+                } focus:border-[var(--accent-solid)] text-xs sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none`}
               />
               {filters.q && (
                 <button
@@ -197,7 +199,7 @@ export function SearchToolbar({
                     setFilters((cur) => ({ ...cur, q: '' }));
                     setAcOpen(false);
                   }}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0F172A] text-sm cursor-pointer px-1"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] text-sm cursor-pointer px-1"
                 >
                   ×
                 </button>
@@ -205,11 +207,11 @@ export function SearchToolbar({
 
               {acOpen && (
                 <div
-                  className="absolute left-0 right-0 top-full mt-2 z-50 bg-[#FFFFFF] border border-[#DCE3EC] rounded-xl map-card-shadow overflow-hidden py-1.5"
+                  className="absolute left-0 right-0 top-full mt-2 z-50 bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-xl map-card-shadow overflow-hidden py-1.5"
                   role="listbox"
                 >
                   {acItems.length === 0 ? (
-                    <div className="px-3.5 py-2 text-xs text-[#64748B]">
+                    <div className="px-3.5 py-2 text-xs text-[var(--text-muted)]">
                       {filters.q.trim()
                         ? `Press Enter to search "${filters.q.trim()}"`
                         : 'Type a village, street, or cadastral code'}
@@ -225,8 +227,8 @@ export function SearchToolbar({
                         }}
                         className={`w-full px-3.5 py-2 text-left flex items-center justify-between gap-3 cursor-pointer ${
                           idx === acIndex
-                            ? 'bg-[#EFF6FF] text-[#1D63DC]'
-                            : 'hover:bg-[#F6F9FC] text-[#0F172A]'
+                            ? 'bg-[var(--bg-accent-soft)] text-[var(--text-accent)]'
+                            : 'hover:bg-[var(--bg-canvas)] text-[var(--text-primary)]'
                         }`}
                       >
                         <span className="min-w-0 flex items-center gap-2.5">
@@ -237,7 +239,7 @@ export function SearchToolbar({
                             fill="none"
                             stroke="currentColor"
                             strokeWidth="2"
-                            className="shrink-0 text-[#64748B]"
+                            className="shrink-0 text-[var(--text-muted)]"
                             aria-hidden="true"
                           >
                             <circle cx="11" cy="11" r="7" />
@@ -245,7 +247,7 @@ export function SearchToolbar({
                           </svg>
                           <span className="text-xs sm:text-sm font-medium truncate">{s.label}</span>
                         </span>
-                        <span className="text-xs text-[#64748B] whitespace-nowrap shrink-0 tabular">
+                        <span className="text-xs text-[var(--text-muted)] whitespace-nowrap shrink-0 tabular">
                           {s.meta}
                         </span>
                       </button>
@@ -263,8 +265,8 @@ export function SearchToolbar({
               }}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-xs sm:text-sm font-medium cursor-pointer whitespace-nowrap ${
                 activeFilterCount > 0
-                  ? 'border-[#1D63DC] bg-[#EFF6FF] text-[#1D63DC]'
-                  : 'border-[#DCE3EC] bg-[#FFFFFF] text-[#0F172A] hover:bg-[#F6F9FC]'
+                  ? 'border-[var(--accent-solid)] bg-[var(--bg-accent-soft)] text-[var(--text-accent)]'
+                  : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-canvas)]'
               }`}
             >
               <svg
@@ -282,7 +284,7 @@ export function SearchToolbar({
               </svg>
               <span>Filters</span>
               {activeFilterCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded bg-[#1D63DC] text-[#FFFFFF] text-xs font-mono leading-none tabular">
+                <span className="px-1.5 py-0.5 rounded bg-[var(--accent-solid)] text-[var(--accent-solid-text)] text-xs font-mono leading-none tabular">
                   {activeFilterCount}
                 </span>
               )}
@@ -291,7 +293,7 @@ export function SearchToolbar({
 
           <div className="flex flex-wrap items-center gap-2.5 text-xs">
             {!isExplore && typeof resultCount === 'number' && (
-              <span className="text-xs text-[#64748B] tabular whitespace-nowrap">
+              <span className="text-xs text-[var(--text-muted)] tabular whitespace-nowrap">
                 {resultCount.toLocaleString('en-US').replace(/,/g, ' ')}{' '}
                 {resultCount === 1 ? 'listing' : 'listings'}
               </span>
@@ -303,7 +305,7 @@ export function SearchToolbar({
               id={`sort-${context}`}
               value={filters.sort}
               onChange={(e) => setFilters((cur) => ({ ...cur, sort: e.target.value as SortKey }))}
-              className="px-3 py-2 rounded-lg border border-[#DCE3EC] bg-[#FFFFFF] text-xs text-[#0F172A] focus:outline-none focus:border-[#1D63DC] cursor-pointer"
+              className="px-3 py-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-solid)] cursor-pointer"
             >
               <option value="newest">Sort: Newest</option>
               <option value="price_asc">Price: Low to high</option>
@@ -313,12 +315,14 @@ export function SearchToolbar({
             </select>
 
             {isExplore ? (
-              <div className="inline-flex rounded-lg bg-[#F1F5F9] p-0.5 border border-[#E2E8F0]">
+              <div className="inline-flex rounded-lg bg-[var(--bg-muted)] p-0.5 border border-[var(--border-default)]">
                 <button
                   type="button"
                   onClick={() => onExploreMapOnly?.(false)}
                   className={`px-3 py-1 rounded-md cursor-pointer ${
-                    !exploreMapOnly ? 'bg-[#FFFFFF] text-[#0F172A] font-semibold shadow-sm' : 'text-[#475569]'
+                    !exploreMapOnly
+                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-sm'
+                      : 'text-[var(--text-secondary)]'
                   }`}
                 >
                   Split
@@ -327,21 +331,23 @@ export function SearchToolbar({
                   type="button"
                   onClick={() => onExploreMapOnly?.(true)}
                   className={`px-3 py-1 rounded-md cursor-pointer ${
-                    exploreMapOnly ? 'bg-[#FFFFFF] text-[#0F172A] font-semibold shadow-sm' : 'text-[#475569]'
+                    exploreMapOnly
+                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-sm'
+                      : 'text-[var(--text-secondary)]'
                   }`}
                 >
                   Full Map
                 </button>
               </div>
             ) : (
-              <div className="inline-flex rounded-lg bg-[#FFFFFF] p-0.5 border border-[#DCE3EC]">
+              <div className="inline-flex rounded-lg bg-[var(--bg-surface)] p-0.5 border border-[var(--border-strong)]">
                 <button
                   type="button"
                   onClick={() => onListingsView?.('grid')}
                   className={`px-3 py-1 rounded-md cursor-pointer ${
                     listingsView === 'grid'
-                      ? 'bg-[#0F172A] text-[#FFFFFF] font-medium'
-                      : 'text-[#475569] hover:text-[#0F172A]'
+                      ? 'bg-[var(--btn-dark-bg)] text-[var(--btn-dark-text)] font-medium'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   Grid
@@ -351,8 +357,8 @@ export function SearchToolbar({
                   onClick={() => onListingsView?.('table')}
                   className={`px-3 py-1 rounded-md cursor-pointer ${
                     listingsView === 'table'
-                      ? 'bg-[#0F172A] text-[#FFFFFF] font-medium'
-                      : 'text-[#475569] hover:text-[#0F172A]'
+                      ? 'bg-[var(--btn-dark-bg)] text-[var(--btn-dark-text)] font-medium'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   Table
@@ -364,7 +370,7 @@ export function SearchToolbar({
       </div>
 
       {chips.length > 0 && (
-        <div className="border-b border-[#EEF2F6] bg-[#FFFFFF]">
+        <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
           <div
             className={`${
               isExplore ? 'px-4 sm:px-5 py-2' : 'max-w-[1280px] mx-auto px-4 sm:px-8 py-2.5'
@@ -375,7 +381,7 @@ export function SearchToolbar({
                 key={c.key}
                 type="button"
                 onClick={c.clear}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D63DC] font-medium cursor-pointer hover:bg-[#DBEAFE]"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--bg-accent-soft)] border border-[var(--border-accent)] text-[var(--text-accent)] font-medium cursor-pointer hover:bg-[var(--bg-accent-hover)]"
               >
                 <span>{c.label}</span>
                 <span aria-hidden="true">×</span>
@@ -384,7 +390,7 @@ export function SearchToolbar({
             <button
               type="button"
               onClick={() => resetFilters(true)}
-              className="px-2 py-1 text-[#475569] hover:text-[#0F172A] underline underline-offset-2 cursor-pointer"
+              className="px-2 py-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-2 cursor-pointer"
             >
               Clear all
             </button>

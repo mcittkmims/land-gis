@@ -17,8 +17,8 @@ export function ParcelOutlineSvg({
   const polygons = geojsonToSvgPolygons(geojsonList, 132, 100, 12);
 
   return (
-    <svg viewBox="0 0 132 100" className={className} style={{ background: '#F8FAFC' }}>
-      <g stroke="#DDE5EE" strokeWidth="0.6">
+    <svg viewBox="0 0 132 100" className={className} style={{ background: 'var(--outline-bg)' }}>
+      <g stroke="var(--outline-grid)" strokeWidth="0.6">
         <line x1="16" y1="0" x2="16" y2="100" />
         <line x1="41" y1="0" x2="41" y2="100" />
         <line x1="66" y1="0" x2="66" y2="100" />
@@ -46,7 +46,7 @@ export function ParcelOutlineSvg({
           y="54"
           textAnchor="middle"
           fontSize="12"
-          fill="#64748B"
+          fill="var(--text-muted)"
           fontFamily="system-ui,sans-serif"
         >
           No polygon

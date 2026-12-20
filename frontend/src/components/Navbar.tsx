@@ -12,14 +12,16 @@ export function Navbar() {
 
   const navCls = (active: boolean) =>
     `nav-link text-sm cursor-pointer whitespace-nowrap ${
-      active ? 'active text-[#1D63DC] font-semibold' : 'text-[#475569] hover:text-[#0F172A] font-medium'
+      active
+        ? 'active text-[var(--text-accent)] font-semibold'
+        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium'
     }`;
 
   return (
-    <header className="sticky top-0 z-30 h-16 px-4 sm:px-6 bg-[#FFFFFF] border-b border-[#E7EDF4] flex items-center justify-between gap-4">
+    <header className="sticky top-0 z-30 h-16 px-4 sm:px-6 bg-[var(--bg-surface)] border-b border-[var(--border-default)] flex items-center justify-between gap-4">
       <Link
         to="/"
-        className="flex items-center gap-2.5 text-base font-bold tracking-tight text-[#0F172A] shrink-0"
+        className="flex items-center gap-2.5 text-base font-bold tracking-tight text-[var(--text-primary)] shrink-0"
       >
         <BrandLogo size={28} />
         <span>Land GIS</span>
@@ -38,8 +40,8 @@ export function Navbar() {
         to="/saved"
         className={`inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium border px-3 py-1.5 rounded-full whitespace-nowrap shrink-0 transition-colors ${
           isSaved
-            ? 'border-[#1D63DC] bg-[#EFF6FF] text-[#1D63DC]'
-            : 'border-[#DCE3EC] bg-[#FFFFFF] text-[#0F172A] hover:bg-[#F8FAFC]'
+            ? 'border-[var(--accent-solid)] bg-[var(--bg-accent-soft)] text-[var(--text-accent)]'
+            : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
         }`}
       >
         <BookmarkIcon filled={isSaved || saved.length > 0} size={14} />
@@ -47,7 +49,9 @@ export function Navbar() {
         {saved.length > 0 && (
           <span
             className={`px-1.5 py-0.5 rounded-full text-xs font-mono leading-none tabular ${
-              isSaved ? 'bg-[#1D63DC] text-[#FFFFFF]' : 'bg-[#0F172A] text-[#FFFFFF]'
+              isSaved
+                ? 'bg-[var(--accent-solid)] text-[var(--accent-solid-text)]'
+                : 'bg-[var(--btn-dark-bg)] text-[var(--btn-dark-text)]'
             }`}
           >
             {saved.length}

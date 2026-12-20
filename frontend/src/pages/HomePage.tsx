@@ -200,7 +200,7 @@ export function HomePage() {
         className={`polaroid ${rotCls} block w-full lg:w-[198px] max-w-[198px] mx-auto text-left`}
       >
         <AerialParcelThumb listing={p} eager className="w-full aspect-[15/11]" />
-        <div className="pt-2 text-center text-xs font-medium text-[#0F172A] truncate">{cap}</div>
+        <div className="pt-2 text-center text-xs font-medium text-[var(--text-primary)] truncate">{cap}</div>
       </Link>
     );
   };
@@ -211,9 +211,9 @@ export function HomePage() {
       className={`polaroid ${rotCls} block w-full lg:w-[198px] max-w-[198px] mx-auto text-left`}
       aria-hidden="true"
     >
-      <div className="w-full aspect-[15/11] bg-[#E8EEF5]" />
+      <div className="w-full aspect-[15/11] bg-[var(--bg-skeleton)]" />
       <div className="pt-2.5 flex justify-center">
-        <div className="h-3 w-24 rounded bg-[#E8EEF5]" />
+        <div className="h-3 w-24 rounded bg-[var(--bg-skeleton)]" />
       </div>
     </div>
   );
@@ -224,7 +224,7 @@ export function HomePage() {
   const rightRots = ['rot-r1', 'rot-r2', 'rot-r3'];
 
   return (
-    <section className="relative bg-[#F6F9FC] px-4 sm:px-8 py-10 lg:py-12 min-h-[calc(100vh-64px)] flex items-center">
+    <section className="relative bg-[var(--bg-canvas)] px-4 sm:px-8 py-10 lg:py-12 min-h-[calc(100vh-64px)] flex items-center">
       <div className="w-full max-w-[1360px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
         <div className="hidden lg:flex lg:col-span-3 flex-col items-center gap-5">
           {samples.length === 0
@@ -247,27 +247,27 @@ export function HomePage() {
         </div>
 
         <div className="lg:col-span-6 text-center px-2 space-y-5">
-          <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[#0F172A] leading-[1.08]">
+          <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[var(--text-primary)] leading-[1.08]">
             Land for sale
             <br />
             in Moldova.
           </h1>
-          <p className="text-sm sm:text-base text-[#475569] max-w-md mx-auto leading-relaxed">
+          <p className="text-sm sm:text-base text-[var(--text-secondary)] max-w-md mx-auto leading-relaxed">
             Listings from 999.md, Proimobil &amp; CasaMare on one map, with parcel boundaries and
             price history.
           </p>
 
           <div className="max-w-2xl mx-auto relative">
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center bg-[#FFFFFF] border border-[#DCE3EC] rounded-2xl sm:rounded-full p-1.5 pill-shadow">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl sm:rounded-full p-1.5 pill-shadow">
               <div className="relative flex-1 min-w-0 flex items-center">
                 <svg
                   width="15"
                   height="15"
                   viewBox="0 0 24 24"
                   fill="none"
-                  stroke="#64748B"
+                  stroke="currentColor"
                   strokeWidth="2"
-                  className="ml-3 shrink-0"
+                  className="ml-3 shrink-0 text-[var(--text-muted)]"
                   aria-hidden="true"
                 >
                   <circle cx="11" cy="11" r="7" />
@@ -306,11 +306,11 @@ export function HomePage() {
                     }
                   }}
                   placeholder="Address, village, or cadastral code"
-                  className="w-full min-w-0 px-2.5 py-2.5 text-sm text-[#0F172A] bg-transparent focus:outline-none"
+                  className="w-full min-w-0 px-2.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] bg-transparent focus:outline-none"
                 />
               </div>
 
-              <div className="hidden sm:block w-px h-6 bg-[#E2E8F0]" />
+              <div className="hidden sm:block w-px h-6 bg-[var(--border-default)]" />
 
               <div className="relative sm:w-[144px] shrink-0">
                 <button
@@ -321,24 +321,24 @@ export function HomePage() {
                   }}
                   className={`w-full px-3 py-2.5 text-xs sm:text-sm text-left sm:text-center cursor-pointer truncate ${
                     areaSummary(filters.minArea, filters.maxArea, filters.areaUnit)
-                      ? 'text-[#0F172A] font-medium'
-                      : 'text-[#475569]'
+                      ? 'text-[var(--text-primary)] font-medium'
+                      : 'text-[var(--text-secondary)]'
                   }`}
                 >
                   {areaText}
                 </button>
                 {areaOpen && (
-                  <div className="absolute left-0 sm:left-1/2 sm:-translate-x-1/2 top-full mt-2 z-50 w-64 bg-[#FFFFFF] border border-[#DCE3EC] rounded-xl map-card-shadow p-3.5 text-left space-y-3">
+                  <div className="absolute left-0 sm:left-1/2 sm:-translate-x-1/2 top-full mt-2 z-50 w-64 bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-xl map-card-shadow p-3.5 text-left space-y-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-[#0F172A]">Area range</span>
-                      <div className="inline-flex rounded-lg bg-[#F1F5F9] p-0.5 border border-[#E2E8F0] text-xs">
+                      <span className="text-xs font-semibold text-[var(--text-primary)]">Area range</span>
+                      <div className="inline-flex rounded-lg bg-[var(--bg-muted)] p-0.5 border border-[var(--border-default)] text-xs">
                         <button
                           type="button"
                           onClick={() => switchUnit('m2')}
                           className={`px-2 py-0.5 rounded-md cursor-pointer ${
                             filters.areaUnit === 'm2'
-                              ? 'bg-[#FFFFFF] text-[#0F172A] font-semibold shadow-sm'
-                              : 'text-[#475569]'
+                              ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-sm'
+                              : 'text-[var(--text-secondary)]'
                           }`}
                         >
                           m²
@@ -348,8 +348,8 @@ export function HomePage() {
                           onClick={() => switchUnit('ari')}
                           className={`px-2 py-0.5 rounded-md cursor-pointer ${
                             filters.areaUnit === 'ari'
-                              ? 'bg-[#FFFFFF] text-[#0F172A] font-semibold shadow-sm'
-                              : 'text-[#475569]'
+                              ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-sm'
+                              : 'text-[var(--text-secondary)]'
                           }`}
                         >
                           ari
@@ -357,7 +357,7 @@ export function HomePage() {
                       </div>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
-                      <label className="text-xs text-[#475569] space-y-1">
+                      <label className="text-xs text-[var(--text-secondary)] space-y-1">
                         <span>Min {filters.areaUnit === 'ari' ? 'ari' : 'm²'}</span>
                         <input
                           type="text"
@@ -372,14 +372,14 @@ export function HomePage() {
                           }
                           placeholder="e.g. 5"
                           aria-invalid={Boolean(areaError)}
-                          className={`w-full px-2.5 py-1.5 rounded-lg border text-xs font-mono text-[#0F172A] focus:outline-none ${
+                          className={`w-full px-2.5 py-1.5 rounded-lg border bg-[var(--bg-surface)] text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
                             areaError
-                              ? 'border-[#DC2626] focus:border-[#DC2626]'
-                              : 'border-[#DCE3EC] focus:border-[#1D63DC]'
+                              ? 'border-[var(--text-danger)] focus:border-[var(--text-danger)]'
+                              : 'border-[var(--border-strong)] focus:border-[var(--accent-solid)]'
                           }`}
                         />
                       </label>
-                      <label className="text-xs text-[#475569] space-y-1">
+                      <label className="text-xs text-[var(--text-secondary)] space-y-1">
                         <span>Max {filters.areaUnit === 'ari' ? 'ari' : 'm²'}</span>
                         <input
                           type="text"
@@ -394,16 +394,16 @@ export function HomePage() {
                           }
                           placeholder="e.g. 20"
                           aria-invalid={Boolean(areaError)}
-                          className={`w-full px-2.5 py-1.5 rounded-lg border text-xs font-mono text-[#0F172A] focus:outline-none ${
+                          className={`w-full px-2.5 py-1.5 rounded-lg border bg-[var(--bg-surface)] text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
                             areaError
-                              ? 'border-[#DC2626] focus:border-[#DC2626]'
-                              : 'border-[#DCE3EC] focus:border-[#1D63DC]'
+                              ? 'border-[var(--text-danger)] focus:border-[var(--text-danger)]'
+                              : 'border-[var(--border-strong)] focus:border-[var(--accent-solid)]'
                           }`}
                         />
                       </label>
                     </div>
                     {areaError && (
-                      <p role="alert" className="text-xs text-[#DC2626]">
+                      <p role="alert" className="text-xs text-[var(--text-danger)]">
                         {areaError}
                       </p>
                     )}
@@ -411,7 +411,7 @@ export function HomePage() {
                       <button
                         type="button"
                         onClick={() => setFilters((cur) => ({ ...cur, minArea: '', maxArea: '' }))}
-                        className="text-[#475569] hover:text-[#0F172A] cursor-pointer"
+                        className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                       >
                         Clear
                       </button>
@@ -419,7 +419,7 @@ export function HomePage() {
                         type="button"
                         disabled={Boolean(areaError)}
                         onClick={() => setAreaOpen(false)}
-                        className="px-3 py-1 rounded-lg bg-[#0F172A] disabled:opacity-45 disabled:cursor-not-allowed text-[#FFFFFF] font-medium cursor-pointer"
+                        className="px-3 py-1 rounded-lg bg-[var(--btn-dark-bg)] disabled:opacity-45 disabled:cursor-not-allowed text-[var(--btn-dark-text)] font-medium cursor-pointer"
                       >
                         Done
                       </button>
@@ -428,7 +428,7 @@ export function HomePage() {
                 )}
               </div>
 
-              <div className="hidden sm:block w-px h-6 bg-[#E2E8F0]" />
+              <div className="hidden sm:block w-px h-6 bg-[var(--border-default)]" />
 
               <select
                 aria-label="Currency"
@@ -436,7 +436,7 @@ export function HomePage() {
                 onChange={(e) =>
                   setFilters((cur) => ({ ...cur, currency: e.target.value as CurrencyFilter }))
                 }
-                className="px-3 py-2.5 text-xs sm:text-sm text-[#475569] bg-transparent focus:outline-none cursor-pointer shrink-0"
+                className="px-3 py-2.5 text-xs sm:text-sm text-[var(--text-secondary)] bg-transparent focus:outline-none cursor-pointer shrink-0"
               >
                 <option value="EUR">EUR</option>
                 <option value="MDL">MDL</option>
@@ -455,11 +455,11 @@ export function HomePage() {
 
             {acOpen && (
               <div
-                className="absolute left-0 right-0 top-full mt-2 z-50 bg-[#FFFFFF] border border-[#DCE3EC] rounded-xl map-card-shadow overflow-hidden py-1.5 text-left"
+                className="absolute left-0 right-0 top-full mt-2 z-50 bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-xl map-card-shadow overflow-hidden py-1.5 text-left"
                 role="listbox"
               >
                 {acItems.length === 0 ? (
-                  <div className="px-3.5 py-2 text-xs text-[#64748B]">
+                  <div className="px-3.5 py-2 text-xs text-[var(--text-muted)]">
                     Press Enter to search &ldquo;{filters.q.trim()}&rdquo;
                   </div>
                 ) : (
@@ -473,12 +473,12 @@ export function HomePage() {
                       }}
                       className={`w-full px-3.5 py-2 text-left flex items-center justify-between gap-3 cursor-pointer ${
                         idx === acIndex
-                          ? 'bg-[#EFF6FF] text-[#1D63DC]'
-                          : 'hover:bg-[#F6F9FC] text-[#0F172A]'
+                          ? 'bg-[var(--bg-accent-soft)] text-[var(--text-accent)]'
+                          : 'hover:bg-[var(--bg-canvas)] text-[var(--text-primary)]'
                       }`}
                     >
                       <span className="text-xs sm:text-sm font-medium truncate">{s.label}</span>
-                      <span className="text-xs text-[#64748B] whitespace-nowrap shrink-0 tabular">
+                      <span className="text-xs text-[var(--text-muted)] whitespace-nowrap shrink-0 tabular">
                         {s.meta}
                       </span>
                     </button>
@@ -491,7 +491,7 @@ export function HomePage() {
           <div className="flex flex-wrap items-center justify-center text-sm pt-1">
             <Link
               to="/listings"
-              className="font-semibold text-[#1D63DC] hover:text-[#154EB5] hover:underline underline-offset-4 tabular"
+              className="font-semibold text-[var(--text-accent)] hover:text-[var(--text-accent-hover)] hover:underline underline-offset-4 tabular"
             >
               Browse all {totalCount.toLocaleString('en-US').replace(/,/g, ' ')} listings →
             </Link>
