@@ -129,14 +129,15 @@ Accounts, alerts, currency conversion, price prediction, ownership checks, posti
 - The satellite route gives slightly different answers between runs (random sampling in feature matching and RANSAC). Fix the random seeds so results repeat.
 - When the label is read but the right sector code is not visible, try the neighbouring sectors.
 - Which platforms go into the first version? Romanescu has the most cadastral numbers per ad; CasaMare is small and has few screenshots; Carpatics mostly repeats Proimobil.
-- Share a cadastral number across the ads in a duplicate group. (untested)
 - Record who at AGCC gave the reuse permission and the access instruction, and in what form (a phone call on 10 Dec 2026; needed for the thesis).
-- Collector: keep it in Python and have the Java backend read its files, or rewrite it in Java?
-- Should the collector move into this folder?
+- **Production readiness (required before public launch):**
+  - Enable Cloudflare Free edge protection: Cloudflare Pages (frontend), Cloudflare Tunnel (`cloudflared`, zero open ports), Bot Fight Mode or Turnstile (stops scripts/scrapers that copy browser headers), WAF custom rules on `/api/*` (up to 5 free), and a Transform Rule injecting `X-Proxy-Token` (`APP_SECURITY_PROXY_TOKEN`) so nobody can bypass Cloudflare to hit the backend directly.
+  - Add a rolling cleanup policy for new daily raw snapshots (keep the Sep–Dec archive untouched during development).
 
 ## Next
-1. Schedule daily collection.
-2. Create the Spring Boot project, the database schema and a 999.md loader.
+1. Build the interactive React + MapLibre map UI in `frontend/` (plot outlines, approximate circles, filters, price history, duplicate groups).
+2. Schedule daily collection and run the remaining parcel-finder backlog.
+3. Configure Cloudflare Free edge protection (Tunnel, Bot Fight Mode/Turnstile, WAF, `X-Proxy-Token`) before public launch.
 
 ## Decisions
 - 2026-12-02: fresh start. This file is the reference; the older course documents are background only.
