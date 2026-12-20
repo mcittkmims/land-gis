@@ -1,3 +1,13 @@
+import type {
+  FilterState,
+  HealthResponse,
+  ListingDetail,
+  ListingsResponse,
+  MapResponse,
+  SuggestionItem,
+} from './types';
+import { ALL_KINDS, ALL_PORTALS } from './types';
+
 export const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '';
 
 export function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
@@ -6,4 +16,142 @@ export function apiFetch(path: string, init: RequestInit = {}): Promise<Response
     headers.set('X-Requested-With', 'land-gis-web');
   }
   return fetch(`${API_BASE}${path}`, { ...init, headers });
+}
+
+async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const res = await apiFetch(path, { signal });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  return (await res.json()) as T;
+}
+
+function parsePositiveNum(raw: string): number | null {
+  const trimmed = raw.trim().replace(/\s+/g, '').replace(',', '.');
+  if (!trimmed) return null;
+  const n = Number(trimmed);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+export function areaToM2(raw: string, unit: FilterState['areaUnit']): number | null {
+  const n = parsePositiveNum(raw);
+  if (n == null) return null;
+  return unit === 'ari' ? n * 100 : n;
+}
+
+export function appendFilterParams(
+  params: URLSearchParams,
+  filters: FilterState,
+  savedIds?: number[]
+): boolean {
+  if (filters.q.trim()) params.set('q', filters.q.trim());
+  if (filters.currency !== 'ALL') params.set('currency', filters.currency);
+
+  const minP = parsePositiveNum(filters.minPrice);
+  const maxP = parsePositiveNum(filters.maxPrice);
+  if (minP != null) params.set('minPrice', String(minP));
+  if (maxP != null) params.set('maxPrice', String(maxP));
+
+  const minA = areaToM2(filters.minArea, filters.areaUnit);
+  const maxA = areaToM2(filters.maxArea, filters.areaUnit);
+  if (minA != null) params.set('minArea', String(minA));
+  if (maxA != null) params.set('maxArea', String(maxA));
+
+  if (filters.kinds.length === 0) {
+    return false;
+  }
+  if (filters.kinds.length !== ALL_KINDS.length) {
+    params.set('locationKinds', filters.kinds.join(','));
+  }
+
+  if (filters.portals.length === 0) {
+    return false;
+  }
+  if (filters.portals.length !== ALL_PORTALS.length) {
+    params.set('portals', filters.portals.join(','));
+  }
+
+  if (filters.dropsOnly) params.set('dropsOnly', 'true');
+  if (filters.dupsOnly) params.set('dupsOnly', 'true');
+
+  if (filters.savedOnly) {
+    if (!savedIds || savedIds.length === 0) return false;
+    params.set('ids', savedIds.slice(0, 50).join(','));
+  }
+
+  return true;
+}
+
+export function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
+  return getJson<HealthResponse>('/api/health', signal);
+}
+
+export async function fetchListings(
+  filters: FilterState,
+  opts: { page?: number; size?: number; savedIds?: number[]; signal?: AbortSignal } = {}
+): Promise<ListingsResponse> {
+  const params = new URLSearchParams();
+  const page = opts.page ?? 0;
+  const size = opts.size ?? 24;
+  params.set('page', String(page));
+  params.set('size', String(size));
+  params.set('sort', filters.sort);
+
+  const ok = appendFilterParams(params, filters, opts.savedIds);
+  if (!ok) {
+    return { total: 0, page, size, items: [] };
+  }
+  return getJson<ListingsResponse>(`/api/listings?${params.toString()}`, opts.signal);
+}
+
+export async function fetchListingsByIds(
+  ids: number[],
+  signal?: AbortSignal
+): Promise<ListingsResponse> {
+  const clean = ids.filter((id) => Number.isInteger(id) && id > 0).slice(0, 50);
+  if (clean.length === 0) {
+    return { total: 0, page: 0, size: 50, items: [] };
+  }
+  const params = new URLSearchParams({
+    ids: clean.join(','),
+    size: String(clean.length),
+    activeOnly: 'false',
+  });
+  return getJson<ListingsResponse>(`/api/listings?${params.toString()}`, signal);
+}
+
+export function fetchListingDetail(id: number, signal?: AbortSignal): Promise<ListingDetail> {
+  return getJson<ListingDetail>(`/api/listings/${id}`, signal);
+}
+
+export async function fetchMap(
+  bounds: { minLon: number; minLat: number; maxLon: number; maxLat: number },
+  zoom: number,
+  filters: FilterState,
+  opts: { savedIds?: number[]; signal?: AbortSignal } = {}
+): Promise<MapResponse> {
+  const params = new URLSearchParams({
+    minLon: bounds.minLon.toFixed(5),
+    minLat: bounds.minLat.toFixed(5),
+    maxLon: bounds.maxLon.toFixed(5),
+    maxLat: bounds.maxLat.toFixed(5),
+    zoom: String(zoom),
+  });
+  const ok = appendFilterParams(params, filters, opts.savedIds);
+  if (!ok) {
+    return zoom < 13 ? { mode: 'clusters', clusters: [] } : { mode: 'features', features: [] };
+  }
+  return getJson<MapResponse>(`/api/map?${params.toString()}`, opts.signal);
+}
+
+export async function fetchSuggestions(
+  q: string,
+  signal?: AbortSignal
+): Promise<SuggestionItem[]> {
+  const params = new URLSearchParams({ q });
+  const data = await getJson<{ items: SuggestionItem[] }>(
+    `/api/listings/suggest?${params.toString()}`,
+    signal
+  );
+  return data.items ?? [];
 }

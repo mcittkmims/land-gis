@@ -1,0 +1,396 @@
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { fetchSuggestions } from '../api';
+import { useFilters } from '../filterContext';
+import { areaSummary, kindShort, portalLabel, priceSummary } from '../format';
+import { ALL_KINDS, ALL_PORTALS, type SortKey, type SuggestionItem } from '../types';
+
+interface SearchToolbarProps {
+  context: 'explore' | 'listings';
+  resultCount?: number;
+  exploreMapOnly?: boolean;
+  onExploreMapOnly?: (val: boolean) => void;
+  listingsView?: 'grid' | 'table';
+  onListingsView?: (val: 'grid' | 'table') => void;
+}
+
+export function SearchToolbar({
+  context,
+  resultCount,
+  exploreMapOnly,
+  onExploreMapOnly,
+  listingsView,
+  onListingsView,
+}: SearchToolbarProps) {
+  const { filters, setFilters, resetFilters, activeFilterCount, setFiltersOpen } = useFilters();
+  const navigate = useNavigate();
+  const [acOpen, setAcOpen] = useState(false);
+  const [acItems, setAcItems] = useState<SuggestionItem[]>([]);
+  const [acIndex, setAcIndex] = useState(-1);
+  const blurTimer = useRef<number | null>(null);
+
+  const isExplore = context === 'explore';
+
+  useEffect(() => {
+    if (!acOpen) return;
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => {
+      fetchSuggestions(filters.q, ctrl.signal)
+        .then(setAcItems)
+        .catch(() => {
+          // ignore aborted requests
+        });
+    }, 180);
+    return () => {
+      window.clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [acOpen, filters.q]);
+
+  const pickSuggestion = (item: SuggestionItem) => {
+    setAcOpen(false);
+    setAcIndex(-1);
+    if (item.listingId) {
+      navigate(`/plot/${item.listingId}`);
+      return;
+    }
+    setFilters((cur) => ({ ...cur, q: item.query }));
+  };
+
+  const chips: { key: string; label: string; clear: () => void }[] = [];
+  if (filters.q.trim()) {
+    chips.push({
+      key: 'q',
+      label: `Search: "${filters.q.trim()}"`,
+      clear: () => setFilters((cur) => ({ ...cur, q: '' })),
+    });
+  }
+  if (filters.currency !== 'ALL') {
+    chips.push({
+      key: 'currency',
+      label: `Currency: ${filters.currency}`,
+      clear: () => setFilters((cur) => ({ ...cur, currency: 'ALL' })),
+    });
+  }
+  const pSum = priceSummary(filters.minPrice, filters.maxPrice, filters.currency);
+  if (pSum) {
+    chips.push({
+      key: 'price',
+      label: `Price: ${pSum}`,
+      clear: () => setFilters((cur) => ({ ...cur, minPrice: '', maxPrice: '' })),
+    });
+  }
+  const aSum = areaSummary(filters.minArea, filters.maxArea, filters.areaUnit);
+  if (aSum) {
+    chips.push({
+      key: 'area',
+      label: `Area: ${aSum}`,
+      clear: () => setFilters((cur) => ({ ...cur, minArea: '', maxArea: '' })),
+    });
+  }
+  if (filters.kinds.length !== ALL_KINDS.length) {
+    chips.push({
+      key: 'kinds',
+      label: filters.kinds.length === 0 ? 'Location: None' : filters.kinds.map(kindShort).join(', '),
+      clear: () => setFilters((cur) => ({ ...cur, kinds: [...ALL_KINDS] })),
+    });
+  }
+  if (filters.portals.length !== ALL_PORTALS.length) {
+    chips.push({
+      key: 'portals',
+      label:
+        filters.portals.length === 0
+          ? 'Portals: None'
+          : `Portals: ${filters.portals.map(portalLabel).join(', ')}`,
+      clear: () => setFilters((cur) => ({ ...cur, portals: [...ALL_PORTALS] })),
+    });
+  }
+  if (filters.dropsOnly) {
+    chips.push({
+      key: 'dropsOnly',
+      label: 'Price drops',
+      clear: () => setFilters((cur) => ({ ...cur, dropsOnly: false })),
+    });
+  }
+  if (filters.dupsOnly) {
+    chips.push({
+      key: 'dupsOnly',
+      label: 'Multiple portals',
+      clear: () => setFilters((cur) => ({ ...cur, dupsOnly: false })),
+    });
+  }
+  if (filters.savedOnly) {
+    chips.push({
+      key: 'savedOnly',
+      label: 'Saved only',
+      clear: () => setFilters((cur) => ({ ...cur, savedOnly: false })),
+    });
+  }
+
+  const wrapCls = isExplore
+    ? 'px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2.5'
+    : 'max-w-[1280px] mx-auto px-4 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3';
+
+  return (
+    <>
+      <div className="border-b border-[#E7EDF4] bg-[#FFFFFF]">
+        <div className={wrapCls}>
+          <div className="flex flex-1 min-w-[240px] max-w-xl items-center gap-2 relative">
+            <div className="relative flex-1 min-w-0">
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="#64748B"
+                strokeWidth="2"
+                className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="7" />
+                <path d="M20 20l-3.5-3.5" />
+              </svg>
+              <input
+                type="text"
+                autoComplete="off"
+                value={filters.q}
+                onChange={(e) => {
+                  setFilters((cur) => ({ ...cur, q: e.target.value }));
+                  setAcOpen(true);
+                  setAcIndex(-1);
+                }}
+                onFocus={() => {
+                  if (blurTimer.current) window.clearTimeout(blurTimer.current);
+                  setAcOpen(true);
+                }}
+                onBlur={() => {
+                  blurTimer.current = window.setTimeout(() => setAcOpen(false), 140);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setAcIndex((i) => Math.min(acItems.length - 1, i + 1));
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setAcIndex((i) => Math.max(-1, i - 1));
+                  } else if (e.key === 'Escape') {
+                    setAcOpen(false);
+                    setAcIndex(-1);
+                  } else if (e.key === 'Enter') {
+                    if (acIndex >= 0 && acItems[acIndex]) {
+                      pickSuggestion(acItems[acIndex]);
+                    } else {
+                      setAcOpen(false);
+                    }
+                  }
+                }}
+                placeholder="Search address, village, street, or cadastral code..."
+                className={`w-full pl-9 pr-8 py-2 rounded-lg border border-[#DCE3EC] ${
+                  isExplore ? 'bg-[#F8FAFC] focus:bg-[#FFFFFF]' : 'bg-[#FFFFFF]'
+                } focus:border-[#1D63DC] text-xs sm:text-sm text-[#0F172A] focus:outline-none`}
+              />
+              {filters.q && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => {
+                    setFilters((cur) => ({ ...cur, q: '' }));
+                    setAcOpen(false);
+                  }}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748B] hover:text-[#0F172A] text-sm cursor-pointer px-1"
+                >
+                  ×
+                </button>
+              )}
+
+              {acOpen && (
+                <div
+                  className="absolute left-0 right-0 top-full mt-2 z-50 bg-[#FFFFFF] border border-[#DCE3EC] rounded-xl map-card-shadow overflow-hidden py-1.5"
+                  role="listbox"
+                >
+                  {acItems.length === 0 ? (
+                    <div className="px-3.5 py-2 text-xs text-[#64748B]">
+                      {filters.q.trim()
+                        ? `Press Enter to search "${filters.q.trim()}"`
+                        : 'Type a village, street, or cadastral code'}
+                    </div>
+                  ) : (
+                    acItems.map((s, idx) => (
+                      <button
+                        key={`${s.query}-${s.listingId ?? 'q'}-${idx}`}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          pickSuggestion(s);
+                        }}
+                        className={`w-full px-3.5 py-2 text-left flex items-center justify-between gap-3 cursor-pointer ${
+                          idx === acIndex
+                            ? 'bg-[#EFF6FF] text-[#1D63DC]'
+                            : 'hover:bg-[#F6F9FC] text-[#0F172A]'
+                        }`}
+                      >
+                        <span className="min-w-0 flex items-center gap-2.5">
+                          <svg
+                            width="14"
+                            height="14"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            className="shrink-0 text-[#64748B]"
+                            aria-hidden="true"
+                          >
+                            <circle cx="11" cy="11" r="7" />
+                            <path d="M20 20l-3.5-3.5" />
+                          </svg>
+                          <span className="text-xs sm:text-sm font-medium truncate">{s.label}</span>
+                        </span>
+                        <span className="text-xs text-[#64748B] whitespace-nowrap shrink-0 tabular">
+                          {s.meta}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setAcOpen(false);
+                setFiltersOpen(true);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-xs sm:text-sm font-medium cursor-pointer whitespace-nowrap ${
+                activeFilterCount > 0
+                  ? 'border-[#1D63DC] bg-[#EFF6FF] text-[#1D63DC]'
+                  : 'border-[#DCE3EC] bg-[#FFFFFF] text-[#0F172A] hover:bg-[#F6F9FC]'
+              }`}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden="true"
+              >
+                <line x1="4" y1="6" x2="20" y2="6" />
+                <line x1="7" y1="12" x2="17" y2="12" />
+                <line x1="10" y1="18" x2="14" y2="18" />
+              </svg>
+              <span>Filters</span>
+              {activeFilterCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-[#1D63DC] text-[#FFFFFF] text-xs font-mono leading-none tabular">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            {!isExplore && typeof resultCount === 'number' && (
+              <span className="text-xs text-[#64748B] tabular whitespace-nowrap">
+                {resultCount.toLocaleString('en-US').replace(/,/g, ' ')}{' '}
+                {resultCount === 1 ? 'listing' : 'listings'}
+              </span>
+            )}
+            <label className="sr-only" htmlFor={`sort-${context}`}>
+              Sort
+            </label>
+            <select
+              id={`sort-${context}`}
+              value={filters.sort}
+              onChange={(e) => setFilters((cur) => ({ ...cur, sort: e.target.value as SortKey }))}
+              className="px-3 py-2 rounded-lg border border-[#DCE3EC] bg-[#FFFFFF] text-xs text-[#0F172A] focus:outline-none focus:border-[#1D63DC] cursor-pointer"
+            >
+              <option value="newest">Sort: Newest</option>
+              <option value="price_asc">Price: Low to high</option>
+              <option value="price_desc">Price: High to low</option>
+              <option value="area_desc">Largest area</option>
+              <option value="ppm_asc">Price / m²: Low to high</option>
+            </select>
+
+            {isExplore ? (
+              <div className="inline-flex rounded-lg bg-[#F1F5F9] p-0.5 border border-[#E2E8F0]">
+                <button
+                  type="button"
+                  onClick={() => onExploreMapOnly?.(false)}
+                  className={`px-3 py-1 rounded-md cursor-pointer ${
+                    !exploreMapOnly ? 'bg-[#FFFFFF] text-[#0F172A] font-semibold shadow-sm' : 'text-[#475569]'
+                  }`}
+                >
+                  Split
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onExploreMapOnly?.(true)}
+                  className={`px-3 py-1 rounded-md cursor-pointer ${
+                    exploreMapOnly ? 'bg-[#FFFFFF] text-[#0F172A] font-semibold shadow-sm' : 'text-[#475569]'
+                  }`}
+                >
+                  Full Map
+                </button>
+              </div>
+            ) : (
+              <div className="inline-flex rounded-lg bg-[#FFFFFF] p-0.5 border border-[#DCE3EC]">
+                <button
+                  type="button"
+                  onClick={() => onListingsView?.('grid')}
+                  className={`px-3 py-1 rounded-md cursor-pointer ${
+                    listingsView === 'grid'
+                      ? 'bg-[#0F172A] text-[#FFFFFF] font-medium'
+                      : 'text-[#475569] hover:text-[#0F172A]'
+                  }`}
+                >
+                  Grid
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onListingsView?.('table')}
+                  className={`px-3 py-1 rounded-md cursor-pointer ${
+                    listingsView === 'table'
+                      ? 'bg-[#0F172A] text-[#FFFFFF] font-medium'
+                      : 'text-[#475569] hover:text-[#0F172A]'
+                  }`}
+                >
+                  Table
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {chips.length > 0 && (
+        <div className="border-b border-[#EEF2F6] bg-[#FFFFFF]">
+          <div
+            className={`${
+              isExplore ? 'px-4 sm:px-5 py-2' : 'max-w-[1280px] mx-auto px-4 sm:px-8 py-2.5'
+            } flex flex-wrap items-center gap-2 text-xs`}
+          >
+            {chips.map((c) => (
+              <button
+                key={c.key}
+                type="button"
+                onClick={c.clear}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D63DC] font-medium cursor-pointer hover:bg-[#DBEAFE]"
+              >
+                <span>{c.label}</span>
+                <span aria-hidden="true">×</span>
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => resetFilters(true)}
+              className="px-2 py-1 text-[#475569] hover:text-[#0F172A] underline underline-offset-2 cursor-pointer"
+            >
+              Clear all
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
