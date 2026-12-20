@@ -1,5 +1,7 @@
 package md.landgis.api;
 
+import md.landgis.service.ExchangeRateService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,6 +12,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -35,6 +38,23 @@ class ApiControllerTest {
 
     @MockitoBean
     private NamedParameterJdbcTemplate namedParameterJdbcTemplate;
+
+    @MockitoBean
+    private ExchangeRateService exchangeRateService;
+
+    @BeforeEach
+    void stubRates() {
+        when(exchangeRateService.multipliersTo(anyString())).thenReturn(Map.of(
+                "EUR", BigDecimal.ONE,
+                "MDL", new BigDecimal("0.05"),
+                "USD", new BigDecimal("0.93")
+        ));
+        when(exchangeRateService.toApiResponse()).thenReturn(Map.of(
+                "source", "BNM",
+                "date", "2026-12-20",
+                "mdl_per_unit", Map.of("EUR", 20.0621, "MDL", 1.0, "USD", 18.7461)
+        ));
+    }
 
     @Test
     void healthReturnsOkWithCounts() throws Exception {
@@ -125,8 +145,9 @@ class ApiControllerTest {
         assertThat(sql).contains("listing_change");
         assertThat(sql).contains("dgm.group_id IS NOT NULL");
         assertThat(sql).contains("l.id IN (:ids)");
-        assertThat(sql).contains("l.price ASC NULLS LAST");
+        assertThat(sql).contains(":fxEur");
         assertThat(sql).contains("parcel_geojson");
+        assertThat(sql).contains("ASC NULLS LAST");
         assertThat(paramsCaptor.getValue().getValue("qLike")).isEqualTo("%Durlești%");
         assertThat(paramsCaptor.getValue().getValue("portals")).isEqualTo(List.of("999", "casamare"));
         assertThat(paramsCaptor.getValue().getValue("ids")).isEqualTo(List.of(1712L, 11470L));
@@ -239,7 +260,7 @@ class ApiControllerTest {
         String sql = sqlCaptor.getValue();
         assertThat(sql).contains("l.portal = :portal");
         assertThat(sql).contains("l.area_m2 >= :minArea");
-        assertThat(sql).contains("l.currency = :currency");
+        assertThat(sql).contains(":fxEur");
         assertThat(sql).contains("group_size");
         assertThat(sql).contains("CASE WHEN l.location_kind IN ('exact_parcel', 'portion')");
         assertThat(sql).contains("LIMIT 500");
@@ -247,7 +268,7 @@ class ApiControllerTest {
         Map<String, Object> values = paramsCaptor.getValue().getValues();
         assertThat(values.get("portal")).isEqualTo("proimobil");
         assertThat(values.get("minArea")).isEqualTo(500.0);
-        assertThat(values.get("currency")).isEqualTo("EUR");
+        assertThat(values.get("targetCurrency")).isEqualTo("EUR");
     }
 
     @Test
@@ -273,6 +294,44 @@ class ApiControllerTest {
                         .param("maxLon", "30.0")
                         .param("maxLat", "48.4")
                         .param("zoom", "15"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void ratesReturnsCachedExchangeRates() throws Exception {
+        mockMvc.perform(get("/api/rates")
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-Requested-With", "land-gis-web"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.source").value("BNM"))
+                .andExpect(jsonPath("$.mdl_per_unit.EUR").value(20.0621));
+    }
+
+    @Test
+    void listingsRejectsInvalidCurrency() throws Exception {
+        mockMvc.perform(get("/api/listings")
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-Requested-With", "land-gis-web")
+                        .param("currency", "GBP"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void listingsRejectsInvertedPriceRange() throws Exception {
+        mockMvc.perform(get("/api/listings")
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-Requested-With", "land-gis-web")
+                        .param("minPrice", "50000")
+                        .param("maxPrice", "10000"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void listingsRejectsNegativeArea() throws Exception {
+        mockMvc.perform(get("/api/listings")
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-Requested-With", "land-gis-web")
+                        .param("minArea", "-5"))
                 .andExpect(status().isBadRequest());
     }
 }

@@ -1,5 +1,6 @@
 package md.landgis.api;
 
+import md.landgis.service.ExchangeRateService;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -19,13 +20,23 @@ public class ListingController {
     private static final CacheControl CACHE = CacheControl.maxAge(Duration.ofMinutes(5)).cachePublic();
     static final Set<String> ALLOWED_PORTALS = Set.of("999", "proimobil", "casamare");
     static final Set<String> ALLOWED_KINDS = Set.of("exact_parcel", "portion", "approximate", "village");
+    static final Set<String> ALLOWED_CURRENCIES = Set.of("EUR", "MDL", "USD");
+    static final String NORM_PRICE_EXPR = """
+            (CASE l.currency
+                WHEN 'EUR' THEN l.price * :fxEur
+                WHEN 'MDL' THEN l.price * :fxMdl
+                WHEN 'USD' THEN l.price * :fxUsd
+                ELSE NULL
+            END)""";
     private static final int MAX_Q_LENGTH = 120;
     private static final int MAX_IDS = 50;
 
     private final NamedParameterJdbcTemplate jdbc;
+    private final ExchangeRateService exchangeRateService;
 
-    public ListingController(NamedParameterJdbcTemplate jdbc) {
+    public ListingController(NamedParameterJdbcTemplate jdbc, ExchangeRateService exchangeRateService) {
         this.jdbc = jdbc;
+        this.exchangeRateService = exchangeRateService;
     }
 
     @GetMapping
@@ -62,7 +73,7 @@ public class ListingController {
         }
 
         appendCommonFilters(where, params, q, portal, portals, currency, minPrice, maxPrice,
-                minArea, maxArea, locationKind, locationKinds, dropsOnly, dupsOnly, ids);
+                minArea, maxArea, locationKind, locationKinds, dropsOnly, dupsOnly, ids, exchangeRateService);
 
         String countSql = """
                 SELECT COUNT(*)
@@ -72,10 +83,10 @@ public class ListingController {
         Long total = jdbc.queryForObject(countSql, params, Long.class);
 
         String orderBy = switch (sort == null ? "newest" : sort) {
-            case "price_asc" -> "CASE WHEN l.currency = 'EUR' THEN 0 WHEN l.currency = 'MDL' THEN 1 WHEN l.currency = 'USD' THEN 2 ELSE 3 END ASC, l.price ASC NULLS LAST, l.last_seen_at DESC, l.id DESC";
-            case "price_desc" -> "CASE WHEN l.currency = 'EUR' THEN 0 WHEN l.currency = 'MDL' THEN 1 WHEN l.currency = 'USD' THEN 2 ELSE 3 END ASC, l.price DESC NULLS LAST, l.last_seen_at DESC, l.id DESC";
+            case "price_asc" -> NORM_PRICE_EXPR + " ASC NULLS LAST, l.last_seen_at DESC, l.id DESC";
+            case "price_desc" -> NORM_PRICE_EXPR + " DESC NULLS LAST, l.last_seen_at DESC, l.id DESC";
             case "area_desc" -> "l.area_m2 DESC NULLS LAST, l.last_seen_at DESC, l.id DESC";
-            case "ppm_asc" -> "CASE WHEN l.currency = 'EUR' THEN 0 WHEN l.currency = 'MDL' THEN 1 WHEN l.currency = 'USD' THEN 2 ELSE 3 END ASC, (CASE WHEN l.area_m2 > 0 AND l.price IS NOT NULL THEN l.price / l.area_m2 ELSE NULL END) ASC NULLS LAST, l.last_seen_at DESC, l.id DESC";
+            case "ppm_asc" -> "(CASE WHEN l.area_m2 > 0 THEN " + NORM_PRICE_EXPR + " / l.area_m2 ELSE NULL END) ASC NULLS LAST, l.last_seen_at DESC, l.id DESC";
             default -> "l.last_seen_at DESC, l.id DESC";
         };
 
@@ -84,6 +95,8 @@ public class ListingController {
         String sql = """
                 SELECT l.id, l.portal, l.external_id, l.url, l.title,
                        l.area_m2, l.area_original, l.price, l.currency,
+                       ROUND((CASE l.currency WHEN 'EUR' THEN l.price * :fxEur WHEN 'MDL' THEN l.price * :fxMdl WHEN 'USD' THEN l.price * :fxUsd ELSE NULL END)::numeric, 0) AS normalized_price,
+                       :targetCurrency AS normalized_currency,
                        l.location_kind, l.approx_radius_m, l.locality, l.district, l.commune,
                        l.photos->>0 AS thumbnail_url,
                        l.first_seen_at, l.last_seen_at, l.active,
@@ -369,6 +382,29 @@ public class ListingController {
         return ResponseEntity.ok().cacheControl(CACHE).body(listing);
     }
 
+    static String resolveTargetCurrency(String currency) {
+        if (currency == null || currency.isBlank() || "ALL".equalsIgnoreCase(currency.trim())) {
+            return "EUR";
+        }
+        String normalized = currency.trim().toUpperCase(Locale.ROOT);
+        if (!ALLOWED_CURRENCIES.contains(normalized)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid currency");
+        }
+        return normalized;
+    }
+
+    static void bindFxParams(
+            MapSqlParameterSource params,
+            String targetCurrency,
+            ExchangeRateService exchangeRateService
+    ) {
+        Map<String, BigDecimal> mult = exchangeRateService.multipliersTo(targetCurrency);
+        params.addValue("targetCurrency", targetCurrency);
+        params.addValue("fxEur", mult.get("EUR"));
+        params.addValue("fxMdl", mult.get("MDL"));
+        params.addValue("fxUsd", mult.get("USD"));
+    }
+
     static void appendCommonFilters(
             StringBuilder where,
             MapSqlParameterSource params,
@@ -384,8 +420,31 @@ public class ListingController {
             String locationKinds,
             boolean dropsOnly,
             boolean dupsOnly,
-            String ids
+            String ids,
+            ExchangeRateService exchangeRateService
     ) {
+        String targetCurrency = resolveTargetCurrency(currency);
+        bindFxParams(params, targetCurrency, exchangeRateService);
+
+        if (minPrice != null && minPrice.signum() < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Price must be non-negative");
+        }
+        if (maxPrice != null && maxPrice.signum() < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Price must be non-negative");
+        }
+        if (minPrice != null && maxPrice != null && minPrice.compareTo(maxPrice) > 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "minPrice cannot exceed maxPrice");
+        }
+        if (minArea != null && (!Double.isFinite(minArea) || minArea < 0)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Area must be non-negative");
+        }
+        if (maxArea != null && (!Double.isFinite(maxArea) || maxArea < 0)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Area must be non-negative");
+        }
+        if (minArea != null && maxArea != null && minArea > maxArea) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "minArea cannot exceed maxArea");
+        }
+
         if (q != null && !q.isBlank()) {
             String trimmed = q.trim();
             if (trimmed.length() > MAX_Q_LENGTH) {
@@ -419,16 +478,12 @@ public class ListingController {
             params.addValue("portal", portal);
         }
 
-        if (currency != null && !currency.isBlank()) {
-            where.append(" AND l.currency = :currency ");
-            params.addValue("currency", currency);
-        }
         if (minPrice != null) {
-            where.append(" AND l.price >= :minPrice ");
+            where.append(" AND ").append(NORM_PRICE_EXPR).append(" >= :minPrice ");
             params.addValue("minPrice", minPrice);
         }
         if (maxPrice != null) {
-            where.append(" AND l.price <= :maxPrice ");
+            where.append(" AND ").append(NORM_PRICE_EXPR).append(" <= :maxPrice ");
             params.addValue("maxPrice", maxPrice);
         }
         if (minArea != null) {

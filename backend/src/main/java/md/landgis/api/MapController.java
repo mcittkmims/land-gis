@@ -1,5 +1,6 @@
 package md.landgis.api;
 
+import md.landgis.service.ExchangeRateService;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -18,9 +19,11 @@ public class MapController {
 
     private static final CacheControl CACHE = CacheControl.maxAge(Duration.ofMinutes(5)).cachePublic();
     private final NamedParameterJdbcTemplate jdbc;
+    private final ExchangeRateService exchangeRateService;
 
-    public MapController(NamedParameterJdbcTemplate jdbc) {
+    public MapController(NamedParameterJdbcTemplate jdbc, ExchangeRateService exchangeRateService) {
         this.jdbc = jdbc;
+        this.exchangeRateService = exchangeRateService;
     }
 
     /**
@@ -66,7 +69,7 @@ public class MapController {
 
         StringBuilder filters = new StringBuilder();
         ListingController.appendCommonFilters(filters, p, q, portal, portals, currency, minPrice, maxPrice,
-                minArea, maxArea, locationKind, locationKinds, dropsOnly, dupsOnly, ids);
+                minArea, maxArea, locationKind, locationKinds, dropsOnly, dupsOnly, ids, exchangeRateService);
 
         if (zoom < 13) {
             double cellDeg = zoom <= 8 ? 0.15 : zoom <= 10 ? 0.05 : 0.015;
@@ -100,7 +103,10 @@ public class MapController {
         }
 
         String featuresSql = """
-                SELECT l.id, l.portal, l.title, l.price, l.currency, l.area_m2, l.area_original,
+                SELECT l.id, l.portal, l.title, l.price, l.currency,
+                       ROUND((CASE l.currency WHEN 'EUR' THEN l.price * :fxEur WHEN 'MDL' THEN l.price * :fxMdl WHEN 'USD' THEN l.price * :fxUsd ELSE NULL END)::numeric, 0) AS normalized_price,
+                       :targetCurrency AS normalized_currency,
+                       l.area_m2, l.area_original,
                        l.locality, l.district, l.commune,
                        l.photos->>0 AS thumbnail_url,
                        l.location_kind, l.approx_radius_m,
