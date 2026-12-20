@@ -1,0 +1,324 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { fetchListings } from '../api';
+import { BookmarkIcon, KindDot } from '../components/BrandLogo';
+import { ListingThumb } from '../components/ListingThumb';
+import { SearchToolbar } from '../components/SearchToolbar';
+import { useFilters } from '../filterContext';
+import {
+  computeDeltaPct,
+  displayLocality,
+  displaySubarea,
+  fmtDelta,
+  fmtNum,
+  fmtPerM2,
+  fmtPrice,
+  formatPortalList,
+  kindShort,
+} from '../format';
+import { useSavedStore } from '../savedStore';
+import type { ListingSummary } from '../types';
+
+const PAGE_SIZE = 24;
+
+export function ListingsPage() {
+  const { filters, resetFilters, setPrevBrowsePath } = useFilters();
+  const { saved, isSaved, toggleSave } = useSavedStore();
+  const [view, setView] = useState<'grid' | 'table'>('grid');
+  const [page, setPage] = useState(0);
+  const [items, setItems] = useState<ListingSummary[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const savedIds = useMemo(() => saved.map((s) => s.id), [saved]);
+  const savedKey = filters.savedOnly ? savedIds.join(',') : '';
+
+  useEffect(() => {
+    setPrevBrowsePath('/listings');
+  }, [setPrevBrowsePath]);
+
+  useEffect(() => {
+    setPage(0);
+  }, [filters, savedKey]);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    setLoading(true);
+    setError(null);
+    fetchListings(filters, { page, size: PAGE_SIZE, savedIds, signal: ctrl.signal })
+      .then((res) => {
+        setItems(res.items);
+        setTotal(res.total);
+      })
+      .catch((e: Error) => {
+        if (ctrl.signal.aborted) return;
+        setError(e.message);
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted) setLoading(false);
+      });
+    return () => ctrl.abort();
+  }, [filters, savedKey, page]);
+
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  return (
+    <div className="bg-[#FFFFFF] min-h-[600px] pb-28">
+      <SearchToolbar
+        context="listings"
+        resultCount={total}
+        listingsView={view}
+        onListingsView={setView}
+      />
+
+      {error && (
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-8 pt-6">
+          <div className="rounded-lg bg-[#FEF2F2] border border-[#FECACA] px-4 py-3 text-sm text-[#B91C1C]">
+            Could not load listings ({error}).
+          </div>
+        </div>
+      )}
+
+      {!loading && items.length === 0 && !error ? (
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-8 py-20 text-center space-y-3">
+          <div className="text-base font-semibold text-[#0F172A]">No listings match your filters</div>
+          <p className="text-sm text-[#475569]">Try adjusting or clearing your filters.</p>
+          <button
+            type="button"
+            onClick={() => resetFilters(true)}
+            className="mt-1 px-5 py-2.5 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-[#FFFFFF] text-sm font-medium cursor-pointer"
+          >
+            Clear all filters
+          </button>
+        </div>
+      ) : view === 'grid' ? (
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-8 py-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-7 gap-y-11">
+            {items.map((p) => {
+              const savedFlag = isSaved(p.id);
+              const loc = displayLocality(p);
+              const sub = displaySubarea(p);
+              const delta = computeDeltaPct(p.price, p.initial_price);
+              return (
+                <article key={p.id} className="group flex flex-col min-w-0">
+                  <div className="relative overflow-hidden rounded-lg bg-[#F4F7FB]">
+                    <Link to={`/plot/${p.id}`} className="block">
+                      <ListingThumb
+                        src={p.thumbnail_url}
+                        alt={loc}
+                        className="w-full aspect-[4/3] transition-transform duration-300 group-hover:scale-[1.02]"
+                        fallbackLabel={p.location_kind === 'village' ? 'Locality only' : 'No photo'}
+                      />
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => toggleSave(p.id)}
+                      aria-label={savedFlag ? 'Saved' : 'Save'}
+                      title={savedFlag ? 'Remove from Saved' : 'Save plot'}
+                      className={`absolute top-2.5 right-2.5 w-8 h-8 rounded-full flex items-center justify-center shadow-sm cursor-pointer transition-colors ${
+                        savedFlag
+                          ? 'bg-[#0F172A] text-[#FFFFFF]'
+                          : 'bg-[#FFFFFF] text-[#0F172A] hover:bg-[#F8FAFC]'
+                      }`}
+                    >
+                      <BookmarkIcon filled={savedFlag} size={14} />
+                    </button>
+                  </div>
+
+                  <div className="pt-3.5 flex items-start justify-between gap-4 min-w-0">
+                    <div className="min-w-0 flex-1">
+                      <Link
+                        to={`/plot/${p.id}`}
+                        className="text-[15px] font-semibold text-[#0F172A] group-hover:text-[#1D63DC] truncate block leading-snug"
+                      >
+                        {loc}
+                      </Link>
+                      {(sub || p.land_use) && (
+                        <div className="text-xs text-[#64748B] truncate mt-0.5">
+                          {[sub, p.land_use].filter(Boolean).join(' · ')}
+                        </div>
+                      )}
+                      <div className="flex items-center gap-1.5 text-xs text-[#475569] mt-1.5 tabular min-w-0">
+                        <span className="truncate">
+                          {p.area_m2 != null ? `${fmtNum(p.area_m2)} m²` : '—'}
+                          {p.area_original ? ` · ${p.area_original}` : ''}
+                        </span>
+                        <span className="text-[#CBD5E1]">·</span>
+                        <span className="inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+                          <KindDot kind={p.location_kind} />
+                          <span>{kindShort(p.location_kind)}</span>
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0 tabular">
+                      <div className="text-[15px] font-mono font-semibold text-[#0F172A] whitespace-nowrap leading-snug">
+                        {fmtPrice(p.price, p.currency)}
+                      </div>
+                      <div className="text-xs font-mono text-[#64748B] mt-0.5 whitespace-nowrap">
+                        {fmtPerM2(p.price, p.area_m2, p.currency)}
+                        {delta != null && delta < 0 && (
+                          <span className="text-[#15803D] font-semibold ml-1">
+                            {fmtDelta(delta)}
+                          </span>
+                        )}
+                      </div>
+                      {p.group_size >= 2 && (
+                        <div className="text-xs text-[#64748B] mt-1.5 whitespace-nowrap">
+                          {p.group_size} ads
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-8 py-6 overflow-x-auto">
+          <table className="w-full text-left border-collapse min-w-[760px]">
+            <thead>
+              <tr className="border-b-2 border-[#0F172A] text-xs font-semibold text-[#0F172A]">
+                <th className="py-3 pr-4">Plot</th>
+                <th className="py-3 px-3">Cadastral</th>
+                <th className="py-3 px-3 text-right">Area</th>
+                <th className="py-3 px-3 text-right">Price</th>
+                <th className="py-3 px-3 text-right">Price / m²</th>
+                <th className="py-3 px-3">Location</th>
+                <th className="py-3 px-3">Portals</th>
+                <th className="py-3 pl-3 text-right">Save</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E7EDF4] text-xs sm:text-sm">
+              {items.map((p) => {
+                const savedFlag = isSaved(p.id);
+                const loc = displayLocality(p);
+                const sub = displaySubarea(p);
+                const delta = computeDeltaPct(p.price, p.initial_price);
+                return (
+                  <tr key={p.id} className="hover:bg-[#F8FAFC]">
+                    <td className="py-3 pr-4">
+                      <Link to={`/plot/${p.id}`} className="flex items-center gap-3.5 group">
+                        <ListingThumb
+                          src={p.thumbnail_url}
+                          alt={loc}
+                          className="w-[68px] h-[48px] rounded-md shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[#0F172A] group-hover:text-[#1D63DC] truncate">
+                            {loc}
+                          </div>
+                          {sub && (
+                            <div className="text-xs text-[#64748B] truncate max-w-[220px]">{sub}</div>
+                          )}
+                        </div>
+                      </Link>
+                    </td>
+                    <td className="py-3 px-3 font-mono text-xs text-[#475569] whitespace-nowrap">
+                      {p.cadastral_code ?? '—'}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono tabular whitespace-nowrap">
+                      <div className="text-[#0F172A]">
+                        {p.area_m2 != null ? `${fmtNum(p.area_m2)} m²` : '—'}
+                      </div>
+                      {p.area_original && (
+                        <div className="text-xs text-[#64748B]">{p.area_original}</div>
+                      )}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono font-semibold tabular whitespace-nowrap">
+                      <div className="text-[#0F172A]">{fmtPrice(p.price, p.currency)}</div>
+                      {delta != null && delta < 0 && (
+                        <div className="text-xs text-[#15803D]">{fmtDelta(delta)}</div>
+                      )}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono text-xs text-[#475569] tabular whitespace-nowrap">
+                      {fmtPerM2(p.price, p.area_m2, p.currency)}
+                    </td>
+                    <td className="py-3 px-3 text-xs text-[#475569] whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1.5">
+                        <KindDot kind={p.location_kind} />
+                        <span>{kindShort(p.location_kind)}</span>
+                      </span>
+                    </td>
+                    <td className="py-3 px-3 text-xs text-[#475569] whitespace-nowrap">
+                      {formatPortalList(p.group_portals || p.portal)}
+                    </td>
+                    <td className="py-3 pl-3 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => toggleSave(p.id)}
+                        aria-label={savedFlag ? 'Saved' : 'Save'}
+                        title={savedFlag ? 'Remove from Saved' : 'Save plot'}
+                        className={`inline-flex items-center justify-center w-8 h-8 rounded-full border cursor-pointer transition-colors ${
+                          savedFlag
+                            ? 'bg-[#0F172A] border-[#0F172A] text-[#FFFFFF]'
+                            : 'bg-[#FFFFFF] border-[#DCE3EC] text-[#0F172A] hover:bg-[#F8FAFC]'
+                        }`}
+                      >
+                        <BookmarkIcon filled={savedFlag} size={14} />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {totalPages > 1 && items.length > 0 && (
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-8 pt-2 pb-6 flex items-center justify-center gap-4 text-xs sm:text-sm">
+          <button
+            type="button"
+            disabled={page === 0}
+            onClick={() => {
+              setPage((p) => Math.max(0, p - 1));
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className="px-4 py-2 rounded-lg border border-[#DCE3EC] bg-[#FFFFFF] disabled:opacity-40 cursor-pointer disabled:cursor-default hover:bg-[#F8FAFC]"
+          >
+            Previous
+          </button>
+          <span className="text-[#475569] tabular">
+            Page {page + 1} of {totalPages}
+          </span>
+          <button
+            type="button"
+            disabled={page + 1 >= totalPages}
+            onClick={() => {
+              setPage((p) => p + 1);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className="px-4 py-2 rounded-lg border border-[#DCE3EC] bg-[#FFFFFF] disabled:opacity-40 cursor-pointer disabled:cursor-default hover:bg-[#F8FAFC]"
+          >
+            Next
+          </button>
+        </div>
+      )}
+
+      <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-20">
+        <Link
+          to="/explore"
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#0F172A] hover:bg-[#1E293B] text-[#FFFFFF] text-sm font-medium map-card-shadow whitespace-nowrap"
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            aria-hidden="true"
+          >
+            <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6" />
+            <line x1="8" y1="2" x2="8" y2="18" />
+            <line x1="16" y1="6" x2="16" y2="22" />
+          </svg>
+          <span>Show on map</span>
+        </Link>
+      </div>
+    </div>
+  );
+}

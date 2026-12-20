@@ -1,0 +1,397 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { fetchListings } from '../api';
+import { BookmarkIcon } from '../components/BrandLogo';
+import { ListingThumb } from '../components/ListingThumb';
+import { PlotMap } from '../components/PlotMap';
+import { SearchToolbar } from '../components/SearchToolbar';
+import { useFilters } from '../filterContext';
+import {
+  computeDeltaPct,
+  displayLocality,
+  displaySubarea,
+  fmtDelta,
+  fmtNum,
+  fmtPrice,
+  kindLabel,
+  kindShort,
+} from '../format';
+import { useSavedStore } from '../savedStore';
+import type { ListingSummary, MapFeature } from '../types';
+
+interface SelectedPeek {
+  id: number;
+  locality: string;
+  priceStr: string;
+  areaStr: string;
+  kindStr: string;
+  thumb: string | null;
+}
+
+export function ExplorePage() {
+  const { filters, resetFilters, setPrevBrowsePath } = useFilters();
+  const { saved, isSaved, toggleSave } = useSavedStore();
+  const navigate = useNavigate();
+
+  const [mapOnly, setMapOnly] = useState(false);
+  const [mapBase, setMapBase] = useState<'vector' | 'ortho'>('vector');
+  const [mapZoom, setMapZoom] = useState(10);
+  const [zoomCmd, setZoomCmd] = useState<{ zoom: number; seq: number } | null>(null);
+  const [focusTarget, setFocusTarget] = useState<{ lon: number; lat: number; zoom?: number; seq: number } | null>(null);
+  const seqRef = useRef(0);
+
+  const [items, setItems] = useState<ListingSummary[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [mapPeek, setMapPeek] = useState<SelectedPeek | null>(null);
+  const [mapEmpty, setMapEmpty] = useState(false);
+
+  const savedIds = useMemo(() => saved.map((s) => s.id), [saved]);
+  const savedKey = filters.savedOnly ? savedIds.join(',') : '';
+
+  useEffect(() => {
+    setPrevBrowsePath('/explore');
+  }, [setPrevBrowsePath]);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    setLoading(true);
+    setError(null);
+    fetchListings(filters, { page: 0, size: 24, savedIds, signal: ctrl.signal })
+      .then((res) => {
+        setItems(res.items);
+        setTotal(res.total);
+        setPage(0);
+        const firstMapped = res.items.find((x) => x.lat != null && x.lon != null) ?? null;
+        if (firstMapped) {
+          setSelectedId((cur) => cur ?? firstMapped.id);
+        }
+      })
+      .catch((e: Error) => {
+        if (ctrl.signal.aborted) return;
+        setError(e.message);
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted) setLoading(false);
+      });
+    return () => ctrl.abort();
+  }, [filters, savedKey]);
+
+  const loadMore = () => {
+    const nextPage = page + 1;
+    fetchListings(filters, { page: nextPage, size: 24, savedIds })
+      .then((res) => {
+        setItems((cur) => {
+          const seen = new Set(cur.map((x) => x.id));
+          return [...cur, ...res.items.filter((x) => !seen.has(x.id))];
+        });
+        setPage(nextPage);
+        setTotal(res.total);
+      })
+      .catch(() => {});
+  };
+
+  const selectedFromList = items.find((p) => p.id === selectedId) ?? null;
+  const activePeek: SelectedPeek | null =
+    mapPeek && mapPeek.id === selectedId
+      ? mapPeek
+      : selectedFromList
+        ? {
+            id: selectedFromList.id,
+            locality: displayLocality(selectedFromList),
+            priceStr: fmtPrice(selectedFromList.price, selectedFromList.currency),
+            areaStr: selectedFromList.area_m2 != null ? `${fmtNum(selectedFromList.area_m2)} m²` : '',
+            kindStr: kindLabel(selectedFromList.location_kind, selectedFromList.approx_radius_m),
+            thumb: selectedFromList.thumbnail_url,
+          }
+        : null;
+
+  const handleSelectFeature = (f: MapFeature) => {
+    setSelectedId(f.id);
+    setMapPeek({
+      id: f.id,
+      locality: displayLocality(f),
+      priceStr: fmtPrice(f.price, f.currency),
+      areaStr: f.area_m2 != null ? `${fmtNum(f.area_m2)} m²` : '',
+      kindStr: kindLabel(f.location_kind, f.approx_radius_m),
+      thumb: f.thumbnail_url,
+    });
+  };
+
+  const handleSelectCard = (p: ListingSummary) => {
+    if (p.lat != null && p.lon != null) {
+      setSelectedId(p.id);
+      setMapPeek({
+        id: p.id,
+        locality: displayLocality(p),
+        priceStr: fmtPrice(p.price, p.currency),
+        areaStr: p.area_m2 != null ? `${fmtNum(p.area_m2)} m²` : '',
+        kindStr: kindLabel(p.location_kind, p.approx_radius_m),
+        thumb: p.thumbnail_url,
+      });
+      seqRef.current += 1;
+      setFocusTarget({ lon: p.lon, lat: p.lat, zoom: 15, seq: seqRef.current });
+    } else {
+      navigate(`/plot/${p.id}`);
+    }
+  };
+
+  const setZoom = (zoom: number) => {
+    seqRef.current += 1;
+    setZoomCmd({ zoom, seq: seqRef.current });
+  };
+
+  const canLoadMore = items.length < total;
+
+  return (
+    <div className="flex flex-col">
+      <SearchToolbar
+        context="explore"
+        exploreMapOnly={mapOnly}
+        onExploreMapOnly={setMapOnly}
+      />
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[600px]">
+        {!mapOnly && (
+          <div className="lg:col-span-5 border-b lg:border-b-0 lg:border-r border-[#E7EDF4] bg-[#F8FAFC] lg:max-h-[calc(100vh-132px)] overflow-y-auto p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2 text-xs text-[#64748B] px-1 tabular">
+              <span>
+                {loading && items.length === 0
+                  ? 'Loading…'
+                  : `${total.toLocaleString('en-US').replace(/,/g, ' ')} ${total === 1 ? 'listing' : 'listings'}`}
+              </span>
+            </div>
+
+            {error && (
+              <div className="rounded-xl bg-[#FFFFFF] border border-[#FECACA] p-4 text-xs text-[#B91C1C]">
+                Could not load listings ({error}).
+              </div>
+            )}
+
+            {!loading && items.length === 0 && !error && (
+              <div className="rounded-xl bg-[#FFFFFF] border border-[#DCE3EC] p-8 text-center space-y-3">
+                <div className="text-sm font-semibold text-[#0F172A]">
+                  No plots match these filters
+                </div>
+                <p className="text-xs text-[#475569]">Try adjusting your filters or search.</p>
+                <button
+                  type="button"
+                  onClick={() => resetFilters(true)}
+                  className="px-4 py-2 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-[#FFFFFF] text-xs font-semibold cursor-pointer"
+                >
+                  Clear filters
+                </button>
+              </div>
+            )}
+
+            {items.map((p) => {
+              const isSel = p.id === selectedId;
+              const savedFlag = isSaved(p.id);
+              const delta = computeDeltaPct(p.price, p.initial_price);
+              const loc = displayLocality(p);
+              const sub = displaySubarea(p);
+              return (
+                <article
+                  key={p.id}
+                  onClick={() => handleSelectCard(p)}
+                  className={`flex gap-3 p-2.5 rounded-xl border cursor-pointer transition-colors ${
+                    isSel
+                      ? 'bg-[#FFFFFF] border-[#1D63DC] shadow-sm'
+                      : 'bg-[#FFFFFF] border-[#E7EDF4] hover:border-[#CBD5E1]'
+                  }`}
+                >
+                  <div className="shrink-0">
+                    <ListingThumb
+                      src={p.thumbnail_url}
+                      alt={loc}
+                      className="w-[108px] h-[84px] rounded-lg"
+                      fallbackLabel={p.location_kind === 'village' ? 'Locality only' : 'No photo'}
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1 flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <Link
+                          to={`/plot/${p.id}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="text-sm font-semibold text-[#0F172A] hover:text-[#1D63DC] hover:underline text-left truncate"
+                        >
+                          {loc}
+                        </Link>
+                        <span className="text-sm font-mono font-semibold tabular whitespace-nowrap">
+                          {fmtPrice(p.price, p.currency)}
+                          {delta != null && delta < 0 && (
+                            <span className="text-xs text-[#15803D] ml-1">{fmtDelta(delta)}</span>
+                          )}
+                        </span>
+                      </div>
+                      {sub && <div className="text-xs text-[#475569] truncate mt-0.5">{sub}</div>}
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-xs pt-1">
+                      <span className="text-[#475569] truncate tabular">
+                        {p.area_m2 != null ? `${fmtNum(p.area_m2)} m²` : '—'}
+                        {p.area_original ? ` · ${p.area_original}` : ''} · {kindShort(p.location_kind)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleSave(p.id);
+                        }}
+                        className={`inline-flex items-center gap-1 font-medium cursor-pointer whitespace-nowrap ${
+                          savedFlag ? 'text-[#0F172A]' : 'text-[#1D63DC]'
+                        }`}
+                      >
+                        <BookmarkIcon filled={savedFlag} size={12} />
+                        <span>{savedFlag ? 'Saved' : 'Save'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+
+            {canLoadMore && (
+              <div className="pt-2 pb-4 text-center">
+                <button
+                  type="button"
+                  onClick={loadMore}
+                  className="px-4 py-2 rounded-lg border border-[#DCE3EC] bg-[#FFFFFF] hover:bg-[#F1F5F9] text-xs font-medium text-[#0F172A] cursor-pointer"
+                >
+                  Load more ({items.length} of {total.toLocaleString('en-US').replace(/,/g, ' ')})
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className={`${mapOnly ? 'lg:col-span-12' : 'lg:col-span-7'} relative`}>
+          <PlotMap
+            baseMode={mapBase}
+            filters={filters}
+            savedIds={filters.savedOnly ? savedIds : undefined}
+            selectedId={selectedId}
+            focusTarget={focusTarget}
+            zoomCommand={zoomCmd}
+            onSelectFeature={handleSelectFeature}
+            onZoomChange={setMapZoom}
+            onEmptyChange={setMapEmpty}
+            className="w-full h-[560px] lg:h-[calc(100vh-132px)] min-h-[560px]"
+          />
+
+          <div className="absolute top-3 left-3 hidden sm:flex items-center gap-3 px-3 py-1.5 rounded-full bg-[#FFFFFF] border border-[#DCE3EC] shadow-sm text-xs text-[#475569]">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-[#1D63DC]" />
+              Exact
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-[#D97706]" />
+              Portion
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full border border-dashed border-[#0D9488] bg-[#CCFBF1]" />
+              ~300 m
+            </span>
+          </div>
+
+          <div className="absolute top-3 right-3 flex items-center gap-2 text-xs">
+            <div className="inline-flex rounded-full bg-[#FFFFFF] border border-[#DCE3EC] shadow-sm p-0.5">
+              <button
+                type="button"
+                onClick={() => setZoom(14)}
+                className={`px-3 py-1 rounded-full cursor-pointer ${
+                  mapZoom >= 13 ? 'bg-[#0F172A] text-[#FFFFFF] font-medium' : 'text-[#475569]'
+                }`}
+              >
+                Parcels
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom(10)}
+                className={`px-3 py-1 rounded-full cursor-pointer ${
+                  mapZoom < 13 ? 'bg-[#0F172A] text-[#FFFFFF] font-medium' : 'text-[#475569]'
+                }`}
+              >
+                Clusters
+              </button>
+            </div>
+            <div className="inline-flex rounded-full bg-[#FFFFFF] border border-[#DCE3EC] shadow-sm p-0.5">
+              <button
+                type="button"
+                onClick={() => setMapBase('vector')}
+                className={`px-3 py-1 rounded-full cursor-pointer ${
+                  mapBase === 'vector' ? 'bg-[#1D63DC] text-[#FFFFFF] font-medium' : 'text-[#475569]'
+                }`}
+              >
+                Map
+              </button>
+              <button
+                type="button"
+                onClick={() => setMapBase('ortho')}
+                className={`px-3 py-1 rounded-full cursor-pointer ${
+                  mapBase === 'ortho' ? 'bg-[#1D63DC] text-[#FFFFFF] font-medium' : 'text-[#475569]'
+                }`}
+              >
+                Ortho
+              </button>
+            </div>
+          </div>
+
+          {activePeek ? (
+            <div className="absolute bottom-4 left-4 right-4 sm:left-auto sm:right-4 sm:w-[368px] bg-[#FFFFFF] rounded-xl border border-[#DCE3EC] map-card-shadow p-2.5 flex items-center gap-3">
+              <ListingThumb
+                src={activePeek.thumb}
+                alt={activePeek.locality}
+                className="w-[96px] h-[72px] rounded-lg shrink-0"
+              />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-sm font-semibold text-[#0F172A] truncate">
+                    {activePeek.locality}
+                  </span>
+                  <span className="text-sm font-mono font-semibold text-[#0F172A] whitespace-nowrap">
+                    {activePeek.priceStr}
+                  </span>
+                </div>
+                <div className="text-xs text-[#475569] truncate">
+                  {[activePeek.areaStr, activePeek.kindStr].filter(Boolean).join(' · ')}
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-0.5 text-xs">
+                  <Link
+                    to={`/plot/${activePeek.id}`}
+                    className="font-medium text-[#1D63DC] hover:underline"
+                  >
+                    View plot
+                  </Link>
+                  {mapOnly && (
+                    <button
+                      type="button"
+                      onClick={() => toggleSave(activePeek.id)}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border font-medium cursor-pointer whitespace-nowrap ${
+                        isSaved(activePeek.id)
+                          ? 'bg-[#0F172A] border-[#0F172A] text-[#FFFFFF]'
+                          : 'bg-[#FFFFFF] border-[#DCE3EC] text-[#0F172A] hover:bg-[#F8FAFC]'
+                      }`}
+                    >
+                      <BookmarkIcon filled={isSaved(activePeek.id)} size={12} />
+                      <span>{isSaved(activePeek.id) ? 'Saved' : 'Save'}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : (
+            mapEmpty && (
+              <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-[#FFFFFF] rounded-full border border-[#DCE3EC] map-card-shadow px-4 py-2 text-xs text-[#475569] whitespace-nowrap">
+                No mapped plots in this view
+              </div>
+            )
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
