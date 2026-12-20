@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { fetchSuggestions } from '../api';
 import { useFilters } from '../filterContext';
-import { areaSummary, kindShort, portalLabel, priceSummary } from '../format';
+import { areaSummary, kindShort, portalLabel, priceSummary, terrainLabel } from '../format';
 import { ALL_KINDS, ALL_PORTALS, type SortKey, type SuggestionItem } from '../types';
 
 interface SearchToolbarProps {
@@ -63,6 +63,27 @@ export function SearchToolbar({
       key: 'q',
       label: `Search: "${filters.q.trim()}"`,
       clear: () => setFilters((cur) => ({ ...cur, q: '' })),
+    });
+  }
+  if (filters.district.trim()) {
+    chips.push({
+      key: 'district',
+      label: `District: ${filters.district.trim()}`,
+      clear: () => setFilters((cur) => ({ ...cur, district: '' })),
+    });
+  }
+  if (filters.commune.trim()) {
+    chips.push({
+      key: 'commune',
+      label: `City: ${filters.commune.trim()}`,
+      clear: () => setFilters((cur) => ({ ...cur, commune: '' })),
+    });
+  }
+  if (filters.terrainTypes.length > 0) {
+    chips.push({
+      key: 'terrainTypes',
+      label: `Terrain: ${filters.terrainTypes.map(terrainLabel).join(', ')}`,
+      clear: () => setFilters((cur) => ({ ...cur, terrainTypes: [] })),
     });
   }
   if (filters.currency !== 'EUR') {

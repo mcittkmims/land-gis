@@ -21,6 +21,7 @@ import {
   kindShort,
   parsePhotosJson,
   portalLabel,
+  terrainLabel,
 } from '../format';
 import { computeDimsFromGeoJson } from '../geo';
 import { useSavedStore } from '../savedStore';
@@ -224,8 +225,15 @@ export function PlotDetailPage() {
   if (dims) {
     specItems.push({ label: 'Dimensions', node: dims, mono: true });
   }
-  if (primaryParcel?.land_use) {
-    specItems.push({ label: 'Land use', node: primaryParcel.land_use });
+  const rawLandUse = primaryParcel?.land_use?.trim() ?? '';
+  const cleanLandUse =
+    rawLandUse &&
+    rawLandUse.toLowerCase() !== 'nu este indicat' &&
+    rawLandUse.toUpperCase() !== 'NEDETERMINAT'
+      ? rawLandUse
+      : terrainLabel(detail.terrain_type);
+  if (cleanLandUse) {
+    specItems.push({ label: 'Land use', node: cleanLandUse });
   }
   specItems.push({
     label: 'Location',

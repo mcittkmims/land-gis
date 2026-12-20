@@ -4,6 +4,7 @@ import type {
   FilterState,
   HealthResponse,
   ListingDetail,
+  ListingFacets,
   ListingsResponse,
   MapResponse,
   SuggestionItem,
@@ -41,6 +42,9 @@ export function appendFilterParams(
   savedIds?: number[]
 ): boolean {
   if (filters.q.trim()) params.set('q', filters.q.trim());
+  if (filters.district.trim()) params.set('district', filters.district.trim());
+  if (filters.commune.trim()) params.set('commune', filters.commune.trim());
+  if (filters.terrainTypes.length > 0) params.set('terrainTypes', filters.terrainTypes.join(','));
   params.set('currency', filters.currency);
 
   const minP = parseNumericInput(filters.minPrice);
@@ -86,6 +90,10 @@ export function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
 
 export function fetchRates(signal?: AbortSignal): Promise<ExchangeRates> {
   return getJson<ExchangeRates>('/api/rates', signal);
+}
+
+export function fetchFacets(signal?: AbortSignal): Promise<ListingFacets> {
+  return getJson<ListingFacets>('/api/listings/facets', signal);
 }
 
 export async function fetchListings(

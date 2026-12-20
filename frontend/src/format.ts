@@ -1,4 +1,20 @@
-import type { CurrencyFilter, ExchangeRates, ListingChange, LocationKind, PricePoint } from './types';
+import type {
+  CurrencyFilter,
+  ExchangeRates,
+  ListingChange,
+  LocationKind,
+  PricePoint,
+  TerrainType,
+} from './types';
+
+export function terrainLabel(type: TerrainType | string | null | undefined): string {
+  if (type === 'construction') return 'Construction';
+  if (type === 'agricultural') return 'Agricultural';
+  if (type === 'garden') return 'Garden / Orchard';
+  if (type === 'commercial') return 'Commercial / Industrial';
+  if (type === 'forest_water') return 'Forest / Waterfront';
+  return '';
+}
 
 export const DEFAULT_RATES: ExchangeRates = {
   source: 'fallback',

@@ -15,6 +15,7 @@ import {
   fmtPerM2,
   formatPortalList,
   kindShort,
+  terrainLabel,
 } from '../format';
 import { useSavedStore } from '../savedStore';
 import type { ListingSummary } from '../types';
@@ -135,9 +136,9 @@ export function ListingsPage() {
                       >
                         {loc}
                       </Link>
-                      {(sub || p.land_use) && (
+                      {(sub || p.land_use || p.terrain_type) && (
                         <div className="text-xs text-[var(--text-muted)] truncate mt-0.5">
-                          {[sub, p.land_use].filter(Boolean).join(' · ')}
+                          {[sub, p.land_use || terrainLabel(p.terrain_type)].filter(Boolean).join(' · ')}
                         </div>
                       )}
                       <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] mt-1.5 tabular min-w-0">

@@ -1,26 +1,31 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { fetchListings } from '../api';
 import { useFilters } from '../filterContext';
 import {
   convertPrice,
   currencySymbol,
+  fmtNum,
   parseNumericInput,
   portalLabel,
   sanitizeDecimalInput,
   sanitizeIntInput,
+  terrainLabel,
   validateRange,
 } from '../format';
 import { useSavedStore } from '../savedStore';
 import {
   ALL_PORTALS,
+  ALL_TERRAIN_TYPES,
   type AreaUnit,
   type CurrencyFilter,
   type LocationKind,
   type PortalKey,
+  type TerrainType,
 } from '../types';
 
 export function FilterModal() {
-  const { filters, setFilters, resetFilters, filtersOpen, setFiltersOpen, rates } = useFilters();
+  const { filters, setFilters, resetFilters, filtersOpen, setFiltersOpen, rates, facets } =
+    useFilters();
   const { saved } = useSavedStore();
   const [matchCount, setMatchCount] = useState<number | null>(null);
 
@@ -117,6 +122,53 @@ export function FilterModal() {
     }));
   };
 
+  const toggleTerrain = (t: TerrainType) => {
+    setFilters((cur) => ({
+      ...cur,
+      terrainTypes: cur.terrainTypes.includes(t)
+        ? cur.terrainTypes.filter((x) => x !== t)
+        : [...cur.terrainTypes, t],
+    }));
+  };
+
+  const availableCommunes = useMemo(() => {
+    if (filters.district) {
+      return facets.communes
+        .filter((c) => c.district.toLowerCase() === filters.district.toLowerCase())
+        .map((c) => ({ name: c.name, count: c.count }));
+    }
+    const merged = new Map<string, number>();
+    for (const c of facets.communes) {
+      merged.set(c.name, (merged.get(c.name) ?? 0) + Number(c.count));
+    }
+    return [...merged.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }, [facets.communes, filters.district]);
+
+  const terrainCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const t of facets.terrain_types) {
+      map.set(t.key, Number(t.count));
+    }
+    return map;
+  }, [facets.terrain_types]);
+
+  const handleDistrictChange = (nextDistrict: string) => {
+    setFilters((cur) => {
+      let nextCommune = cur.commune;
+      if (nextDistrict && nextCommune) {
+        const stillValid = facets.communes.some(
+          (c) =>
+            c.district.toLowerCase() === nextDistrict.toLowerCase() &&
+            c.name.toLowerCase() === nextCommune.toLowerCase()
+        );
+        if (!stillValid) nextCommune = '';
+      }
+      return { ...cur, district: nextDistrict, commune: nextCommune };
+    });
+  };
+
   const curBtn = (val: CurrencyFilter, label: string) => (
     <button
       key={val}
@@ -168,6 +220,76 @@ export function FilterModal() {
 
         <div className="p-5 overflow-y-auto space-y-5">
           <section className="space-y-2.5">
+            <h3 className="text-sm font-semibold text-[var(--text-primary)]">Place</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="text-xs text-[var(--text-secondary)] space-y-1">
+                <span>District</span>
+                <select
+                  value={filters.district}
+                  onChange={(e) => handleDistrictChange(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-solid)] cursor-pointer"
+                >
+                  <option value="">All districts</option>
+                  {facets.districts.map((d) => (
+                    <option key={d.name} value={d.name}>
+                      {d.name} ({fmtNum(Number(d.count))})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-xs text-[var(--text-secondary)] space-y-1">
+                <span>City / village</span>
+                <select
+                  value={filters.commune}
+                  onChange={(e) => setFilters((cur) => ({ ...cur, commune: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-solid)] cursor-pointer"
+                >
+                  <option value="">All cities &amp; villages</option>
+                  {availableCommunes.map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.name} ({fmtNum(c.count)})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </section>
+
+          <section className="space-y-2.5 pt-4 border-t border-[var(--border-subtle)]">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">Terrain type</h3>
+              <span className="text-xs text-[var(--text-muted)]">
+                {filters.terrainTypes.length === 0 ? 'All types' : `${filters.terrainTypes.length} selected`}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {ALL_TERRAIN_TYPES.map((t) => {
+                const active = filters.terrainTypes.includes(t);
+                const count = terrainCounts.get(t);
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => toggleTerrain(t)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+                      active
+                        ? 'border-[var(--accent-solid)] bg-[var(--bg-accent-soft)] text-[var(--text-accent)]'
+                        : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-body)] hover:bg-[var(--bg-subtle)]'
+                    }`}
+                  >
+                    <span>{terrainLabel(t)}</span>
+                    {count != null && (
+                      <span className="text-[11px] font-mono text-[var(--text-muted)] tabular">
+                        {fmtNum(count)}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="space-y-2.5 pt-4 border-t border-[var(--border-subtle)]">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h3 className="text-sm font-semibold text-[var(--text-primary)]">Price &amp; currency</h3>
               <span className="text-xs text-[var(--text-muted)] tabular">

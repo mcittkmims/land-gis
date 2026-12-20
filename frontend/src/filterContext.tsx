@@ -1,11 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { fetchRates } from './api';
+import { fetchFacets, fetchRates } from './api';
 import { DEFAULT_RATES } from './format';
-import { ALL_KINDS, ALL_PORTALS, type ExchangeRates, type FilterState } from './types';
+import { ALL_KINDS, ALL_PORTALS, type ExchangeRates, type FilterState, type ListingFacets } from './types';
+
+const EMPTY_FACETS: ListingFacets = { districts: [], communes: [], terrain_types: [] };
 
 export function defaultFilters(): FilterState {
   return {
     q: '',
+    district: '',
+    commune: '',
+    terrainTypes: [],
     currency: 'EUR',
     minPrice: '',
     maxPrice: '',
@@ -24,6 +29,9 @@ export function defaultFilters(): FilterState {
 export function countActiveFilters(f: FilterState): number {
   let c = 0;
   if (f.q.trim()) c++;
+  if (f.district.trim()) c++;
+  if (f.commune.trim()) c++;
+  if (f.terrainTypes.length > 0) c++;
   if (f.currency !== 'EUR') c++;
   if (f.minPrice.trim() || f.maxPrice.trim()) c++;
   if (f.minArea.trim() || f.maxArea.trim()) c++;
@@ -45,6 +53,7 @@ interface FilterContextValue {
   prevBrowsePath: string;
   setPrevBrowsePath: (path: string) => void;
   rates: ExchangeRates;
+  facets: ListingFacets;
 }
 
 const FilterContext = createContext<FilterContextValue | null>(null);
@@ -54,6 +63,7 @@ export function FilterProvider({ children }: { children: ReactNode }) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [prevBrowsePath, setPrevBrowsePath] = useState('/listings');
   const [rates, setRates] = useState<ExchangeRates>(DEFAULT_RATES);
+  const [facets, setFacets] = useState<ListingFacets>(EMPTY_FACETS);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -61,6 +71,13 @@ export function FilterProvider({ children }: { children: ReactNode }) {
       .then((r) => {
         if (r?.mdl_per_unit?.EUR > 0 && r?.mdl_per_unit?.USD > 0) {
           setRates(r);
+        }
+      })
+      .catch(() => {});
+    fetchFacets(ctrl.signal)
+      .then((f) => {
+        if (f && Array.isArray(f.districts)) {
+          setFacets(f);
         }
       })
       .catch(() => {});
@@ -88,8 +105,9 @@ export function FilterProvider({ children }: { children: ReactNode }) {
       prevBrowsePath,
       setPrevBrowsePath,
       rates,
+      facets,
     }),
-    [filters, resetFilters, filtersOpen, activeFilterCount, prevBrowsePath, rates]
+    [filters, resetFilters, filtersOpen, activeFilterCount, prevBrowsePath, rates, facets]
   );
 
   return <FilterContext.Provider value={value}>{children}</FilterContext.Provider>;

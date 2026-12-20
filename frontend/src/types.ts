@@ -1,6 +1,21 @@
 export type PortalKey = '999' | 'proimobil' | 'casamare';
 export type LocationKind = 'exact_parcel' | 'portion' | 'approximate' | 'village';
+export type TerrainType = 'construction' | 'agricultural' | 'garden' | 'commercial' | 'forest_water';
 export type CurrencyFilter = 'EUR' | 'MDL' | 'USD';
+
+export const ALL_TERRAIN_TYPES: TerrainType[] = [
+  'construction',
+  'agricultural',
+  'garden',
+  'commercial',
+  'forest_water',
+];
+
+export interface ListingFacets {
+  districts: { name: string; count: number }[];
+  communes: { name: string; district: string; count: number }[];
+  terrain_types: { key: TerrainType; count: number }[];
+}
 
 export interface ExchangeRates {
   source: string;
@@ -15,6 +30,9 @@ export const ALL_KINDS: LocationKind[] = ['exact_parcel', 'portion', 'approximat
 
 export interface FilterState {
   q: string;
+  district: string;
+  commune: string;
+  terrainTypes: TerrainType[];
   currency: CurrencyFilter;
   minPrice: string;
   maxPrice: string;
@@ -49,6 +67,7 @@ export interface ListingSummary {
   currency: string | null;
   normalized_price?: number | null;
   normalized_currency?: CurrencyFilter | null;
+  terrain_type?: TerrainType | null;
   location_kind: LocationKind;
   approx_radius_m: number | null;
   locality: string | null;
@@ -145,6 +164,7 @@ export interface ListingDetail {
   currency: string | null;
   normalized_price?: number | null;
   normalized_currency?: CurrencyFilter | null;
+  terrain_type?: TerrainType | null;
   location_kind: LocationKind;
   approx_radius_m: number | null;
   locality: string | null;
