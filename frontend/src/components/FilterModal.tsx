@@ -67,6 +67,29 @@ export function FilterModal() {
     };
   }, [filtersOpen, filters, saved, hasError]);
 
+  const availableCommunes = useMemo(() => {
+    if (filters.district) {
+      return facets.communes
+        .filter((c) => c.district.toLowerCase() === filters.district.toLowerCase())
+        .map((c) => ({ name: c.name, count: c.count }));
+    }
+    const merged = new Map<string, number>();
+    for (const c of facets.communes) {
+      merged.set(c.name, (merged.get(c.name) ?? 0) + Number(c.count));
+    }
+    return [...merged.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }, [facets.communes, filters.district]);
+
+  const terrainCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const t of facets.terrain_types) {
+      map.set(t.key, Number(t.count));
+    }
+    return map;
+  }, [facets.terrain_types]);
+
   if (!filtersOpen) return null;
 
   const unitLbl = filters.areaUnit === 'ari' ? 'ari' : 'm²';
@@ -131,29 +154,6 @@ export function FilterModal() {
     }));
   };
 
-  const availableCommunes = useMemo(() => {
-    if (filters.district) {
-      return facets.communes
-        .filter((c) => c.district.toLowerCase() === filters.district.toLowerCase())
-        .map((c) => ({ name: c.name, count: c.count }));
-    }
-    const merged = new Map<string, number>();
-    for (const c of facets.communes) {
-      merged.set(c.name, (merged.get(c.name) ?? 0) + Number(c.count));
-    }
-    return [...merged.entries()]
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-  }, [facets.communes, filters.district]);
-
-  const terrainCounts = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const t of facets.terrain_types) {
-      map.set(t.key, Number(t.count));
-    }
-    return map;
-  }, [facets.terrain_types]);
-
   const handleDistrictChange = (nextDistrict: string) => {
     setFilters((cur) => {
       let nextCommune = cur.commune;
@@ -193,7 +193,7 @@ export function FilterModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 filter-backdrop flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 filter-backdrop flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) setFiltersOpen(false);
       }}
@@ -202,9 +202,9 @@ export function FilterModal() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="filters-title"
-        className="w-full max-w-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-xl map-card-shadow flex flex-col max-h-[90vh] overflow-hidden"
+        className="w-full max-w-xl bg-[var(--bg-surface)] border-t sm:border border-[var(--border-strong)] rounded-t-2xl sm:rounded-xl map-card-shadow flex flex-col max-h-[92dvh] sm:max-h-[90vh] overflow-hidden"
       >
-        <div className="px-5 py-4 border-b border-[var(--border-default)] flex items-center justify-between">
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[var(--border-default)] flex items-center justify-between">
           <h2 id="filters-title" className="text-base font-bold text-[var(--text-primary)]">
             Filters
           </h2>
@@ -218,7 +218,7 @@ export function FilterModal() {
           </button>
         </div>
 
-        <div className="p-5 overflow-y-auto space-y-5">
+        <div className="p-4 sm:p-5 overflow-y-auto space-y-5">
           <section className="space-y-2.5">
             <h3 className="text-sm font-semibold text-[var(--text-primary)]">Place</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -514,7 +514,7 @@ export function FilterModal() {
           </section>
         </div>
 
-        <div className="px-5 py-4 border-t border-[var(--border-default)] flex items-center justify-between gap-3 bg-[var(--bg-surface)]">
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-t border-[var(--border-default)] flex items-center justify-between gap-3 bg-[var(--bg-surface)]">
           <button
             type="button"
             onClick={() => resetFilters(true)}
