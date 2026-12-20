@@ -1,0 +1,449 @@
+"""Automatic two-tier deduplication with reversible parcel propagation.
+
+Tier 1 (``same_parcel``):
+    Active listings sharing the exact same non-empty set of direct
+    ``listing_parcel`` cadastral codes and a compatible ``sale_type``
+    (both ``whole``, both ``several``, or both ``portion`` with areas
+    within ±15% when both areas are known).
+
+Tier 2 (multi-signal fallback — never location alone):
+    Active listings within 400 m, area within 5%, same currency and
+    price within 10%, AND either token Jaccard similarity >= 0.45 or
+    at least 1 shared photo URL basename. Never merges two listings
+    that have conflicting direct ``listing_parcel`` matches.
+
+Reversibility:
+    Every run clears prior ``method = 'duplicate_group'`` rows, restores
+    ``listing.location_kind`` for listings that no longer have any
+    ``listing_parcel`` match, and rebuilds ``duplicate_group`` /
+    ``duplicate_group_member`` inside a single database transaction.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections import defaultdict
+import itertools
+import json
+import logging
+import re
+import sys
+import unicodedata
+from typing import Any, Iterable, Optional
+
+from . import config
+from .db import get_conn, transaction
+
+log = logging.getLogger(__name__)
+
+PROPAGATION_METHOD = "duplicate_group"
+PROPAGATION_FINDER_VERSION = "dedup"
+
+MAX_DISTANCE_M = 400
+MAX_AREA_DIFF_RATIO = 0.05
+MAX_PRICE_DIFF_RATIO = 0.10
+PORTION_AREA_DIFF_RATIO = 0.15
+MIN_TEXT_JACCARD = 0.45
+MIN_PHOTO_OVERLAP = 1
+MAX_REASON_LEN = 500
+
+_TOKEN_RE = re.compile(r"[^\W_]{3,}", flags=re.UNICODE)
+
+
+def normalize_tokens(text: Optional[str]) -> set[str]:
+    """Strip accents (NFKD), lowercase, and extract alphanumeric tokens len >= 3."""
+    if not text:
+        return set()
+    decomposed = unicodedata.normalize("NFKD", str(text))
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return set(_TOKEN_RE.findall(stripped.lower()))
+
+
+def jaccard_tokens(a_text: Optional[str], b_text: Optional[str]) -> float:
+    """Return Jaccard similarity between normalized token sets (0.0 if either empty)."""
+    ta = normalize_tokens(a_text)
+    tb = normalize_tokens(b_text)
+    if not ta or not tb:
+        return 0.0
+    union = ta | tb
+    if not union:
+        return 0.0
+    return len(ta & tb) / len(union)
+
+
+def _token_jaccard(ta: set[str], tb: set[str]) -> float:
+    """Fast Jaccard similarity for pre-tokenized sets."""
+    if not ta or not tb:
+        return 0.0
+    return len(ta & tb) / len(ta | tb)
+
+
+def photo_basenames(photos: Any) -> set[str]:
+    """Extract lowercased, non-empty URL basenames from a listing's photos JSONB value."""
+    if not photos:
+        return set()
+    items = photos
+    if isinstance(photos, str):
+        raw = photos.strip()
+        if not raw.startswith("["):
+            return set()
+        try:
+            items = json.loads(raw)
+        except ValueError:
+            return set()
+    if not isinstance(items, (list, tuple, set)):
+        return set()
+
+    names: set[str] = set()
+    for item in items:
+        if not isinstance(item, str):
+            continue
+        cleaned = item.strip()
+        if not cleaned:
+            continue
+        basename = cleaned.rsplit("/", 1)[-1].split("?", 1)[0].split("#", 1)[0].strip().lower()
+        if basename:
+            names.add(basename)
+    return names
+
+
+def format_reason(reasons: Iterable[str], max_len: int = MAX_REASON_LEN) -> str:
+    """Sort, deduplicate, join with '; ', and truncate cleanly to max_len characters."""
+    unique_sorted = sorted({r for r in reasons if r})
+    joined = "; ".join(unique_sorted)
+    if len(joined) <= max_len:
+        return joined
+
+    parts: list[str] = []
+    used = 0
+    for idx, item in enumerate(unique_sorted):
+        remaining = len(unique_sorted) - idx
+        suffix = f"; ... (+{remaining} more)" if parts else f"... (+{remaining} more)"
+        sep = "; " if parts else ""
+        if used + len(sep) + len(item) + len(f"; ... (+{remaining - 1} more)") <= max_len:
+            parts.append(item)
+            used += len(sep) + len(item)
+        else:
+            if parts:
+                return "; ".join(parts) + suffix
+            return joined[: max(0, max_len - 3)] + "..."
+    return "; ".join(parts)
+
+
+class _UnionFind:
+    """Disjoint-set structure tracking per-component deduplication reasons."""
+
+    def __init__(self) -> None:
+        self.parent: dict[int, int] = {}
+        self.rank: dict[int, int] = {}
+        self.reasons: dict[int, set[str]] = {}
+
+    def _ensure(self, x: int) -> None:
+        if x not in self.parent:
+            self.parent[x] = x
+            self.rank[x] = 0
+            self.reasons[x] = set()
+
+    def find(self, x: int) -> int:
+        self._ensure(x)
+        root = x
+        while self.parent[root] != root:
+            root = self.parent[root]
+        while self.parent[x] != root:
+            nxt = self.parent[x]
+            self.parent[x] = root
+            x = nxt
+        return root
+
+    def union(self, a: int, b: int, reason: str) -> None:
+        ra = self.find(a)
+        rb = self.find(b)
+        if ra == rb:
+            if reason:
+                self.reasons[ra].add(reason)
+            return
+        if self.rank[ra] < self.rank[rb]:
+            ra, rb = rb, ra
+        self.parent[rb] = ra
+        if self.rank[ra] == self.rank[rb]:
+            self.rank[ra] += 1
+        self.reasons[ra].update(self.reasons.pop(rb, ()))
+        if reason:
+            self.reasons[ra].add(reason)
+
+    def components(self) -> list[tuple[list[int], set[str]]]:
+        grouped: dict[int, list[int]] = defaultdict(list)
+        for node in self.parent:
+            grouped[self.find(node)].append(node)
+        result: list[tuple[list[int], set[str]]] = []
+        for root, members in grouped.items():
+            if len(members) >= 2:
+                members.sort()
+                result.append((members, self.reasons.get(root, set())))
+        result.sort(key=lambda item: item[0][0])
+        return result
+
+
+def _overall_sale_kind(parcel_map: dict[str, str]) -> str:
+    sale_types = set(parcel_map.values())
+    if "portion" in sale_types:
+        return "portion"
+    if "several" in sale_types or len(parcel_map) > 1:
+        return "several"
+    return "whole"
+
+
+def _sale_types_compatible(
+    parcel_map_a: dict[str, str],
+    parcel_map_b: dict[str, str],
+    area_a: Optional[float],
+    area_b: Optional[float],
+) -> bool:
+    kind_a = _overall_sale_kind(parcel_map_a)
+    kind_b = _overall_sale_kind(parcel_map_b)
+    if kind_a != kind_b:
+        return False
+    if kind_a == "portion":
+        if area_a is not None and area_b is not None and area_a > 0 and area_b > 0:
+            diff_ratio = abs(area_a - area_b) / max(area_a, area_b)
+            return diff_ratio <= PORTION_AREA_DIFF_RATIO
+    return True
+
+
+def _run_deduplicate(conn: Any) -> dict[str, int]:
+    stats = {
+        "groups": 0,
+        "grouped_listings": 0,
+        "tier1_pairs": 0,
+        "tier2_pairs": 0,
+        "propagated_listings": 0,
+    }
+
+    with conn.cursor() as cur:
+        # Step A: Clear previous propagated matches & old duplicate groups.
+        cur.execute(
+            "DELETE FROM listing_parcel WHERE method = %s",
+            (PROPAGATION_METHOD,),
+        )
+        cur.execute(
+            """
+            UPDATE listing l
+            SET location_kind = CASE WHEN l.pin_geom IS NOT NULL THEN 'approximate' ELSE 'village' END
+            WHERE l.location_kind IN ('exact_parcel', 'portion')
+              AND NOT EXISTS (
+                  SELECT 1 FROM listing_parcel lp WHERE lp.listing_id = l.id
+              )
+            """
+        )
+        cur.execute("DELETE FROM duplicate_group")
+
+        # Load active listings.
+        cur.execute(
+            """
+            SELECT id, title, description, photos, area_m2, price, currency, location_kind
+            FROM listing
+            WHERE active = TRUE
+            ORDER BY id
+            """
+        )
+        areas: dict[int, Optional[float]] = {}
+        tokens_by_id: dict[int, set[str]] = {}
+        photos_by_id: dict[int, set[str]] = {}
+        for row in cur.fetchall():
+            lid, title, description, photos, area_m2, _price, _currency, _loc_kind = row
+            areas[lid] = float(area_m2) if area_m2 is not None else None
+            combined_text = f"{title or ''} {description or ''}"
+            tokens_by_id[lid] = normalize_tokens(combined_text)
+            photos_by_id[lid] = photo_basenames(photos)
+
+        # Load direct (non-propagated) parcel matches for active listings.
+        cur.execute(
+            """
+            SELECT lp.listing_id, lp.cadastral_code, lp.sale_type
+            FROM listing_parcel lp
+            JOIN listing l ON l.id = lp.listing_id
+            WHERE l.active = TRUE
+              AND lp.method <> %s
+            ORDER BY lp.listing_id, lp.cadastral_code
+            """,
+            (PROPAGATION_METHOD,),
+        )
+        direct_map: dict[int, dict[str, str]] = defaultdict(dict)
+        for lid, code, sale_type in cur.fetchall():
+            direct_map[lid][code] = sale_type
+
+        uf = _UnionFind()
+
+        # Step B: Tier 1 — identical non-empty direct cadastral code set + compatible sale_type.
+        buckets: dict[frozenset[str], list[int]] = defaultdict(list)
+        for lid, parcel_map in direct_map.items():
+            if parcel_map:
+                buckets[frozenset(parcel_map.keys())].append(lid)
+
+        for _code_set, lids in buckets.items():
+            if len(lids) < 2:
+                continue
+            lids.sort()
+            for a_id, b_id in itertools.combinations(lids, 2):
+                if _sale_types_compatible(
+                    direct_map[a_id],
+                    direct_map[b_id],
+                    areas.get(a_id),
+                    areas.get(b_id),
+                ):
+                    uf.union(a_id, b_id, "same_parcel")
+                    stats["tier1_pairs"] += 1
+
+        # Step C: Tier 2 — multi-signal fallback (never location alone).
+        cur.execute(
+            """
+            SELECT a.id, b.id, ST_Distance(a.pin_geom::geography, b.pin_geom::geography) AS dist_m
+            FROM listing a
+            JOIN listing b ON a.id < b.id
+            WHERE a.active = TRUE AND b.active = TRUE
+              AND a.pin_geom IS NOT NULL AND b.pin_geom IS NOT NULL
+              AND ST_DWithin(a.pin_geom, b.pin_geom, 0.006)
+              AND ST_DWithin(a.pin_geom::geography, b.pin_geom::geography, %s)
+              AND a.area_m2 IS NOT NULL AND b.area_m2 IS NOT NULL
+              AND a.area_m2 > 0 AND b.area_m2 > 0
+              AND ABS(a.area_m2 - b.area_m2) / GREATEST(a.area_m2, b.area_m2) <= %s
+              AND a.currency IS NOT NULL AND a.currency = b.currency
+              AND a.price IS NOT NULL AND b.price IS NOT NULL
+              AND a.price > 0 AND b.price > 0
+              AND ABS(a.price - b.price) / GREATEST(a.price, b.price) <= %s
+            ORDER BY a.id, b.id
+            """,
+            (MAX_DISTANCE_M, MAX_AREA_DIFF_RATIO, MAX_PRICE_DIFF_RATIO),
+        )
+        for a_id, b_id, dist_m in cur.fetchall():
+            a_direct = direct_map.get(a_id)
+            b_direct = direct_map.get(b_id)
+            if a_direct and b_direct:
+                if frozenset(a_direct.keys()) != frozenset(b_direct.keys()):
+                    # Conflict guard: never merge two ads matched to different parcels.
+                    continue
+                if not _sale_types_compatible(
+                    a_direct, b_direct, areas.get(a_id), areas.get(b_id)
+                ):
+                    continue
+
+            text_sim = _token_jaccard(
+                tokens_by_id.get(a_id, set()),
+                tokens_by_id.get(b_id, set()),
+            )
+            photo_overlap = len(
+                photos_by_id.get(a_id, set()) & photos_by_id.get(b_id, set())
+            )
+            if text_sim < MIN_TEXT_JACCARD and photo_overlap < MIN_PHOTO_OVERLAP:
+                continue
+
+            parts = [f"nearby({int(round(dist_m))}m)+area+price"]
+            if text_sim >= MIN_TEXT_JACCARD:
+                parts.append(f"text({text_sim:.2f})")
+            if photo_overlap >= MIN_PHOTO_OVERLAP:
+                parts.append(f"photo({photo_overlap})")
+            uf.union(a_id, b_id, "+".join(parts))
+            stats["tier2_pairs"] += 1
+
+        # Step D & E: Write duplicate groups and propagate unanimous direct parcels.
+        components = uf.components()
+        for members, reasons in components:
+            reason_str = format_reason(reasons)
+            cur.execute(
+                "INSERT INTO duplicate_group (reason) VALUES (%s) RETURNING id",
+                (reason_str,),
+            )
+            group_id = cur.fetchone()[0]
+            cur.executemany(
+                "INSERT INTO duplicate_group_member (group_id, listing_id) VALUES (%s, %s)",
+                [(group_id, lid) for lid in members],
+            )
+            stats["groups"] += 1
+            stats["grouped_listings"] += len(members)
+
+            distinct_direct_sigs = {
+                frozenset(direct_map[lid].items())
+                for lid in members
+                if direct_map.get(lid)
+            }
+            if len(distinct_direct_sigs) != 1:
+                if len(distinct_direct_sigs) > 1:
+                    log.warning(
+                        "Skipping parcel propagation for group %s (members=%s): conflicting direct parcel sets",
+                        group_id,
+                        members,
+                    )
+                continue
+
+            shared_parcels = sorted(next(iter(distinct_direct_sigs)))
+            target_location_kind = (
+                "portion"
+                if any(sale_type == "portion" for _code, sale_type in shared_parcels)
+                else "exact_parcel"
+            )
+
+            for lid in members:
+                if direct_map.get(lid):
+                    continue
+                cur.executemany(
+                    """
+                    INSERT INTO listing_parcel (listing_id, cadastral_code, method, sale_type, finder_version)
+                    VALUES (%s, %s, %s, %s, %s)
+                    ON CONFLICT (listing_id, cadastral_code) DO NOTHING
+                    """,
+                    [
+                        (lid, code, PROPAGATION_METHOD, sale_type, PROPAGATION_FINDER_VERSION)
+                        for code, sale_type in shared_parcels
+                    ],
+                )
+                cur.execute(
+                    "UPDATE listing SET location_kind = %s WHERE id = %s",
+                    (target_location_kind, lid),
+                )
+                stats["propagated_listings"] += 1
+
+    return stats
+
+
+def deduplicate(conn: Any, *, manage_transaction: bool = True) -> dict[str, int]:
+    """Run two-tier deduplication and parcel propagation.
+
+    By default wraps the work in ``pipeline.db.transaction(conn)`` so any
+    error rolls back cleanly. Pass ``manage_transaction=False`` when the
+    caller already owns the transaction (for example, inside tests that
+    roll back after assertions).
+    """
+    if manage_transaction:
+        with transaction(conn):
+            return _run_deduplicate(conn)
+    return _run_deduplicate(conn)
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Run two-tier listing deduplication and parcel propagation."
+    )
+    parser.add_argument(
+        "--dsn",
+        default=config.DATABASE_URL,
+        help="PostgreSQL connection string (default: pipeline.config.DATABASE_URL).",
+    )
+    args = parser.parse_args(argv)
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+
+    conn = get_conn(args.dsn)
+    try:
+        stats = deduplicate(conn)
+    finally:
+        conn.close()
+
+    print(json.dumps(stats, indent=2, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

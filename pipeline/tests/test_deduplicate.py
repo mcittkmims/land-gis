@@ -1,0 +1,568 @@
+"""Unit and integration tests for pipeline.deduplicate and pipeline.run_nightly."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+import uuid
+
+import pytest
+
+_ROOT = str(Path(__file__).resolve().parent.parent.parent)
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+
+from pipeline import config, db, deduplicate as dedup, run_nightly
+
+
+# ---------------------------------------------------------------------------
+# Pure unit tests (no DB required)
+# ---------------------------------------------------------------------------
+
+
+class TestNormalizeAndJaccard:
+    def test_romanian_diacritics_folded(self):
+        tokens_a = dedup.normalize_tokens("Teren în Chișinău, de vânzare — str. Ștefan")
+        tokens_b = dedup.normalize_tokens("teren in chisinau, de vanzare - str. stefan")
+        assert tokens_a == tokens_b
+        assert "chisinau" in tokens_a
+        assert "vanzare" in tokens_a
+        assert "stefan" in tokens_a
+        assert "teren" in tokens_a
+        assert "in" not in tokens_a
+        assert "de" not in tokens_a
+        assert dedup.jaccard_tokens(
+            "Teren în Chișinău, de vânzare — str. Ștefan",
+            "teren in chisinau, de vanzare - str. stefan",
+        ) == pytest.approx(1.0)
+
+    def test_short_words_and_empty_strings(self):
+        assert dedup.normalize_tokens("") == set()
+        assert dedup.normalize_tokens(None) == set()
+        assert dedup.normalize_tokens("a an 12 10 de în") == set()
+        assert dedup.jaccard_tokens("", "teren bun pentru constructie") == 0.0
+        assert dedup.jaccard_tokens("teren bun", "") == 0.0
+        assert dedup.jaccard_tokens("a b", "a b") == 0.0
+        assert dedup.jaccard_tokens(None, None) == 0.0
+
+    def test_partial_overlap_score(self):
+        sim = dedup.jaccard_tokens(
+            "teren agricol codru drum asfaltat",
+            "teren agricol codru apa gaz",
+        )
+        # Shared: {teren, agricol, codru} = 3; union = 7
+        assert sim == pytest.approx(3 / 7)
+
+
+class TestPhotoBasenames:
+    def test_extracts_lowercased_basenames(self):
+        photos = [
+            "https://cdn.example.com/images/large/IMG_1234.JPG?w=800&v=2",
+            "https://other.host/path/photo_abc.webp#fragment",
+            "/local/dir/ParcelPlan.PNG",
+            "",
+            "   ",
+            "https://cdn.example.com/trailing-slash/",
+            None,
+        ]
+        assert dedup.photo_basenames(photos) == {
+            "img_1234.jpg",
+            "photo_abc.webp",
+            "parcelplan.png",
+        }
+
+    def test_accepts_json_string_and_handles_empty(self):
+        raw = json.dumps(["https://x.md/a/b/One.jpg?sig=1", "https://x.md/two.png"])
+        assert dedup.photo_basenames(raw) == {"one.jpg", "two.png"}
+        assert dedup.photo_basenames(None) == set()
+        assert dedup.photo_basenames([]) == set()
+        assert dedup.photo_basenames("not-json") == set()
+
+
+class TestFormatReason:
+    def test_sorts_deduplicates_and_truncates(self):
+        assert dedup.format_reason(["b", "a", "a", ""]) == "a; b"
+        huge = [f"nearby({i}m)+area+price+text(0.99)" for i in range(50)]
+        formatted = dedup.format_reason(huge, max_len=120)
+        assert len(formatted) <= 120
+        assert "more)" in formatted
+
+
+class TestRunNightlyStandalone:
+    def test_import_and_help_exit_zero(self):
+        proc = subprocess.run(
+            [sys.executable, "-m", "pipeline.run_nightly", "--help"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        for flag in (
+            "--skip-collect",
+            "--snapshot",
+            "--raw-dir",
+            "--portal",
+            "--sources",
+            "--text-only",
+            "--finder-limit",
+            "--batch-size",
+            "--skip-finder",
+            "--skip-dedup",
+            "--max-pages",
+            "--max-details",
+        ):
+            assert flag in proc.stdout
+
+    def test_find_latest_snapshot_prefers_complete(self, tmp_path):
+        # Older complete snapshot
+        old_run = tmp_path / "2026-12-01" / "100000-aaa"
+        (old_run / "999").mkdir(parents=True)
+        (old_run / "999" / "index.json").write_text("[]", encoding="utf-8")
+        (old_run / "manifest.json").write_text(
+            json.dumps({"status": "complete"}), encoding="utf-8"
+        )
+
+        # Newer incomplete snapshot
+        new_run = tmp_path / "2026-12-02" / "100000-bbb"
+        (new_run / "999").mkdir(parents=True)
+        (new_run / "999" / "index.json").write_text("[]", encoding="utf-8")
+        (new_run / "manifest.json").write_text(
+            json.dumps({"status": "failed", "sources": {"999": {"pagination_complete": False}}}),
+            encoding="utf-8",
+        )
+
+        assert run_nightly.find_latest_snapshot(tmp_path, portal="999") == old_run
+
+
+# ---------------------------------------------------------------------------
+# PostgreSQL + PostGIS integration tests (rolled back after every test)
+# ---------------------------------------------------------------------------
+
+
+def _db_available() -> bool:
+    try:
+        conn = db.get_conn(config.DATABASE_URL)
+        conn.close()
+        return True
+    except Exception:
+        return False
+
+
+@pytest.fixture
+def tx_conn():
+    """Provide a DB connection inside a transaction that always rolls back."""
+    if not _db_available():
+        pytest.skip("PostgreSQL/PostGIS is not reachable at DATABASE_URL")
+    conn = db.get_conn(config.DATABASE_URL)
+    conn.autocommit = False
+    try:
+        yield conn
+    finally:
+        conn.rollback()
+        conn.close()
+
+
+def _insert_parcel(conn, code: str, lon: float = 28.86, lat: float = 47.01, area_m2: float = 600.0) -> str:
+    wkt = (
+        f"MULTIPOLYGON((({lon} {lat}, {lon + 0.0005} {lat}, "
+        f"{lon + 0.0005} {lat + 0.0005}, {lon} {lat + 0.0005}, {lon} {lat})))"
+    )
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO parcel (cadastral_code, geom, area_m2, land_use, snapshot_date)
+            VALUES (%s, ST_GeomFromText(%s, 4326), %s, 'test', '2026-01-01')
+            """,
+            (code, wkt, area_m2),
+        )
+    return code
+
+
+def _insert_listing(
+    conn,
+    *,
+    portal: str,
+    title: str = "Teren intravilan pentru casa in Chisinau",
+    description: str = "Lot plat dreptunghiular drum asfaltat apa gaz electricitate langa padure",
+    photos=None,
+    area_m2: float = 600.0,
+    price: float = 30000.0,
+    currency: str = "EUR",
+    lon: float = 28.8600,
+    lat: float = 47.0100,
+    location_kind: str = "approximate",
+    active: bool = True,
+) -> int:
+    ext_id = uuid.uuid4().hex[:16]
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO listing (
+                portal, external_id, url, title, description, photos,
+                area_m2, area_original, price, currency,
+                pin_geom, approx_radius_m, location_kind, locality,
+                first_seen_at, last_seen_at, active
+            )
+            VALUES (
+                %s, %s, %s, %s, %s, %s::jsonb,
+                %s, %s, %s, %s,
+                CASE WHEN %s IS NULL OR %s IS NULL THEN NULL
+                     ELSE ST_SetSRID(ST_MakePoint(%s, %s), 4326) END,
+                150, %s, 'Chisinau',
+                NOW(), NOW(), %s
+            )
+            RETURNING id
+            """,
+            (
+                portal,
+                ext_id,
+                f"https://example.test/{ext_id}",
+                title,
+                description,
+                json.dumps(photos or []),
+                area_m2,
+                f"{area_m2} m2",
+                price,
+                currency,
+                lon,
+                lat,
+                lon,
+                lat,
+                location_kind,
+                active,
+            ),
+        )
+        return cur.fetchone()[0]
+
+
+def _link_direct_parcel(conn, listing_id: int, code: str, sale_type: str = "whole") -> None:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO listing_parcel (listing_id, cadastral_code, method, sale_type, finder_version)
+            VALUES (%s, %s, 'ocr_exact', %s, 'v9')
+            """,
+            (listing_id, code, sale_type),
+        )
+        cur.execute(
+            "UPDATE listing SET location_kind = %s WHERE id = %s",
+            ("portion" if sale_type == "portion" else "exact_parcel", listing_id),
+        )
+
+
+def _groups_for_ids(conn, ids: list[int]) -> list[tuple[int, str, list[int]]]:
+    """Return [(group_id, reason, sorted_member_ids), ...] touching any id in ids."""
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT g.id, g.reason, ARRAY_AGG(m.listing_id ORDER BY m.listing_id)
+            FROM duplicate_group g
+            JOIN duplicate_group_member m ON m.group_id = g.id
+            WHERE g.id IN (
+                SELECT group_id FROM duplicate_group_member WHERE listing_id = ANY(%s)
+            )
+            GROUP BY g.id, g.reason
+            ORDER BY g.id
+            """,
+            (ids,),
+        )
+        return [(row[0], row[1], list(row[2])) for row in cur.fetchall()]
+
+
+def _parcels_for_listing(conn, listing_id: int) -> list[tuple[str, str, str]]:
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT cadastral_code, method, sale_type
+            FROM listing_parcel
+            WHERE listing_id = %s
+            ORDER BY cadastral_code
+            """,
+            (listing_id,),
+        )
+        return list(cur.fetchall())
+
+
+def _location_kind(conn, listing_id: int) -> str:
+    with conn.cursor() as cur:
+        cur.execute("SELECT location_kind FROM listing WHERE id = %s", (listing_id,))
+        return cur.fetchone()[0]
+
+
+class TestDeduplicateIntegration:
+    def test_tier1_same_parcel_groups_whole_listings(self, tx_conn):
+        portal = f"td_t1_{uuid.uuid4().hex[:8]}"
+        p1 = _insert_parcel(tx_conn, f"TDDP{uuid.uuid4().hex[:8]}")
+        a = _insert_listing(tx_conn, portal=portal, title="Lot unu diferit", description="Descriere alfa bravo charlie", price=10000, area_m2=500)
+        b = _insert_listing(tx_conn, portal=portal, title="Anunt doi separat", description="Alta descriere delta echo foxtrot", price=25000, area_m2=900)
+        _link_direct_parcel(tx_conn, a, p1, "whole")
+        _link_direct_parcel(tx_conn, b, p1, "whole")
+
+        dedup.deduplicate(tx_conn, manage_transaction=False)
+
+        groups = _groups_for_ids(tx_conn, [a, b])
+        assert len(groups) == 1
+        _gid, reason, members = groups[0]
+        assert members == sorted([a, b])
+        assert "same_parcel" in reason
+
+    def test_tier1_safety_does_not_merge_whole_and_portion(self, tx_conn):
+        portal = f"td_wp_{uuid.uuid4().hex[:8]}"
+        p1 = _insert_parcel(tx_conn, f"TDDP{uuid.uuid4().hex[:8]}")
+        a = _insert_listing(tx_conn, portal=portal, area_m2=1000, price=50000)
+        b = _insert_listing(tx_conn, portal=portal, area_m2=1000, price=50000)
+        _link_direct_parcel(tx_conn, a, p1, "whole")
+        _link_direct_parcel(tx_conn, b, p1, "portion")
+
+        dedup.deduplicate(tx_conn, manage_transaction=False)
+
+        assert _groups_for_ids(tx_conn, [a, b]) == []
+
+    def test_tier1_portion_respects_area_tolerance(self, tx_conn):
+        portal = f"td_pt_{uuid.uuid4().hex[:8]}"
+        p1 = _insert_parcel(tx_conn, f"TDDP{uuid.uuid4().hex[:8]}")
+        a = _insert_listing(tx_conn, portal=portal, title="Unic alfa", description="Portiune nord", area_m2=500, price=15000)
+        b = _insert_listing(tx_conn, portal=portal, title="Unic bravo", description="Portiune sud", area_m2=540, price=20000)
+        c = _insert_listing(tx_conn, portal=portal, title="Unic charlie", description="Portiune mare", area_m2=900, price=35000)
+        _link_direct_parcel(tx_conn, a, p1, "portion")
+        _link_direct_parcel(tx_conn, b, p1, "portion")
+        _link_direct_parcel(tx_conn, c, p1, "portion")
+
+        dedup.deduplicate(tx_conn, manage_transaction=False)
+
+        groups = _groups_for_ids(tx_conn, [a, b, c])
+        assert len(groups) == 1
+        assert groups[0][2] == sorted([a, b])
+        assert "same_parcel" in groups[0][1]
+
+    def test_tier2_negative_location_alone_not_grouped(self, tx_conn):
+        portal = f"td_neg_{uuid.uuid4().hex[:8]}"
+        # Same pin, same area/price, completely different text & no shared photos
+        a = _insert_listing(
+            tx_conn,
+            portal=portal,
+            title="Vand lot agricol langa rau",
+            description="Acces direct drum pietruit zona linistita livezi pruni",
+            photos=["https://cdn.test/one.jpg"],
+            area_m2=600,
+            price=30000,
+        )
+        b = _insert_listing(
+            tx_conn,
+            portal=portal,
+            title="Parcela comerciala bulevard principal",
+            description="Ideal depozit hala industriala parcare camioane tir",
+            photos=["https://cdn.test/two.jpg"],
+            area_m2=600,
+            price=30000,
+        )
+        # Same pin, same text & photo, but different area
+        c = _insert_listing(
+            tx_conn,
+            portal=portal,
+            title="Vand lot agricol langa rau",
+            description="Acces direct drum pietruit zona linistita livezi pruni",
+            photos=["https://cdn.test/one.jpg"],
+            area_m2=800,
+            price=30000,
+        )
+        # Same pin, same text & photo & area, but different price
+        d = _insert_listing(
+            tx_conn,
+            portal=portal,
+            title="Vand lot agricol langa rau",
+            description="Acces direct drum pietruit zona linistita livezi pruni",
+            photos=["https://cdn.test/one.jpg"],
+            area_m2=600,
+            price=45000,
+        )
+
+        dedup.deduplicate(tx_conn, manage_transaction=False)
+
+        assert _groups_for_ids(tx_conn, [a, b, c, d]) == []
+
+    def test_tier2_positive_text_similarity(self, tx_conn):
+        portal = f"td_txt_{uuid.uuid4().hex[:8]}"
+        # ~111 m north (0.001 deg lat)
+        a = _insert_listing(
+            tx_conn,
+            portal=portal,
+            title="Teren în Chișinău pentru construcție",
+            description="Lot dreptunghiular cu gaz apă electricitate drum asfaltat zonă liniștită",
+            photos=["https://cdn.test/alpha.jpg"],
+            area_m2=600,
+            price=30000,
+            lat=47.0100,
+        )
+        b = _insert_listing(
+            tx_conn,
+            portal=portal,
+            title="Teren in Chisinau pentru constructie",
+            description="Lot dreptunghiular cu gaz apa electricitate drum asfaltat zona linistita",
+            photos=["https://cdn.test/beta.jpg"],
+            area_m2=618,   # 3% diff
+            price=31500,   # 5% diff
+            lat=47.0110,
+        )
+
+        dedup.deduplicate(tx_conn, manage_transaction=False)
+
+        groups = _groups_for_ids(tx_conn, [a, b])
+        assert len(groups) == 1
+        _gid, reason, members = groups[0]
+        assert members == sorted([a, b])
+        assert "nearby(" in reason
+        assert "text(" in reason
+
+    def test_tier2_positive_photo_overlap(self, tx_conn):
+        portal = f"td_pho_{uuid.uuid4().hex[:8]}"
+        a = _insert_listing(
+            tx_conn,
+            portal=portal,
+            title="Vand lot agricol langa rau",
+            description="Acces direct drum pietruit livezi pruni",
+            photos=["https://cdn1.test/dir/SHARED_IMG_77.JPG?w=1000"],
+            area_m2=700,
+            price=40000,
+            lat=47.0200,
+        )
+        b = _insert_listing(
+            tx_conn,
+            portal=portal,
+            title="Parcela comerciala bulevard principal",
+            description="Ideal depozit hala industriala camioane tir",
+            photos=["https://cdn2.test/other/shared_img_77.jpg?size=small"],
+            area_m2=710,
+            price=41000,
+            lat=47.0205,
+        )
+
+        dedup.deduplicate(tx_conn, manage_transaction=False)
+
+        groups = _groups_for_ids(tx_conn, [a, b])
+        assert len(groups) == 1
+        _gid, reason, members = groups[0]
+        assert members == sorted([a, b])
+        assert "nearby(" in reason
+        assert "photo(1)" in reason
+
+    def test_tier2_conflict_guard_skips_different_direct_parcels(self, tx_conn):
+        portal = f"td_cf_{uuid.uuid4().hex[:8]}"
+        p1 = _insert_parcel(tx_conn, f"TDDP{uuid.uuid4().hex[:8]}")
+        p2 = _insert_parcel(tx_conn, f"TDDP{uuid.uuid4().hex[:8]}")
+        a = _insert_listing(
+            tx_conn,
+            portal=portal,
+            photos=["https://cdn.test/same.jpg"],
+            area_m2=600,
+            price=30000,
+            lat=47.0300,
+        )
+        b = _insert_listing(
+            tx_conn,
+            portal=portal,
+            photos=["https://cdn.test/same.jpg"],
+            area_m2=600,
+            price=30000,
+            lat=47.0302,
+        )
+        _link_direct_parcel(tx_conn, a, p1, "whole")
+        _link_direct_parcel(tx_conn, b, p2, "whole")
+
+        dedup.deduplicate(tx_conn, manage_transaction=False)
+
+        assert _groups_for_ids(tx_conn, [a, b]) == []
+
+    def test_parcel_propagation_reversibility_and_idempotency(self, tx_conn):
+        portal = f"td_pr_{uuid.uuid4().hex[:8]}"
+        p1 = _insert_parcel(tx_conn, f"TDDP{uuid.uuid4().hex[:8]}")
+        a = _insert_listing(
+            tx_conn,
+            portal=portal,
+            photos=["https://cdn.test/prop.jpg"],
+            area_m2=600,
+            price=30000,
+            lat=47.0400,
+        )
+        b = _insert_listing(
+            tx_conn,
+            portal=portal,
+            photos=["https://cdn.test/prop.jpg"],
+            area_m2=600,
+            price=30000,
+            lat=47.0402,
+            location_kind="approximate",
+        )
+        _link_direct_parcel(tx_conn, a, p1, "whole")
+
+        # First run: B inherits p1 via duplicate_group.
+        dedup.deduplicate(tx_conn, manage_transaction=False)
+        assert _parcels_for_listing(tx_conn, b) == [(p1, "duplicate_group", "whole")]
+        assert _location_kind(tx_conn, b) == "exact_parcel"
+
+        # Second run (idempotency): state unchanged.
+        dedup.deduplicate(tx_conn, manage_transaction=False)
+        assert len(_groups_for_ids(tx_conn, [a, b])) == 1
+        assert _parcels_for_listing(tx_conn, b) == [(p1, "duplicate_group", "whole")]
+        assert _location_kind(tx_conn, b) == "exact_parcel"
+
+        # Deactivate B and re-run: propagated match cleared and location_kind restored.
+        with tx_conn.cursor() as cur:
+            cur.execute("UPDATE listing SET active = FALSE WHERE id = %s", (b,))
+        dedup.deduplicate(tx_conn, manage_transaction=False)
+        assert _groups_for_ids(tx_conn, [a, b]) == []
+        assert _parcels_for_listing(tx_conn, b) == []
+        assert _location_kind(tx_conn, b) == "approximate"
+        # A's direct parcel must remain intact.
+        assert _parcels_for_listing(tx_conn, a) == [(p1, "ocr_exact", "whole")]
+        assert _location_kind(tx_conn, a) == "exact_parcel"
+
+    def test_transitive_conflict_blocks_propagation(self, tx_conn):
+        portal = f"td_tr_{uuid.uuid4().hex[:8]}"
+        p1 = _insert_parcel(tx_conn, f"TDDP{uuid.uuid4().hex[:8]}")
+        p2 = _insert_parcel(tx_conn, f"TDDP{uuid.uuid4().hex[:8]}")
+        a = _insert_listing(
+            tx_conn,
+            portal=portal,
+            title="Unic alfa unu",
+            description="Descriere speciala nord",
+            photos=["https://cdn.test/bridge1.jpg"],
+            area_m2=600,
+            price=30000,
+            lat=47.0500,
+        )
+        # B bridges A (via bridge1.jpg) and C (via bridge2.jpg)
+        b = _insert_listing(
+            tx_conn,
+            portal=portal,
+            title="Unic bravo doi",
+            description="Descriere mijloc neutrala",
+            photos=["https://cdn.test/bridge1.jpg", "https://cdn.test/bridge2.jpg"],
+            area_m2=600,
+            price=30000,
+            lat=47.0505,
+            location_kind="approximate",
+        )
+        c = _insert_listing(
+            tx_conn,
+            portal=portal,
+            title="Unic charlie trei",
+            description="Descriere speciala sud",
+            photos=["https://cdn.test/bridge2.jpg"],
+            area_m2=600,
+            price=30000,
+            lat=47.0510,
+        )
+        _link_direct_parcel(tx_conn, a, p1, "whole")
+        _link_direct_parcel(tx_conn, c, p2, "whole")
+
+        dedup.deduplicate(tx_conn, manage_transaction=False)
+
+        groups = _groups_for_ids(tx_conn, [a, b, c])
+        assert len(groups) == 1
+        assert groups[0][2] == sorted([a, b, c])
+        # Conflicting direct parcel sets (p1 vs p2) must prevent propagation to B.
+        assert _parcels_for_listing(tx_conn, b) == []
+        assert _location_kind(tx_conn, b) == "approximate"
