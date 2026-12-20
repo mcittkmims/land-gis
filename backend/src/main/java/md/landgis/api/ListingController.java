@@ -17,6 +17,11 @@ import java.util.*;
 public class ListingController {
 
     private static final CacheControl CACHE = CacheControl.maxAge(Duration.ofMinutes(5)).cachePublic();
+    static final Set<String> ALLOWED_PORTALS = Set.of("999", "proimobil", "casamare");
+    static final Set<String> ALLOWED_KINDS = Set.of("exact_parcel", "portion", "approximate", "village");
+    private static final int MAX_Q_LENGTH = 120;
+    private static final int MAX_IDS = 50;
+
     private final NamedParameterJdbcTemplate jdbc;
 
     public ListingController(NamedParameterJdbcTemplate jdbc) {
@@ -25,18 +30,25 @@ public class ListingController {
 
     @GetMapping
     public ResponseEntity<Map<String, Object>> list(
+            @RequestParam(required = false) String q,
             @RequestParam(required = false) String portal,
+            @RequestParam(required = false) String portals,
             @RequestParam(required = false) String currency,
             @RequestParam(required = false) BigDecimal minPrice,
             @RequestParam(required = false) BigDecimal maxPrice,
             @RequestParam(required = false) Double minArea,
             @RequestParam(required = false) Double maxArea,
             @RequestParam(required = false) String locationKind,
+            @RequestParam(required = false) String locationKinds,
+            @RequestParam(defaultValue = "false") boolean dropsOnly,
+            @RequestParam(defaultValue = "false") boolean dupsOnly,
+            @RequestParam(required = false) String ids,
+            @RequestParam(defaultValue = "newest") String sort,
             @RequestParam(defaultValue = "true") boolean activeOnly,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size
     ) {
-        if (page < 0 || page > 50) {
+        if (page < 0 || page > 200) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid page");
         }
         int safeSize = Math.min(Math.max(size, 1), 100);
@@ -48,54 +60,181 @@ public class ListingController {
         if (activeOnly) {
             where.append(" AND l.active = TRUE ");
         }
-        if (portal != null && !portal.isBlank()) {
-            where.append(" AND l.portal = :portal ");
-            params.addValue("portal", portal);
-        }
-        if (currency != null && !currency.isBlank()) {
-            where.append(" AND l.currency = :currency ");
-            params.addValue("currency", currency);
-        }
-        if (minPrice != null) {
-            where.append(" AND l.price >= :minPrice ");
-            params.addValue("minPrice", minPrice);
-        }
-        if (maxPrice != null) {
-            where.append(" AND l.price <= :maxPrice ");
-            params.addValue("maxPrice", maxPrice);
-        }
-        if (minArea != null) {
-            where.append(" AND l.area_m2 >= :minArea ");
-            params.addValue("minArea", minArea);
-        }
-        if (maxArea != null) {
-            where.append(" AND l.area_m2 <= :maxArea ");
-            params.addValue("maxArea", maxArea);
-        }
-        if (locationKind != null && !locationKind.isBlank()) {
-            where.append(" AND l.location_kind = :locationKind ");
-            params.addValue("locationKind", locationKind);
-        }
 
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM listing l" + where, params, Long.class);
+        appendCommonFilters(where, params, q, portal, portals, currency, minPrice, maxPrice,
+                minArea, maxArea, locationKind, locationKinds, dropsOnly, dupsOnly, ids);
+
+        String countSql = """
+                SELECT COUNT(*)
+                FROM listing l
+                LEFT JOIN duplicate_group_member dgm ON dgm.listing_id = l.id
+                """ + where;
+        Long total = jdbc.queryForObject(countSql, params, Long.class);
+
+        String orderBy = switch (sort == null ? "newest" : sort) {
+            case "price_asc" -> "CASE WHEN l.currency = 'EUR' THEN 0 WHEN l.currency = 'MDL' THEN 1 WHEN l.currency = 'USD' THEN 2 ELSE 3 END ASC, l.price ASC NULLS LAST, l.last_seen_at DESC, l.id DESC";
+            case "price_desc" -> "CASE WHEN l.currency = 'EUR' THEN 0 WHEN l.currency = 'MDL' THEN 1 WHEN l.currency = 'USD' THEN 2 ELSE 3 END ASC, l.price DESC NULLS LAST, l.last_seen_at DESC, l.id DESC";
+            case "area_desc" -> "l.area_m2 DESC NULLS LAST, l.last_seen_at DESC, l.id DESC";
+            case "ppm_asc" -> "CASE WHEN l.currency = 'EUR' THEN 0 WHEN l.currency = 'MDL' THEN 1 WHEN l.currency = 'USD' THEN 2 ELSE 3 END ASC, (CASE WHEN l.area_m2 > 0 AND l.price IS NOT NULL THEN l.price / l.area_m2 ELSE NULL END) ASC NULLS LAST, l.last_seen_at DESC, l.id DESC";
+            default -> "l.last_seen_at DESC, l.id DESC";
+        };
 
         params.addValue("limit", safeSize);
         params.addValue("offset", offset);
         String sql = """
                 SELECT l.id, l.portal, l.external_id, l.url, l.title,
                        l.area_m2, l.area_original, l.price, l.currency,
-                       l.location_kind, l.approx_radius_m, l.locality,
+                       l.location_kind, l.approx_radius_m, l.locality, l.district, l.commune,
+                       l.photos->>0 AS thumbnail_url,
                        l.first_seen_at, l.last_seen_at, l.active,
-                       ST_Y(l.pin_geom) AS lat, ST_X(l.pin_geom) AS lon,
-                       dgm.group_id AS duplicate_group_id
+                       COALESCE(ST_Y(mp.centroid), ST_Y(l.pin_geom)) AS lat,
+                       COALESCE(ST_X(mp.centroid), ST_X(l.pin_geom)) AS lon,
+                       mp.cadastral_code, mp.land_use, mp.parcel_area_m2, mp.sale_type,
+                       dgm.group_id AS duplicate_group_id,
+                       COALESCE((SELECT COUNT(*) FROM duplicate_group_member m2 WHERE m2.group_id = dgm.group_id), 1) AS group_size,
+                       CASE WHEN dgm.group_id IS NOT NULL THEN (
+                           SELECT array_to_string(ARRAY(
+                               SELECT DISTINCT l2.portal
+                               FROM duplicate_group_member m3
+                               JOIN listing l2 ON l2.id = m3.listing_id
+                               WHERE m3.group_id = dgm.group_id
+                               ORDER BY l2.portal
+                           ), ',')
+                       ) ELSE l.portal END AS group_portals,
+                       ic.initial_price
                 FROM listing l
                 LEFT JOIN duplicate_group_member dgm ON dgm.listing_id = l.id
-                """ + where + " ORDER BY l.last_seen_at DESC, l.id DESC LIMIT :limit OFFSET :offset";
+                LEFT JOIN LATERAL (
+                    SELECT lp.cadastral_code, lp.sale_type, pr.land_use, pr.area_m2 AS parcel_area_m2,
+                           ST_Centroid(pr.geom) AS centroid
+                    FROM listing_parcel lp
+                    JOIN parcel pr ON pr.cadastral_code = lp.cadastral_code
+                    WHERE lp.listing_id = l.id
+                    ORDER BY pr.area_m2 DESC NULLS LAST, lp.cadastral_code ASC
+                    LIMIT 1
+                ) mp ON TRUE
+                LEFT JOIN LATERAL (
+                    SELECT NULLIF(regexp_replace(split_part(lc.old_value, ' ', 1), '[^0-9.]', '', 'g'), '')::numeric AS initial_price
+                    FROM listing_change lc
+                    WHERE lc.listing_id = l.id AND lc.field = 'price'
+                    ORDER BY lc.changed_at ASC, lc.id ASC
+                    LIMIT 1
+                ) ic ON TRUE
+                """ + where + " ORDER BY " + orderBy + " LIMIT :limit OFFSET :offset";
 
         List<Map<String, Object>> items = jdbc.queryForList(sql, params);
         return ResponseEntity.ok()
                 .cacheControl(CACHE)
                 .body(Map.of("total", total != null ? total : 0L, "page", page, "size", safeSize, "items", items));
+    }
+
+    @GetMapping("/suggest")
+    public ResponseEntity<Map<String, Object>> suggest(@RequestParam(defaultValue = "") String q) {
+        String trimmed = q == null ? "" : q.trim();
+        if (trimmed.length() > MAX_Q_LENGTH) {
+            trimmed = trimmed.substring(0, MAX_Q_LENGTH);
+        }
+
+        List<Map<String, Object>> results = new ArrayList<>();
+        MapSqlParameterSource p = new MapSqlParameterSource();
+
+        if (trimmed.isEmpty()) {
+            List<Map<String, Object>> topPlaces = jdbc.queryForList("""
+                    SELECT l.commune AS query,
+                           l.commune || COALESCE(', ' || NULLIF(l.district, ''), '') AS label,
+                           COUNT(*) || ' listings' AS meta
+                    FROM listing l
+                    WHERE l.active = TRUE AND l.commune IS NOT NULL AND l.commune <> ''
+                    GROUP BY l.commune, l.district
+                    ORDER BY COUNT(*) DESC
+                    LIMIT 6
+                    """, p);
+            for (Map<String, Object> row : topPlaces) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("query", row.get("query"));
+                item.put("label", row.get("label"));
+                item.put("meta", row.get("meta"));
+                item.put("listingId", null);
+                results.add(item);
+            }
+            return ResponseEntity.ok().cacheControl(CACHE).body(Map.of("items", results));
+        }
+
+        p.addValue("qLike", "%" + trimmed + "%");
+        p.addValue("qPrefix", trimmed + "%");
+
+        List<Map<String, Object>> places = jdbc.queryForList("""
+                SELECT l.commune AS query,
+                       l.commune || COALESCE(', ' || NULLIF(l.district, ''), '') AS label,
+                       COUNT(*) || ' listings' AS meta
+                FROM listing l
+                WHERE l.active = TRUE
+                  AND l.commune IS NOT NULL AND l.commune <> ''
+                  AND (l.commune ILIKE :qLike OR COALESCE(l.district, '') ILIKE :qLike)
+                GROUP BY l.commune, l.district
+                ORDER BY (CASE WHEN l.commune ILIKE :qPrefix THEN 0 ELSE 1 END), COUNT(*) DESC
+                LIMIT 4
+                """, p);
+        for (Map<String, Object> row : places) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("query", row.get("query"));
+            item.put("label", row.get("label"));
+            item.put("meta", row.get("meta"));
+            item.put("listingId", null);
+            results.add(item);
+        }
+
+        int remaining = Math.max(0, 6 - results.size());
+        if (remaining > 0) {
+            p.addValue("rem", remaining);
+            List<Map<String, Object>> exactMatches = jdbc.queryForList("""
+                    SELECT lp.cadastral_code AS query,
+                           COALESCE(NULLIF(l.commune, ''), l.locality, 'Plot') || ' · ' || lp.cadastral_code AS label,
+                           CASE WHEN l.price IS NOT NULL AND l.currency IS NOT NULL
+                                THEN to_char(l.price, 'FM999,999,999') || ' ' || l.currency
+                                ELSE COALESCE(l.area_original, '') END AS meta,
+                           l.id AS listing_id
+                    FROM listing_parcel lp
+                    JOIN listing l ON l.id = lp.listing_id
+                    WHERE l.active = TRUE AND lp.cadastral_code ILIKE :qLike
+                    ORDER BY l.last_seen_at DESC
+                    LIMIT :rem
+                    """, p);
+            for (Map<String, Object> row : exactMatches) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("query", row.get("query"));
+                item.put("label", row.get("label"));
+                item.put("meta", row.get("meta"));
+                item.put("listingId", row.get("listing_id"));
+                results.add(item);
+            }
+        }
+
+        remaining = Math.max(0, 6 - results.size());
+        if (remaining > 0) {
+            p.addValue("rem2", remaining);
+            List<Map<String, Object>> titleMatches = jdbc.queryForList("""
+                    SELECT COALESCE(NULLIF(l.locality, ''), l.title) AS query,
+                           COALESCE(NULLIF(l.locality, ''), l.title) AS label,
+                           COALESCE(l.area_original, '') AS meta,
+                           l.id AS listing_id
+                    FROM listing l
+                    WHERE l.active = TRUE
+                      AND (l.locality ILIKE :qLike OR COALESCE(l.title, '') ILIKE :qLike)
+                    ORDER BY l.last_seen_at DESC
+                    LIMIT :rem2
+                    """, p);
+            for (Map<String, Object> row : titleMatches) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("query", row.get("query"));
+                item.put("label", row.get("label"));
+                item.put("meta", row.get("meta"));
+                item.put("listingId", row.get("listing_id"));
+                results.add(item);
+            }
+        }
+
+        return ResponseEntity.ok().cacheControl(CACHE).body(Map.of("items", results));
     }
 
     @GetMapping("/{id}")
@@ -104,9 +243,27 @@ public class ListingController {
         List<Map<String, Object>> rows = jdbc.queryForList("""
                 SELECT l.id, l.portal, l.external_id, l.url, l.title, l.description,
                        l.photos::text AS photos_json, l.area_m2, l.area_original,
-                       l.price, l.currency, l.location_kind, l.approx_radius_m, l.locality,
+                       l.price, l.currency, l.location_kind, l.approx_radius_m,
+                       l.locality, l.district, l.commune,
                        l.first_seen_at, l.last_seen_at, l.active,
-                       ST_Y(l.pin_geom) AS lat, ST_X(l.pin_geom) AS lon,
+                       COALESCE(
+                           (SELECT ST_Y(ST_Centroid(pr.geom))
+                            FROM listing_parcel lp
+                            JOIN parcel pr ON pr.cadastral_code = lp.cadastral_code
+                            WHERE lp.listing_id = l.id
+                            ORDER BY pr.area_m2 DESC NULLS LAST
+                            LIMIT 1),
+                           ST_Y(l.pin_geom)
+                       ) AS lat,
+                       COALESCE(
+                           (SELECT ST_X(ST_Centroid(pr.geom))
+                            FROM listing_parcel lp
+                            JOIN parcel pr ON pr.cadastral_code = lp.cadastral_code
+                            WHERE lp.listing_id = l.id
+                            ORDER BY pr.area_m2 DESC NULLS LAST
+                            LIMIT 1),
+                           ST_X(l.pin_geom)
+                       ) AS lon,
                        dgm.group_id AS duplicate_group_id, dg.reason AS duplicate_reason
                 FROM listing l
                 LEFT JOIN duplicate_group_member dgm ON dgm.listing_id = l.id
@@ -151,6 +308,209 @@ public class ListingController {
             listing.put("duplicates", List.of());
         }
 
+        Object latObj = listing.get("lat");
+        Object lonObj = listing.get("lon");
+        if (latObj instanceof Number latNum && lonObj instanceof Number lonNum) {
+            double refLat = latNum.doubleValue();
+            double refLon = lonNum.doubleValue();
+            MapSqlParameterSource np = new MapSqlParameterSource()
+                    .addValue("id", id)
+                    .addValue("gid", groupId)
+                    .addValue("refLat", refLat)
+                    .addValue("refLon", refLon)
+                    .addValue("minLon", refLon - 0.35)
+                    .addValue("maxLon", refLon + 0.35)
+                    .addValue("minLat", refLat - 0.25)
+                    .addValue("maxLat", refLat + 0.25);
+            List<Map<String, Object>> nearby = jdbc.queryForList("""
+                    SELECT l.id, l.locality, l.district, l.commune, l.price, l.currency,
+                           l.area_m2, l.area_original, l.location_kind,
+                           l.photos->>0 AS thumbnail_url,
+                           ROUND((ST_DistanceSphere(
+                               COALESCE(mp.centroid, l.pin_geom),
+                               ST_SetSRID(ST_MakePoint(:refLon, :refLat), 4326)
+                           ) / 1000.0)::numeric, 2) AS distance_km
+                    FROM listing l
+                    LEFT JOIN duplicate_group_member dgm ON dgm.listing_id = l.id
+                    LEFT JOIN LATERAL (
+                        SELECT ST_Centroid(pr.geom) AS centroid
+                        FROM listing_parcel lp
+                        JOIN parcel pr ON pr.cadastral_code = lp.cadastral_code
+                        WHERE lp.listing_id = l.id
+                        ORDER BY pr.area_m2 DESC NULLS LAST
+                        LIMIT 1
+                    ) mp ON TRUE
+                    WHERE l.active = TRUE
+                      AND l.id <> :id
+                      AND (:gid::bigint IS NULL OR dgm.group_id IS DISTINCT FROM :gid::bigint)
+                      AND COALESCE(mp.centroid, l.pin_geom) IS NOT NULL
+                      AND COALESCE(mp.centroid, l.pin_geom) && ST_MakeEnvelope(:minLon, :minLat, :maxLon, :maxLat, 4326)
+                      AND ST_DistanceSphere(
+                          COALESCE(mp.centroid, l.pin_geom),
+                          ST_SetSRID(ST_MakePoint(:refLon, :refLat), 4326)
+                      ) <= 25000
+                    ORDER BY ST_DistanceSphere(
+                        COALESCE(mp.centroid, l.pin_geom),
+                        ST_SetSRID(ST_MakePoint(:refLon, :refLat), 4326)
+                    ) ASC
+                    LIMIT 3
+                    """, np);
+            listing.put("nearby", nearby);
+        } else {
+            listing.put("nearby", List.of());
+        }
+
         return ResponseEntity.ok().cacheControl(CACHE).body(listing);
+    }
+
+    static void appendCommonFilters(
+            StringBuilder where,
+            MapSqlParameterSource params,
+            String q,
+            String portal,
+            String portals,
+            String currency,
+            BigDecimal minPrice,
+            BigDecimal maxPrice,
+            Double minArea,
+            Double maxArea,
+            String locationKind,
+            String locationKinds,
+            boolean dropsOnly,
+            boolean dupsOnly,
+            String ids
+    ) {
+        if (q != null && !q.isBlank()) {
+            String trimmed = q.trim();
+            if (trimmed.length() > MAX_Q_LENGTH) {
+                trimmed = trimmed.substring(0, MAX_Q_LENGTH);
+            }
+            where.append("""
+                     AND (
+                         l.locality ILIKE :qLike
+                         OR COALESCE(l.district, '') ILIKE :qLike
+                         OR COALESCE(l.commune, '') ILIKE :qLike
+                         OR COALESCE(l.title, '') ILIKE :qLike
+                         OR EXISTS (
+                             SELECT 1 FROM listing_parcel lp2
+                             WHERE lp2.listing_id = l.id AND lp2.cadastral_code ILIKE :qLike
+                         )
+                     )
+                    """);
+            params.addValue("qLike", "%" + trimmed + "%");
+        }
+
+        if (portals != null && !portals.isBlank()) {
+            List<String> validPortals = parseWhitelistedCsv(portals, ALLOWED_PORTALS);
+            if (validPortals.isEmpty()) {
+                where.append(" AND 1=0 ");
+            } else {
+                where.append(" AND l.portal IN (:portals) ");
+                params.addValue("portals", validPortals);
+            }
+        } else if (portal != null && !portal.isBlank()) {
+            where.append(" AND l.portal = :portal ");
+            params.addValue("portal", portal);
+        }
+
+        if (currency != null && !currency.isBlank()) {
+            where.append(" AND l.currency = :currency ");
+            params.addValue("currency", currency);
+        }
+        if (minPrice != null) {
+            where.append(" AND l.price >= :minPrice ");
+            params.addValue("minPrice", minPrice);
+        }
+        if (maxPrice != null) {
+            where.append(" AND l.price <= :maxPrice ");
+            params.addValue("maxPrice", maxPrice);
+        }
+        if (minArea != null) {
+            where.append(" AND l.area_m2 >= :minArea ");
+            params.addValue("minArea", minArea);
+        }
+        if (maxArea != null) {
+            where.append(" AND l.area_m2 <= :maxArea ");
+            params.addValue("maxArea", maxArea);
+        }
+
+        if (locationKinds != null && !locationKinds.isBlank()) {
+            List<String> validKinds = parseWhitelistedCsv(locationKinds, ALLOWED_KINDS);
+            if (validKinds.isEmpty()) {
+                where.append(" AND 1=0 ");
+            } else {
+                where.append(" AND l.location_kind IN (:locationKinds) ");
+                params.addValue("locationKinds", validKinds);
+            }
+        } else if (locationKind != null && !locationKind.isBlank()) {
+            where.append(" AND l.location_kind = :locationKind ");
+            params.addValue("locationKind", locationKind);
+        }
+
+        if (dropsOnly) {
+            where.append("""
+                     AND EXISTS (
+                         SELECT 1 FROM (
+                             SELECT lc.old_value
+                             FROM listing_change lc
+                             WHERE lc.listing_id = l.id AND lc.field = 'price'
+                             ORDER BY lc.changed_at ASC, lc.id ASC
+                             LIMIT 1
+                         ) init_c
+                         WHERE NULLIF(regexp_replace(split_part(init_c.old_value, ' ', 1), '[^0-9.]', '', 'g'), '')::numeric > l.price
+                     )
+                    """);
+        }
+
+        if (dupsOnly) {
+            where.append(" AND dgm.group_id IS NOT NULL ");
+        }
+
+        if (ids != null && !ids.isBlank()) {
+            List<Long> parsedIds = parseIdCsv(ids);
+            if (parsedIds.isEmpty()) {
+                where.append(" AND 1=0 ");
+            } else {
+                where.append(" AND l.id IN (:ids) ");
+                params.addValue("ids", parsedIds);
+            }
+        }
+    }
+
+    private static List<String> parseWhitelistedCsv(String csv, Set<String> allowlist) {
+        List<String> out = new ArrayList<>();
+        for (String token : csv.split(",")) {
+            String trimmed = token.trim().toLowerCase(Locale.ROOT);
+            if (allowlist.contains(trimmed) && !out.contains(trimmed)) {
+                out.add(trimmed);
+            }
+        }
+        return out;
+    }
+
+    private static List<Long> parseIdCsv(String csv) {
+        List<Long> out = new ArrayList<>();
+        for (String token : csv.split(",")) {
+            String trimmed = token.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            long id;
+            try {
+                id = Long.parseLong(trimmed);
+            } catch (NumberFormatException ex) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid listing id");
+            }
+            if (id <= 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid listing id");
+            }
+            if (!out.contains(id)) {
+                out.add(id);
+            }
+            if (out.size() > MAX_IDS) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Too many listing ids");
+            }
+        }
+        return out;
     }
 }

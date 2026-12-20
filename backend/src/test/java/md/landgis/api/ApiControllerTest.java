@@ -40,6 +40,7 @@ class ApiControllerTest {
     void healthReturnsOkWithCounts() throws Exception {
         when(jdbcTemplate.queryForObject("SELECT PostGIS_Version()", String.class)).thenReturn("3.4 USE_GEOS=1");
         when(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM listing", Long.class)).thenReturn(42L);
+        when(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM listing WHERE active = TRUE", Long.class)).thenReturn(30L);
         when(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM parcel", Long.class)).thenReturn(128L);
 
         mockMvc.perform(get("/api/health")
@@ -49,6 +50,7 @@ class ApiControllerTest {
                 .andExpect(jsonPath("$.status").value("ok"))
                 .andExpect(jsonPath("$.postgis").value("3.4 USE_GEOS=1"))
                 .andExpect(jsonPath("$.listings").value(42))
+                .andExpect(jsonPath("$.active_listings").value(30))
                 .andExpect(jsonPath("$.parcels").value(128));
     }
 
@@ -88,8 +90,99 @@ class ApiControllerTest {
         mockMvc.perform(get("/api/listings")
                         .header("Origin", "http://localhost:5173")
                         .header("X-Requested-With", "land-gis-web")
-                        .param("page", "51"))
+                        .param("page", "201"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void listingsSupportsSearchPortalsFlagsIdsAndSort() throws Exception {
+        when(namedParameterJdbcTemplate.queryForObject(anyString(), any(MapSqlParameterSource.class), eq(Long.class)))
+                .thenReturn(1L);
+        when(namedParameterJdbcTemplate.queryForList(anyString(), any(MapSqlParameterSource.class)))
+                .thenReturn(List.of(Map.of("id", 1712L, "portal", "999", "currency", "EUR")));
+
+        mockMvc.perform(get("/api/listings")
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-Requested-With", "land-gis-web")
+                        .param("q", "Durlești")
+                        .param("portals", "999,casamare")
+                        .param("locationKinds", "exact_parcel,portion")
+                        .param("dropsOnly", "true")
+                        .param("dupsOnly", "true")
+                        .param("ids", "1712,11470")
+                        .param("sort", "price_asc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(1712));
+
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<MapSqlParameterSource> paramsCaptor = ArgumentCaptor.forClass(MapSqlParameterSource.class);
+        verify(namedParameterJdbcTemplate).queryForList(sqlCaptor.capture(), paramsCaptor.capture());
+
+        String sql = sqlCaptor.getValue();
+        assertThat(sql).contains("ILIKE :qLike");
+        assertThat(sql).contains("l.portal IN (:portals)");
+        assertThat(sql).contains("l.location_kind IN (:locationKinds)");
+        assertThat(sql).contains("listing_change");
+        assertThat(sql).contains("dgm.group_id IS NOT NULL");
+        assertThat(sql).contains("l.id IN (:ids)");
+        assertThat(sql).contains("l.price ASC NULLS LAST");
+        assertThat(paramsCaptor.getValue().getValue("qLike")).isEqualTo("%Durlești%");
+        assertThat(paramsCaptor.getValue().getValue("portals")).isEqualTo(List.of("999", "casamare"));
+        assertThat(paramsCaptor.getValue().getValue("ids")).isEqualTo(List.of(1712L, 11470L));
+    }
+
+    @Test
+    void listingsRejectsInvalidIdsParam() throws Exception {
+        mockMvc.perform(get("/api/listings")
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-Requested-With", "land-gis-web")
+                        .param("ids", "1712,abc"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void suggestReturnsCachedItems() throws Exception {
+        when(namedParameterJdbcTemplate.queryForList(anyString(), any(MapSqlParameterSource.class)))
+                .thenReturn(List.of(Map.of(
+                        "query", "Durlești",
+                        "label", "Durlești, Chișinău",
+                        "meta", "42 listings"
+                )));
+
+        mockMvc.perform(get("/api/listings/suggest")
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-Requested-With", "land-gis-web")
+                        .param("q", ""))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "max-age=300, public"))
+                .andExpect(jsonPath("$.items[0].query").value("Durlești"))
+                .andExpect(jsonPath("$.items[0].meta").value("42 listings"));
+    }
+
+    @Test
+    void listingDetailIncludesNearbyParcelsChangesAndDuplicates() throws Exception {
+        Map<String, Object> row = Map.of(
+                "id", 1712L,
+                "portal", "999",
+                "lat", 47.0268,
+                "lon", 28.7436,
+                "duplicate_group_id", 6603L
+        );
+        when(namedParameterJdbcTemplate.queryForList(anyString(), any(MapSqlParameterSource.class)))
+                .thenReturn(List.of(row))
+                .thenReturn(List.of(Map.of("field", "price", "old_value", "87900 EUR", "new_value", "77700 EUR")))
+                .thenReturn(List.of(Map.of("cadastral_code", "0121104.0720")))
+                .thenReturn(List.of(Map.of("id", 11965L, "portal", "casamare")))
+                .thenReturn(List.of(Map.of("id", 10808L, "distance_km", 2.4)));
+
+        mockMvc.perform(get("/api/listings/1712")
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-Requested-With", "land-gis-web"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.changes[0].old_value").value("87900 EUR"))
+                .andExpect(jsonPath("$.parcels[0].cadastral_code").value("0121104.0720"))
+                .andExpect(jsonPath("$.duplicates[0].portal").value("casamare"))
+                .andExpect(jsonPath("$.nearby[0].id").value(10808));
     }
 
     @Test

@@ -34,13 +34,19 @@ public class MapController {
             @RequestParam double maxLon,
             @RequestParam double maxLat,
             @RequestParam(defaultValue = "10") int zoom,
+            @RequestParam(required = false) String q,
             @RequestParam(required = false) String portal,
+            @RequestParam(required = false) String portals,
             @RequestParam(required = false) String currency,
             @RequestParam(required = false) BigDecimal minPrice,
             @RequestParam(required = false) BigDecimal maxPrice,
             @RequestParam(required = false) Double minArea,
             @RequestParam(required = false) Double maxArea,
-            @RequestParam(required = false) String locationKind
+            @RequestParam(required = false) String locationKind,
+            @RequestParam(required = false) String locationKinds,
+            @RequestParam(defaultValue = "false") boolean dropsOnly,
+            @RequestParam(defaultValue = "false") boolean dupsOnly,
+            @RequestParam(required = false) String ids
     ) {
         if (!Double.isFinite(minLon) || !Double.isFinite(minLat)
                 || !Double.isFinite(maxLon) || !Double.isFinite(maxLat)
@@ -59,34 +65,8 @@ public class MapController {
                 .addValue("maxLat", maxLat);
 
         StringBuilder filters = new StringBuilder();
-        if (portal != null && !portal.isBlank()) {
-            filters.append(" AND l.portal = :portal ");
-            p.addValue("portal", portal);
-        }
-        if (currency != null && !currency.isBlank()) {
-            filters.append(" AND l.currency = :currency ");
-            p.addValue("currency", currency);
-        }
-        if (minPrice != null) {
-            filters.append(" AND l.price >= :minPrice ");
-            p.addValue("minPrice", minPrice);
-        }
-        if (maxPrice != null) {
-            filters.append(" AND l.price <= :maxPrice ");
-            p.addValue("maxPrice", maxPrice);
-        }
-        if (minArea != null) {
-            filters.append(" AND l.area_m2 >= :minArea ");
-            p.addValue("minArea", minArea);
-        }
-        if (maxArea != null) {
-            filters.append(" AND l.area_m2 <= :maxArea ");
-            p.addValue("maxArea", maxArea);
-        }
-        if (locationKind != null && !locationKind.isBlank()) {
-            filters.append(" AND l.location_kind = :locationKind ");
-            p.addValue("locationKind", locationKind);
-        }
+        ListingController.appendCommonFilters(filters, p, q, portal, portals, currency, minPrice, maxPrice,
+                minArea, maxArea, locationKind, locationKinds, dropsOnly, dupsOnly, ids);
 
         if (zoom < 13) {
             double cellDeg = zoom <= 8 ? 0.15 : zoom <= 10 ? 0.05 : 0.015;
@@ -105,6 +85,7 @@ public class MapController {
                             l.pin_geom
                         ) AS pt
                         FROM listing l
+                        LEFT JOIN duplicate_group_member dgm ON dgm.listing_id = l.id
                         WHERE l.active = TRUE
                     """ + filters + """
                     ) sub
@@ -119,11 +100,15 @@ public class MapController {
         }
 
         String featuresSql = """
-                SELECT l.id, l.portal, l.title, l.price, l.currency, l.area_m2,
+                SELECT l.id, l.portal, l.title, l.price, l.currency, l.area_m2, l.area_original,
+                       l.locality, l.district, l.commune,
+                       l.photos->>0 AS thumbnail_url,
                        l.location_kind, l.approx_radius_m,
                        dgm.group_id AS duplicate_group_id,
                        COALESCE((SELECT NULLIF(COUNT(*), 0) FROM duplicate_group_member m2 WHERE m2.group_id = dgm.group_id), 1) AS group_size,
                        lp.cadastral_code, lp.sale_type,
+                       COALESCE(ST_Y(ST_Centroid(pr.geom)), ST_Y(l.pin_geom)) AS lat,
+                       COALESCE(ST_X(ST_Centroid(pr.geom)), ST_X(l.pin_geom)) AS lon,
                        COALESCE(ST_AsGeoJSON(pr.geom), ST_AsGeoJSON(l.pin_geom)) AS geojson
                 FROM listing l
                 LEFT JOIN duplicate_group_member dgm ON dgm.listing_id = l.id
