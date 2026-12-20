@@ -11,8 +11,8 @@ import {
   displayLocality,
   displaySubarea,
   fmtDelta,
+  fmtDisplayPrice,
   fmtNum,
-  fmtPrice,
   kindLabel,
   kindShort,
 } from '../format';
@@ -29,7 +29,7 @@ interface SelectedPeek {
 }
 
 export function ExplorePage() {
-  const { filters, resetFilters, setPrevBrowsePath } = useFilters();
+  const { filters, resetFilters, setPrevBrowsePath, rates } = useFilters();
   const { saved, isSaved, toggleSave } = useSavedStore();
   const navigate = useNavigate();
 
@@ -102,7 +102,12 @@ export function ExplorePage() {
         ? {
             id: selectedFromList.id,
             locality: displayLocality(selectedFromList),
-            priceStr: fmtPrice(selectedFromList.price, selectedFromList.currency),
+            priceStr: fmtDisplayPrice(
+              selectedFromList.price,
+              selectedFromList.currency,
+              filters.currency,
+              rates
+            ).text,
             areaStr: selectedFromList.area_m2 != null ? `${fmtNum(selectedFromList.area_m2)} m²` : '',
             kindStr: kindLabel(selectedFromList.location_kind, selectedFromList.approx_radius_m),
             thumbListing: selectedFromList,
@@ -114,7 +119,7 @@ export function ExplorePage() {
     setMapPeek({
       id: f.id,
       locality: displayLocality(f),
-      priceStr: fmtPrice(f.price, f.currency),
+      priceStr: fmtDisplayPrice(f.price, f.currency, filters.currency, rates).text,
       areaStr: f.area_m2 != null ? `${fmtNum(f.area_m2)} m²` : '',
       kindStr: kindLabel(f.location_kind, f.approx_radius_m),
       thumbListing: f,
@@ -127,7 +132,7 @@ export function ExplorePage() {
       setMapPeek({
         id: p.id,
         locality: displayLocality(p),
-        priceStr: fmtPrice(p.price, p.currency),
+        priceStr: fmtDisplayPrice(p.price, p.currency, filters.currency, rates).text,
         areaStr: p.area_m2 != null ? `${fmtNum(p.area_m2)} m²` : '',
         kindStr: kindLabel(p.location_kind, p.approx_radius_m),
         thumbListing: p,
@@ -199,6 +204,7 @@ export function ExplorePage() {
               const delta = computeDeltaPct(p.price, p.initial_price);
               const loc = displayLocality(p);
               const sub = displaySubarea(p);
+              const disp = fmtDisplayPrice(p.price, p.currency, filters.currency, rates);
               return (
                 <article
                   key={p.id}
@@ -227,8 +233,11 @@ export function ExplorePage() {
                         >
                           {loc}
                         </Link>
-                        <span className="text-sm font-mono font-semibold tabular whitespace-nowrap">
-                          {fmtPrice(p.price, p.currency)}
+                        <span
+                          className="text-sm font-mono font-semibold tabular whitespace-nowrap"
+                          title={disp.originalText ? `Published as ${disp.originalText}` : undefined}
+                        >
+                          {disp.text}
                           {delta != null && delta < 0 && (
                             <span className="text-xs text-[#15803D] ml-1">{fmtDelta(delta)}</span>
                           )}
@@ -239,7 +248,7 @@ export function ExplorePage() {
                     <div className="flex items-center justify-between gap-2 text-xs pt-1">
                       <span className="text-[#475569] truncate tabular">
                         {p.area_m2 != null ? `${fmtNum(p.area_m2)} m²` : '—'}
-                        {p.area_original ? ` · ${p.area_original}` : ''} · {kindShort(p.location_kind)}
+                        {p.area_original ? ` · ${p.area_original}` : ''} · {kindShort(p.location_kind, p.approx_radius_m)}
                       </span>
                       <button
                         type="button"

@@ -7,11 +7,12 @@ import { PriceSparkline } from '../components/PriceHistoryChart';
 import { defaultFilters, useFilters } from '../filterContext';
 import {
   computeDeltaPct,
+  currencyPerM2Unit,
   displayLocality,
   fmtDelta,
+  fmtDisplayPrice,
   fmtNum,
   fmtPerM2,
-  fmtPrice,
   fmtShortPrice,
   formatPortalList,
   kindLabel,
@@ -24,7 +25,7 @@ export function SavedPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const mode = searchParams.get('mode') === 'compare' ? 'compare' : 'list';
   const navigate = useNavigate();
-  const { setFilters, setPrevBrowsePath } = useFilters();
+  const { filters, setFilters, setPrevBrowsePath, rates } = useFilters();
   const { saved, removeSaved, updateNote, clearAll } = useSavedStore();
 
   const [records, setRecords] = useState<ListingSummary[]>([]);
@@ -47,7 +48,8 @@ export function SavedPage() {
     setLoading(true);
     fetchListingsByIds(
       saved.map((s) => s.id),
-      ctrl.signal
+      ctrl.signal,
+      filters.currency
     )
       .then((res) => setRecords(res.items))
       .catch(() => {})
@@ -55,7 +57,7 @@ export function SavedPage() {
         if (!ctrl.signal.aborted) setLoading(false);
       });
     return () => ctrl.abort();
-  }, [savedIdsKey]);
+  }, [savedIdsKey, filters.currency]);
 
   const items = useMemo(() => {
     const byId = new Map(records.map((r) => [r.id, r]));
@@ -83,11 +85,14 @@ export function SavedPage() {
     saved.length > 0 ? `${saved.length} ${saved.length === 1 ? 'plot' : 'plots'}` : '';
 
   const activeCompare = items.filter((x) => !excluded.includes(x.plot.id));
-  const eurPpms = activeCompare
-    .filter((x) => x.plot.currency === 'EUR')
-    .map((x) => perM2Value(x.plot.price, x.plot.area_m2))
+  const normalizedPpms = activeCompare
+    .map((x) => {
+      const d = fmtDisplayPrice(x.plot.price, x.plot.currency, filters.currency, rates);
+      return perM2Value(d.value, x.plot.area_m2);
+    })
     .filter((v): v is number => v != null);
-  const bestEurPpm = eurPpms.length >= 2 ? Math.min(...eurPpms) : null;
+  const bestPpm = normalizedPpms.length >= 2 ? Math.min(...normalizedPpms) : null;
+  const bestUnitLabel = currencyPerM2Unit(filters.currency).trim();
 
   return (
     <div className="bg-[#F6F9FC] min-h-[calc(100vh-64px)] px-4 sm:px-8 py-8">
@@ -159,6 +164,7 @@ export function SavedPage() {
             {items.map(({ entry, plot: p }) => {
               const loc = displayLocality(p);
               const delta = computeDeltaPct(p.price, p.initial_price);
+              const disp = fmtDisplayPrice(p.price, p.currency, filters.currency, rates);
               return (
                 <article
                   key={p.id}
@@ -195,14 +201,17 @@ export function SavedPage() {
                           >
                             {loc}
                           </Link>
-                          <span className="text-base font-mono font-semibold text-[#0F172A] tabular whitespace-nowrap">
-                            {fmtPrice(p.price, p.currency)}
+                          <span
+                            className="text-base font-mono font-semibold text-[#0F172A] tabular whitespace-nowrap"
+                            title={disp.originalText ? `Published as ${disp.originalText}` : undefined}
+                          >
+                            {disp.text}
                           </span>
                         </div>
                         <div className="flex items-baseline justify-between gap-2 text-xs text-[#64748B] mt-0.5">
                           <span className="font-mono truncate">{p.cadastral_code ?? '—'}</span>
                           <span className="font-mono whitespace-nowrap">
-                            {fmtPerM2(p.price, p.area_m2, p.currency)}
+                            {fmtPerM2(disp.value, p.area_m2, filters.currency)}
                             {delta != null && delta < 0 && (
                               <span className="text-[#15803D] font-semibold ml-1">
                                 {fmtDelta(delta)}
@@ -273,7 +282,7 @@ export function SavedPage() {
                     }`}
                   >
                     <span>
-                      {displayLocality(p)} · {fmtShortPrice(p.price, p.currency)}
+                      {displayLocality(p)} · {fmtShortPrice(fmtDisplayPrice(p.price, p.currency, filters.currency, rates).value, filters.currency)}
                     </span>
                   </button>
                 );
@@ -312,8 +321,9 @@ export function SavedPage() {
               >
                 {activeCompare.map(({ entry, plot: c }) => {
                   const loc = displayLocality(c);
-                  const ppm = perM2Value(c.price, c.area_m2);
-                  const isBestEur = c.currency === 'EUR' && bestEurPpm != null && ppm === bestEurPpm;
+                  const disp = fmtDisplayPrice(c.price, c.currency, filters.currency, rates);
+                  const ppm = perM2Value(disp.value, c.area_m2);
+                  const isBest = bestPpm != null && ppm === bestPpm;
                   const delta = computeDeltaPct(c.price, c.initial_price);
                   return (
                     <div key={c.id} className="polaroid flex flex-col gap-3 rounded-sm">
@@ -347,7 +357,7 @@ export function SavedPage() {
 
                         <div className="flex items-baseline justify-between gap-2">
                           <span className="text-xl font-mono font-bold tabular text-[#0F172A]">
-                            {fmtPrice(c.price, c.currency)}
+                            {disp.text}
                           </span>
                           {delta != null && delta < 0 && (
                             <span className="text-xs font-mono font-semibold text-[#15803D]">
@@ -355,17 +365,22 @@ export function SavedPage() {
                             </span>
                           )}
                         </div>
+                        {disp.originalText && (
+                          <div className="text-xs text-[#64748B] font-mono -mt-1.5">
+                            Published: {disp.originalText}
+                          </div>
+                        )}
 
                         <div className="space-y-1.5 text-xs border-t border-[#EEF2F6] pt-2.5 text-[#475569]">
                           <div className="flex justify-between items-baseline gap-2">
                             <span>Price / m²</span>
                             <span
                               className={`font-mono text-right ${
-                                isBestEur ? 'text-[#15803D] font-semibold' : 'text-[#0F172A]'
+                                isBest ? 'text-[#15803D] font-semibold' : 'text-[#0F172A]'
                               }`}
                             >
-                              {fmtPerM2(c.price, c.area_m2, c.currency)}
-                              {isBestEur ? ' · Lowest €/m²' : ''}
+                              {fmtPerM2(disp.value, c.area_m2, filters.currency)}
+                              {isBest ? ` · Lowest ${bestUnitLabel}` : ''}
                             </span>
                           </div>
                           <div className="flex justify-between gap-2">

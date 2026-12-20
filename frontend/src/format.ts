@@ -1,4 +1,94 @@
-import type { ListingChange, LocationKind, PricePoint } from './types';
+import type { CurrencyFilter, ExchangeRates, ListingChange, LocationKind, PricePoint } from './types';
+
+export const DEFAULT_RATES: ExchangeRates = {
+  source: 'fallback',
+  date: '2026-12-20',
+  mdl_per_unit: { EUR: 20.0621, MDL: 1, USD: 18.7461 },
+};
+
+export function sanitizeIntInput(raw: string, maxDigits = 10): string {
+  return raw.replace(/\D/g, '').slice(0, maxDigits);
+}
+
+export function sanitizeDecimalInput(raw: string, maxLen = 9): string {
+  const normalized = raw.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+  const dotIdx = normalized.indexOf('.');
+  let cleaned = normalized;
+  if (dotIdx !== -1) {
+    const intPart = normalized.slice(0, dotIdx);
+    const fracPart = normalized.slice(dotIdx + 1).replace(/\./g, '').slice(0, 2);
+    cleaned = `${intPart}.${fracPart}`;
+  }
+  return cleaned.slice(0, maxLen);
+}
+
+export function parseNumericInput(raw: string): number | null {
+  const trimmed = raw.trim().replace(/\s+/g, '').replace(',', '.');
+  if (!trimmed || trimmed === '.') return null;
+  const n = Number(trimmed);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+export function validateRange(minRaw: string, maxRaw: string, label: string): string | null {
+  const min = parseNumericInput(minRaw);
+  const max = parseNumericInput(maxRaw);
+  if (min != null && max != null && min > max) {
+    return `Min ${label} cannot exceed max ${label}`;
+  }
+  return null;
+}
+
+export function convertPrice(
+  price: number | null | undefined,
+  fromCurrency: string | null | undefined,
+  toCurrency: CurrencyFilter,
+  rates: ExchangeRates
+): number | null {
+  if (price == null || !Number.isFinite(Number(price))) return null;
+  const num = Number(price);
+  const from = (fromCurrency ?? '').toUpperCase() as CurrencyFilter;
+  if (!from || !(from in rates.mdl_per_unit)) return null;
+  if (from === toCurrency) return num;
+  const fromRate = rates.mdl_per_unit[from];
+  const toRate = rates.mdl_per_unit[toCurrency];
+  if (!fromRate || !toRate || toRate <= 0) return null;
+  return Math.round((num * fromRate) / toRate);
+}
+
+export function fmtDisplayPrice(
+  price: number | null | undefined,
+  origCurrency: string | null | undefined,
+  displayCurrency: CurrencyFilter,
+  rates: ExchangeRates
+): { text: string; isConverted: boolean; originalText: string | null; value: number | null } {
+  if (price == null || !Number.isFinite(Number(price))) {
+    return { text: 'Price on request', isConverted: false, originalText: null, value: null };
+  }
+  const orig = (origCurrency ?? '').toUpperCase();
+  if (orig === displayCurrency) {
+    return {
+      text: fmtPrice(price, origCurrency),
+      isConverted: false,
+      originalText: null,
+      value: Number(price),
+    };
+  }
+  const converted = convertPrice(price, origCurrency, displayCurrency, rates);
+  if (converted == null) {
+    return {
+      text: fmtPrice(price, origCurrency),
+      isConverted: false,
+      originalText: null,
+      value: Number(price),
+    };
+  }
+  return {
+    text: `~${fmtPrice(converted, displayCurrency)}`,
+    isConverted: true,
+    originalText: fmtPrice(price, origCurrency),
+    value: converted,
+  };
+}
 
 export function fmtNum(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(n)) return '—';
@@ -69,10 +159,18 @@ export function formatPortalList(csvOrArray: string | string[] | null | undefine
   return labels.join(', ');
 }
 
-export function kindShort(kind: LocationKind): string {
+export function kindShort(kind: LocationKind, approxRadiusM?: number | null): string {
   if (kind === 'exact_parcel') return 'Exact parcel';
   if (kind === 'portion') return 'Portion';
-  if (kind === 'approximate') return 'Approx ~300 m';
+  if (kind === 'approximate') {
+    if (approxRadiusM != null && approxRadiusM >= 1000) {
+      return `~${Math.round(approxRadiusM / 1000)} km`;
+    }
+    if (approxRadiusM != null) {
+      return `~${approxRadiusM} m`;
+    }
+    return 'Approximate';
+  }
   return 'Locality only';
 }
 

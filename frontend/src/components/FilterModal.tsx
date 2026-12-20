@@ -1,7 +1,15 @@
 import { useEffect, useState } from 'react';
 import { fetchListings } from '../api';
 import { useFilters } from '../filterContext';
-import { portalLabel } from '../format';
+import {
+  convertPrice,
+  currencySymbol,
+  parseNumericInput,
+  portalLabel,
+  sanitizeDecimalInput,
+  sanitizeIntInput,
+  validateRange,
+} from '../format';
 import { useSavedStore } from '../savedStore';
 import {
   ALL_PORTALS,
@@ -12,9 +20,13 @@ import {
 } from '../types';
 
 export function FilterModal() {
-  const { filters, setFilters, resetFilters, filtersOpen, setFiltersOpen } = useFilters();
+  const { filters, setFilters, resetFilters, filtersOpen, setFiltersOpen, rates } = useFilters();
   const { saved } = useSavedStore();
   const [matchCount, setMatchCount] = useState<number | null>(null);
+
+  const priceError = validateRange(filters.minPrice, filters.maxPrice, 'price');
+  const areaError = validateRange(filters.minArea, filters.maxArea, 'area');
+  const hasError = Boolean(priceError || areaError);
 
   useEffect(() => {
     if (!filtersOpen) return;
@@ -27,6 +39,10 @@ export function FilterModal() {
 
   useEffect(() => {
     if (!filtersOpen) return;
+    if (hasError) {
+      setMatchCount(null);
+      return;
+    }
     const ctrl = new AbortController();
     const timer = window.setTimeout(() => {
       fetchListings(filters, {
@@ -44,18 +60,35 @@ export function FilterModal() {
       window.clearTimeout(timer);
       ctrl.abort();
     };
-  }, [filtersOpen, filters, saved]);
+  }, [filtersOpen, filters, saved, hasError]);
 
   if (!filtersOpen) return null;
 
   const unitLbl = filters.areaUnit === 'ari' ? 'ari' : 'm²';
+  const curSym = currencySymbol(filters.currency) || filters.currency;
+
+  const switchCurrency = (nextCur: CurrencyFilter) => {
+    if (nextCur === filters.currency) return;
+    const convert = (raw: string) => {
+      const n = parseNumericInput(raw);
+      if (n == null) return '';
+      const out = convertPrice(n, filters.currency, nextCur, rates);
+      return out != null ? String(out) : raw;
+    };
+    setFilters((cur) => ({
+      ...cur,
+      currency: nextCur,
+      minPrice: convert(cur.minPrice),
+      maxPrice: convert(cur.maxPrice),
+    }));
+  };
 
   const switchAreaUnit = (nextUnit: AreaUnit) => {
     if (nextUnit === filters.areaUnit) return;
     const factor = nextUnit === 'm2' ? 100 : 0.01;
     const convert = (raw: string) => {
-      const n = Number(raw.replace(/\s+/g, '').replace(',', '.'));
-      if (!raw.trim() || !Number.isFinite(n)) return raw;
+      const n = parseNumericInput(raw);
+      if (n == null) return '';
       return String(Math.round(n * factor * 100) / 100);
     };
     setFilters((cur) => ({
@@ -88,7 +121,7 @@ export function FilterModal() {
     <button
       key={val}
       type="button"
-      onClick={() => setFilters((cur) => ({ ...cur, currency: val }))}
+      onClick={() => switchCurrency(val)}
       className={`px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer border ${
         filters.currency === val
           ? 'bg-[#0F172A] border-[#0F172A] text-[#FFFFFF]'
@@ -102,7 +135,7 @@ export function FilterModal() {
   const kindOptions: { key: LocationKind; label: string; desc: string }[] = [
     { key: 'exact_parcel', label: 'Exact parcel', desc: 'Confirmed cadastral outline' },
     { key: 'portion', label: 'Portion', desc: 'Part of a larger parcel' },
-    { key: 'approximate', label: 'Approx ~300 m', desc: 'Radius around ad pin' },
+    { key: 'approximate', label: 'Approximate', desc: 'Radius around ad pin' },
     { key: 'village', label: 'Locality only', desc: 'No map pin provided' },
   ];
 
@@ -137,38 +170,60 @@ export function FilterModal() {
           <section className="space-y-2.5">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h3 className="text-sm font-semibold text-[#0F172A]">Price &amp; currency</h3>
-              <span className="text-xs text-[#64748B]">Prices kept as published</span>
+              <span className="text-xs text-[#64748B] tabular">
+                All ads normalized · 1 € = {rates.mdl_per_unit.EUR.toFixed(2)} MDL
+              </span>
             </div>
             <div className="flex flex-wrap gap-2">
-              {curBtn('ALL', 'All')}
               {curBtn('EUR', 'EUR')}
               {curBtn('MDL', 'MDL')}
               {curBtn('USD', 'USD')}
             </div>
             <div className="grid grid-cols-2 gap-3">
               <label className="text-xs text-[#475569] space-y-1">
-                <span>Min price</span>
+                <span>Min price ({curSym})</span>
                 <input
-                  type="number"
-                  min={0}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
                   value={filters.minPrice}
-                  onChange={(e) => setFilters((cur) => ({ ...cur, minPrice: e.target.value }))}
+                  onChange={(e) =>
+                    setFilters((cur) => ({ ...cur, minPrice: sanitizeIntInput(e.target.value) }))
+                  }
                   placeholder="Any"
-                  className="w-full px-3 py-2 rounded-lg border border-[#DCE3EC] text-sm font-mono text-[#0F172A] focus:outline-none focus:border-[#1D63DC]"
+                  aria-invalid={Boolean(priceError)}
+                  className={`w-full px-3 py-2 rounded-lg border text-sm font-mono text-[#0F172A] focus:outline-none ${
+                    priceError
+                      ? 'border-[#DC2626] focus:border-[#DC2626]'
+                      : 'border-[#DCE3EC] focus:border-[#1D63DC]'
+                  }`}
                 />
               </label>
               <label className="text-xs text-[#475569] space-y-1">
-                <span>Max price</span>
+                <span>Max price ({curSym})</span>
                 <input
-                  type="number"
-                  min={0}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
                   value={filters.maxPrice}
-                  onChange={(e) => setFilters((cur) => ({ ...cur, maxPrice: e.target.value }))}
+                  onChange={(e) =>
+                    setFilters((cur) => ({ ...cur, maxPrice: sanitizeIntInput(e.target.value) }))
+                  }
                   placeholder="Any"
-                  className="w-full px-3 py-2 rounded-lg border border-[#DCE3EC] text-sm font-mono text-[#0F172A] focus:outline-none focus:border-[#1D63DC]"
+                  aria-invalid={Boolean(priceError)}
+                  className={`w-full px-3 py-2 rounded-lg border text-sm font-mono text-[#0F172A] focus:outline-none ${
+                    priceError
+                      ? 'border-[#DC2626] focus:border-[#DC2626]'
+                      : 'border-[#DCE3EC] focus:border-[#1D63DC]'
+                  }`}
                 />
               </label>
             </div>
+            {priceError && (
+              <p role="alert" className="text-xs text-[#DC2626]">
+                {priceError}
+              </p>
+            )}
           </section>
 
           <section className="space-y-2.5 pt-4 border-t border-[#EEF2F6]">
@@ -203,26 +258,47 @@ export function FilterModal() {
               <label className="text-xs text-[#475569] space-y-1">
                 <span>Min {unitLbl}</span>
                 <input
-                  type="number"
-                  min={0}
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
                   value={filters.minArea}
-                  onChange={(e) => setFilters((cur) => ({ ...cur, minArea: e.target.value }))}
+                  onChange={(e) =>
+                    setFilters((cur) => ({ ...cur, minArea: sanitizeDecimalInput(e.target.value) }))
+                  }
                   placeholder="Any"
-                  className="w-full px-3 py-2 rounded-lg border border-[#DCE3EC] text-sm font-mono text-[#0F172A] focus:outline-none focus:border-[#1D63DC]"
+                  aria-invalid={Boolean(areaError)}
+                  className={`w-full px-3 py-2 rounded-lg border text-sm font-mono text-[#0F172A] focus:outline-none ${
+                    areaError
+                      ? 'border-[#DC2626] focus:border-[#DC2626]'
+                      : 'border-[#DCE3EC] focus:border-[#1D63DC]'
+                  }`}
                 />
               </label>
               <label className="text-xs text-[#475569] space-y-1">
                 <span>Max {unitLbl}</span>
                 <input
-                  type="number"
-                  min={0}
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
                   value={filters.maxArea}
-                  onChange={(e) => setFilters((cur) => ({ ...cur, maxArea: e.target.value }))}
+                  onChange={(e) =>
+                    setFilters((cur) => ({ ...cur, maxArea: sanitizeDecimalInput(e.target.value) }))
+                  }
                   placeholder="Any"
-                  className="w-full px-3 py-2 rounded-lg border border-[#DCE3EC] text-sm font-mono text-[#0F172A] focus:outline-none focus:border-[#1D63DC]"
+                  aria-invalid={Boolean(areaError)}
+                  className={`w-full px-3 py-2 rounded-lg border text-sm font-mono text-[#0F172A] focus:outline-none ${
+                    areaError
+                      ? 'border-[#DC2626] focus:border-[#DC2626]'
+                      : 'border-[#DCE3EC] focus:border-[#1D63DC]'
+                  }`}
                 />
               </label>
             </div>
+            {areaError && (
+              <p role="alert" className="text-xs text-[#DC2626]">
+                {areaError}
+              </p>
+            )}
           </section>
 
           <section className="space-y-2.5 pt-4 border-t border-[#EEF2F6]">
@@ -326,8 +402,9 @@ export function FilterModal() {
           </button>
           <button
             type="button"
+            disabled={hasError}
             onClick={() => setFiltersOpen(false)}
-            className="px-5 py-2.5 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] text-[#FFFFFF] text-xs sm:text-sm font-semibold cursor-pointer tabular"
+            className="px-5 py-2.5 rounded-lg bg-[#0F172A] hover:bg-[#1E293B] disabled:opacity-45 disabled:cursor-not-allowed text-[#FFFFFF] text-xs sm:text-sm font-semibold cursor-pointer tabular"
           >
             {matchCount == null
               ? 'Show plots'

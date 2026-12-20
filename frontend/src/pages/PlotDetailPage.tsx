@@ -13,6 +13,7 @@ import {
   displayLocality,
   displaySubarea,
   fmtDelta,
+  fmtDisplayPrice,
   fmtNum,
   fmtPerM2,
   fmtPrice,
@@ -31,7 +32,7 @@ export function PlotDetailPage() {
   const { id } = useParams();
   const plotId = Number(id);
   const navigate = useNavigate();
-  const { prevBrowsePath } = useFilters();
+  const { prevBrowsePath, filters, rates } = useFilters();
   const { saved, isSaved, getNote, toggleSave, updateNote } = useSavedStore();
 
   const [detail, setDetail] = useState<ListingDetail | null>(null);
@@ -280,17 +281,24 @@ export function PlotDetailPage() {
     </button>
   );
 
+  const detailDisp = fmtDisplayPrice(detail.price, detail.currency, filters.currency, rates);
+
   const priceBlock = (
     <div className="tabular">
       <div className="text-2xl font-mono font-semibold text-[#0F172A] leading-none whitespace-nowrap">
-        {fmtPrice(detail.price, detail.currency)}
+        {detailDisp.text}
       </div>
       <div className="text-xs font-mono text-[#64748B] mt-1.5 whitespace-nowrap">
-        {fmtPerM2(detail.price, detail.area_m2, detail.currency)}
+        {fmtPerM2(detailDisp.value, detail.area_m2, filters.currency)}
         {delta != null && delta < 0 && (
           <span className="text-[#15803D] font-semibold ml-1">{fmtDelta(delta)}</span>
         )}
       </div>
+      {detailDisp.originalText && (
+        <div className="text-xs font-mono text-[#64748B] mt-1 whitespace-nowrap">
+          Published: {detailDisp.originalText}
+        </div>
+      )}
     </div>
   );
 
@@ -498,6 +506,7 @@ export function PlotDetailPage() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-7 gap-y-8">
             {detail.nearby.map((n) => {
               const nLoc = displayLocality(n);
+              const nDisp = fmtDisplayPrice(n.price, n.currency, filters.currency, rates);
               return (
                 <Link key={n.id} to={`/plot/${n.id}`} className="group block min-w-0">
                   <div className="overflow-hidden rounded-lg bg-[#F4F7FB]">
@@ -516,15 +525,18 @@ export function PlotDetailPage() {
                       <div className="text-xs text-[#64748B] tabular mt-0.5 truncate">
                         {Number(n.distance_km).toFixed(1)} km away
                         {n.area_m2 != null ? ` · ${fmtNum(n.area_m2)} m²` : ''} ·{' '}
-                        {kindShort(n.location_kind)}
+                        {kindShort(n.location_kind, n.approx_radius_m)}
                       </div>
                     </div>
                     <div className="text-right shrink-0 tabular">
-                      <div className="text-sm font-mono font-semibold text-[#0F172A] whitespace-nowrap">
-                        {fmtPrice(n.price, n.currency)}
+                      <div
+                        className="text-sm font-mono font-semibold text-[#0F172A] whitespace-nowrap"
+                        title={nDisp.originalText ? `Published as ${nDisp.originalText}` : undefined}
+                      >
+                        {nDisp.text}
                       </div>
                       <div className="text-xs font-mono text-[#64748B] mt-0.5 whitespace-nowrap">
-                        {fmtPerM2(n.price, n.area_m2, n.currency)}
+                        {fmtPerM2(nDisp.value, n.area_m2, filters.currency)}
                       </div>
                     </div>
                   </div>

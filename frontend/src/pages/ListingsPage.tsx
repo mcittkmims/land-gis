@@ -10,9 +10,9 @@ import {
   displayLocality,
   displaySubarea,
   fmtDelta,
+  fmtDisplayPrice,
   fmtNum,
   fmtPerM2,
-  fmtPrice,
   formatPortalList,
   kindShort,
 } from '../format';
@@ -22,7 +22,7 @@ import type { ListingSummary } from '../types';
 const PAGE_SIZE = 24;
 
 export function ListingsPage() {
-  const { filters, resetFilters, setPrevBrowsePath } = useFilters();
+  const { filters, resetFilters, setPrevBrowsePath, rates } = useFilters();
   const { saved, isSaved, toggleSave } = useSavedStore();
   const [view, setView] = useState<'grid' | 'table'>('grid');
   const [page, setPage] = useState(0);
@@ -100,6 +100,7 @@ export function ListingsPage() {
               const loc = displayLocality(p);
               const sub = displaySubarea(p);
               const delta = computeDeltaPct(p.price, p.initial_price);
+              const disp = fmtDisplayPrice(p.price, p.currency, filters.currency, rates);
               return (
                 <article key={p.id} className="group flex flex-col min-w-0">
                   <div className="relative overflow-hidden rounded-lg bg-[#F4F7FB]">
@@ -147,17 +148,20 @@ export function ListingsPage() {
                         <span className="text-[#CBD5E1]">·</span>
                         <span className="inline-flex items-center gap-1 whitespace-nowrap shrink-0">
                           <KindDot kind={p.location_kind} />
-                          <span>{kindShort(p.location_kind)}</span>
+                          <span>{kindShort(p.location_kind, p.approx_radius_m)}</span>
                         </span>
                       </div>
                     </div>
 
                     <div className="text-right shrink-0 tabular">
-                      <div className="text-[15px] font-mono font-semibold text-[#0F172A] whitespace-nowrap leading-snug">
-                        {fmtPrice(p.price, p.currency)}
+                      <div
+                        className="text-[15px] font-mono font-semibold text-[#0F172A] whitespace-nowrap leading-snug"
+                        title={disp.originalText ? `Published as ${disp.originalText}` : undefined}
+                      >
+                        {disp.text}
                       </div>
                       <div className="text-xs font-mono text-[#64748B] mt-0.5 whitespace-nowrap">
-                        {fmtPerM2(p.price, p.area_m2, p.currency)}
+                        {fmtPerM2(disp.value, p.area_m2, filters.currency)}
                         {delta != null && delta < 0 && (
                           <span className="text-[#15803D] font-semibold ml-1">
                             {fmtDelta(delta)}
@@ -197,6 +201,7 @@ export function ListingsPage() {
                 const loc = displayLocality(p);
                 const sub = displaySubarea(p);
                 const delta = computeDeltaPct(p.price, p.initial_price);
+                const disp = fmtDisplayPrice(p.price, p.currency, filters.currency, rates);
                 return (
                   <tr key={p.id} className="hover:bg-[#F8FAFC]">
                     <td className="py-3 pr-4">
@@ -229,18 +234,23 @@ export function ListingsPage() {
                       )}
                     </td>
                     <td className="py-3 px-3 text-right font-mono font-semibold tabular whitespace-nowrap">
-                      <div className="text-[#0F172A]">{fmtPrice(p.price, p.currency)}</div>
+                      <div
+                        className="text-[#0F172A]"
+                        title={disp.originalText ? `Published as ${disp.originalText}` : undefined}
+                      >
+                        {disp.text}
+                      </div>
                       {delta != null && delta < 0 && (
                         <div className="text-xs text-[#15803D]">{fmtDelta(delta)}</div>
                       )}
                     </td>
                     <td className="py-3 px-3 text-right font-mono text-xs text-[#475569] tabular whitespace-nowrap">
-                      {fmtPerM2(p.price, p.area_m2, p.currency)}
+                      {fmtPerM2(disp.value, p.area_m2, filters.currency)}
                     </td>
                     <td className="py-3 px-3 text-xs text-[#475569] whitespace-nowrap">
                       <span className="inline-flex items-center gap-1.5">
                         <KindDot kind={p.location_kind} />
-                        <span>{kindShort(p.location_kind)}</span>
+                        <span>{kindShort(p.location_kind, p.approx_radius_m)}</span>
                       </span>
                     </td>
                     <td className="py-3 px-3 text-xs text-[#475569] whitespace-nowrap">

@@ -3,8 +3,16 @@ import { Link, useNavigate } from 'react-router-dom';
 import { fetchHealth, fetchListings, fetchSuggestions } from '../api';
 import { AerialParcelThumb } from '../components/AerialParcelThumb';
 import { useFilters, defaultFilters } from '../filterContext';
-import { areaSummary, displayLocality, fmtShortPrice } from '../format';
-import type { AreaUnit, CurrencyFilter, ListingSummary, SuggestionItem } from '../types';
+import {
+  areaSummary,
+  convertPrice,
+  displayLocality,
+  fmtShortPrice,
+  parseNumericInput,
+  sanitizeDecimalInput,
+  validateRange,
+} from '../format';
+import type { AreaUnit, CurrencyFilter, ExchangeRates, ListingSummary, SuggestionItem } from '../types';
 
 function selectHomeSamples(
   parcelItems: ListingSummary[],
@@ -60,7 +68,11 @@ function selectHomeSamples(
   return slots.filter((p): p is ListingSummary => p != null);
 }
 
-function polaroidCaption(p: ListingSummary): string {
+function polaroidCaption(
+  p: ListingSummary,
+  displayCurrency: CurrencyFilter,
+  rates: ExchangeRates
+): string {
   const loc = displayLocality(p);
   if (
     p.location_kind === 'portion' &&
@@ -74,11 +86,20 @@ function polaroidCaption(p: ListingSummary): string {
   if (p.location_kind === 'approximate') {
     return `${loc} · ~${p.approx_radius_m ?? 300} m`;
   }
-  return `${loc} · ${fmtShortPrice(p.price, p.currency)}`;
+  const orig = (p.currency ?? '').toUpperCase();
+  const converted =
+    orig && orig !== displayCurrency
+      ? convertPrice(p.price, p.currency, displayCurrency, rates)
+      : p.price;
+  const priceText =
+    converted != null
+      ? `${orig && orig !== displayCurrency ? '~' : ''}${fmtShortPrice(converted, displayCurrency)}`
+      : fmtShortPrice(p.price, p.currency);
+  return `${loc} · ${priceText}`;
 }
 
 export function HomePage() {
-  const { filters, setFilters, setPrevBrowsePath } = useFilters();
+  const { filters, setFilters, setPrevBrowsePath, rates } = useFilters();
   const navigate = useNavigate();
   const [samples, setSamples] = useState<ListingSummary[]>([]);
   const [totalCount, setTotalCount] = useState<number>(6602);
@@ -87,6 +108,7 @@ export function HomePage() {
   const [acItems, setAcItems] = useState<SuggestionItem[]>([]);
   const [acIndex, setAcIndex] = useState(-1);
   const blurTimer = useRef<number | null>(null);
+  const areaError = validateRange(filters.minArea, filters.maxArea, 'area');
 
   useEffect(() => {
     setPrevBrowsePath('/');
@@ -131,8 +153,8 @@ export function HomePage() {
     if (nextUnit === filters.areaUnit) return;
     const factor = nextUnit === 'm2' ? 100 : 0.01;
     const convert = (raw: string) => {
-      const n = Number(raw.replace(/\s+/g, '').replace(',', '.'));
-      if (!raw.trim() || !Number.isFinite(n)) return raw;
+      const n = parseNumericInput(raw);
+      if (n == null) return '';
       return String(Math.round(n * factor * 100) / 100);
     };
     setFilters((cur) => ({
@@ -155,6 +177,11 @@ export function HomePage() {
   };
 
   const goSearch = () => {
+    if (areaError) {
+      setAreaOpen(true);
+      setAcOpen(false);
+      return;
+    }
     setAcOpen(false);
     setAreaOpen(false);
     navigate('/explore');
@@ -165,7 +192,7 @@ export function HomePage() {
     `Min–max ${filters.areaUnit === 'ari' ? 'ari' : 'm²'}`;
 
   const renderPolaroid = (p: ListingSummary, rotCls: string) => {
-    const cap = polaroidCaption(p);
+    const cap = polaroidCaption(p, filters.currency, rates);
     return (
       <Link
         key={p.id}
@@ -333,30 +360,53 @@ export function HomePage() {
                       <label className="text-xs text-[#475569] space-y-1">
                         <span>Min {filters.areaUnit === 'ari' ? 'ari' : 'm²'}</span>
                         <input
-                          type="number"
-                          min={0}
+                          type="text"
+                          inputMode="decimal"
+                          autoComplete="off"
                           value={filters.minArea}
                           onChange={(e) =>
-                            setFilters((cur) => ({ ...cur, minArea: e.target.value }))
+                            setFilters((cur) => ({
+                              ...cur,
+                              minArea: sanitizeDecimalInput(e.target.value),
+                            }))
                           }
                           placeholder="e.g. 5"
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-[#DCE3EC] text-xs font-mono text-[#0F172A] focus:outline-none focus:border-[#1D63DC]"
+                          aria-invalid={Boolean(areaError)}
+                          className={`w-full px-2.5 py-1.5 rounded-lg border text-xs font-mono text-[#0F172A] focus:outline-none ${
+                            areaError
+                              ? 'border-[#DC2626] focus:border-[#DC2626]'
+                              : 'border-[#DCE3EC] focus:border-[#1D63DC]'
+                          }`}
                         />
                       </label>
                       <label className="text-xs text-[#475569] space-y-1">
                         <span>Max {filters.areaUnit === 'ari' ? 'ari' : 'm²'}</span>
                         <input
-                          type="number"
-                          min={0}
+                          type="text"
+                          inputMode="decimal"
+                          autoComplete="off"
                           value={filters.maxArea}
                           onChange={(e) =>
-                            setFilters((cur) => ({ ...cur, maxArea: e.target.value }))
+                            setFilters((cur) => ({
+                              ...cur,
+                              maxArea: sanitizeDecimalInput(e.target.value),
+                            }))
                           }
                           placeholder="e.g. 20"
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-[#DCE3EC] text-xs font-mono text-[#0F172A] focus:outline-none focus:border-[#1D63DC]"
+                          aria-invalid={Boolean(areaError)}
+                          className={`w-full px-2.5 py-1.5 rounded-lg border text-xs font-mono text-[#0F172A] focus:outline-none ${
+                            areaError
+                              ? 'border-[#DC2626] focus:border-[#DC2626]'
+                              : 'border-[#DCE3EC] focus:border-[#1D63DC]'
+                          }`}
                         />
                       </label>
                     </div>
+                    {areaError && (
+                      <p role="alert" className="text-xs text-[#DC2626]">
+                        {areaError}
+                      </p>
+                    )}
                     <div className="flex items-center justify-between pt-1 text-xs">
                       <button
                         type="button"
@@ -367,8 +417,9 @@ export function HomePage() {
                       </button>
                       <button
                         type="button"
+                        disabled={Boolean(areaError)}
                         onClick={() => setAreaOpen(false)}
-                        className="px-3 py-1 rounded-lg bg-[#0F172A] text-[#FFFFFF] font-medium cursor-pointer"
+                        className="px-3 py-1 rounded-lg bg-[#0F172A] disabled:opacity-45 disabled:cursor-not-allowed text-[#FFFFFF] font-medium cursor-pointer"
                       >
                         Done
                       </button>
@@ -387,7 +438,6 @@ export function HomePage() {
                 }
                 className="px-3 py-2.5 text-xs sm:text-sm text-[#475569] bg-transparent focus:outline-none cursor-pointer shrink-0"
               >
-                <option value="ALL">EUR / MDL</option>
                 <option value="EUR">EUR</option>
                 <option value="MDL">MDL</option>
                 <option value="USD">USD</option>
@@ -395,8 +445,9 @@ export function HomePage() {
 
               <button
                 type="button"
+                disabled={Boolean(areaError)}
                 onClick={goSearch}
-                className="px-6 py-2.5 rounded-xl sm:rounded-full bg-[#FDBB30] hover:bg-[#F3B021] text-[#0F172A] text-sm font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                className="px-6 py-2.5 rounded-xl sm:rounded-full bg-[#FDBB30] hover:bg-[#F3B021] disabled:opacity-50 disabled:cursor-not-allowed text-[#0F172A] text-sm font-semibold cursor-pointer whitespace-nowrap shrink-0"
               >
                 Search
               </button>

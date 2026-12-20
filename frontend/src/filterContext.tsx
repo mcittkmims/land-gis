@@ -1,10 +1,12 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
-import { ALL_KINDS, ALL_PORTALS, type FilterState } from './types';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { fetchRates } from './api';
+import { DEFAULT_RATES } from './format';
+import { ALL_KINDS, ALL_PORTALS, type ExchangeRates, type FilterState } from './types';
 
 export function defaultFilters(): FilterState {
   return {
     q: '',
-    currency: 'ALL',
+    currency: 'EUR',
     minPrice: '',
     maxPrice: '',
     areaUnit: 'ari',
@@ -22,7 +24,7 @@ export function defaultFilters(): FilterState {
 export function countActiveFilters(f: FilterState): number {
   let c = 0;
   if (f.q.trim()) c++;
-  if (f.currency !== 'ALL') c++;
+  if (f.currency !== 'EUR') c++;
   if (f.minPrice.trim() || f.maxPrice.trim()) c++;
   if (f.minArea.trim() || f.maxArea.trim()) c++;
   if (f.kinds.length !== ALL_KINDS.length) c++;
@@ -42,6 +44,7 @@ interface FilterContextValue {
   activeFilterCount: number;
   prevBrowsePath: string;
   setPrevBrowsePath: (path: string) => void;
+  rates: ExchangeRates;
 }
 
 const FilterContext = createContext<FilterContextValue | null>(null);
@@ -50,6 +53,19 @@ export function FilterProvider({ children }: { children: ReactNode }) {
   const [filters, setFilters] = useState<FilterState>(() => defaultFilters());
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [prevBrowsePath, setPrevBrowsePath] = useState('/listings');
+  const [rates, setRates] = useState<ExchangeRates>(DEFAULT_RATES);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetchRates(ctrl.signal)
+      .then((r) => {
+        if (r?.mdl_per_unit?.EUR > 0 && r?.mdl_per_unit?.USD > 0) {
+          setRates(r);
+        }
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, []);
 
   const resetFilters = useCallback((keepSort = true) => {
     setFilters((cur) => {
@@ -71,8 +87,9 @@ export function FilterProvider({ children }: { children: ReactNode }) {
       activeFilterCount,
       prevBrowsePath,
       setPrevBrowsePath,
+      rates,
     }),
-    [filters, resetFilters, filtersOpen, activeFilterCount, prevBrowsePath]
+    [filters, resetFilters, filtersOpen, activeFilterCount, prevBrowsePath, rates]
   );
 
   return <FilterContext.Provider value={value}>{children}</FilterContext.Provider>;

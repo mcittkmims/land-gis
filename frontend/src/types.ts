@@ -1,6 +1,12 @@
 export type PortalKey = '999' | 'proimobil' | 'casamare';
 export type LocationKind = 'exact_parcel' | 'portion' | 'approximate' | 'village';
-export type CurrencyFilter = 'ALL' | 'EUR' | 'MDL' | 'USD';
+export type CurrencyFilter = 'EUR' | 'MDL' | 'USD';
+
+export interface ExchangeRates {
+  source: string;
+  date: string;
+  mdl_per_unit: Record<CurrencyFilter, number>;
+}
 export type AreaUnit = 'm2' | 'ari';
 export type SortKey = 'newest' | 'price_asc' | 'price_desc' | 'area_desc' | 'ppm_asc';
 
@@ -41,6 +47,8 @@ export interface ListingSummary {
   area_original: string | null;
   price: number | null;
   currency: string | null;
+  normalized_price?: number | null;
+  normalized_currency?: CurrencyFilter | null;
   location_kind: LocationKind;
   approx_radius_m: number | null;
   locality: string | null;
@@ -96,6 +104,8 @@ export interface ListingDuplicate {
   title: string | null;
   price: number | null;
   currency: string | null;
+  normalized_price?: number | null;
+  normalized_currency?: CurrencyFilter | null;
   area_m2: number | null;
   active: boolean;
   last_seen_at: string;
@@ -108,6 +118,8 @@ export interface NearbyListing {
   commune: string | null;
   price: number | null;
   currency: string | null;
+  normalized_price?: number | null;
+  normalized_currency?: CurrencyFilter | null;
   area_m2: number | null;
   area_original: string | null;
   location_kind: LocationKind;
@@ -131,6 +143,8 @@ export interface ListingDetail {
   area_original: string | null;
   price: number | null;
   currency: string | null;
+  normalized_price?: number | null;
+  normalized_currency?: CurrencyFilter | null;
   location_kind: LocationKind;
   approx_radius_m: number | null;
   locality: string | null;
@@ -161,6 +175,8 @@ export interface MapFeature {
   title: string | null;
   price: number | null;
   currency: string | null;
+  normalized_price?: number | null;
+  normalized_currency?: CurrencyFilter | null;
   area_m2: number | null;
   area_original: string | null;
   locality: string | null;

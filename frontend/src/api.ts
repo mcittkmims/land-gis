@@ -1,4 +1,6 @@
 import type {
+  CurrencyFilter,
+  ExchangeRates,
   FilterState,
   HealthResponse,
   ListingDetail,
@@ -7,6 +9,7 @@ import type {
   SuggestionItem,
 } from './types';
 import { ALL_KINDS, ALL_PORTALS } from './types';
+import { parseNumericInput } from './format';
 
 export const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '';
 
@@ -26,15 +29,8 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   return (await res.json()) as T;
 }
 
-function parsePositiveNum(raw: string): number | null {
-  const trimmed = raw.trim().replace(/\s+/g, '').replace(',', '.');
-  if (!trimmed) return null;
-  const n = Number(trimmed);
-  return Number.isFinite(n) && n >= 0 ? n : null;
-}
-
 export function areaToM2(raw: string, unit: FilterState['areaUnit']): number | null {
-  const n = parsePositiveNum(raw);
+  const n = parseNumericInput(raw);
   if (n == null) return null;
   return unit === 'ari' ? n * 100 : n;
 }
@@ -45,15 +41,17 @@ export function appendFilterParams(
   savedIds?: number[]
 ): boolean {
   if (filters.q.trim()) params.set('q', filters.q.trim());
-  if (filters.currency !== 'ALL') params.set('currency', filters.currency);
+  params.set('currency', filters.currency);
 
-  const minP = parsePositiveNum(filters.minPrice);
-  const maxP = parsePositiveNum(filters.maxPrice);
+  const minP = parseNumericInput(filters.minPrice);
+  const maxP = parseNumericInput(filters.maxPrice);
+  if (minP != null && maxP != null && minP > maxP) return false;
   if (minP != null) params.set('minPrice', String(minP));
   if (maxP != null) params.set('maxPrice', String(maxP));
 
   const minA = areaToM2(filters.minArea, filters.areaUnit);
   const maxA = areaToM2(filters.maxArea, filters.areaUnit);
+  if (minA != null && maxA != null && minA > maxA) return false;
   if (minA != null) params.set('minArea', String(minA));
   if (maxA != null) params.set('maxArea', String(maxA));
 
@@ -86,6 +84,10 @@ export function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
   return getJson<HealthResponse>('/api/health', signal);
 }
 
+export function fetchRates(signal?: AbortSignal): Promise<ExchangeRates> {
+  return getJson<ExchangeRates>('/api/rates', signal);
+}
+
 export async function fetchListings(
   filters: FilterState,
   opts: { page?: number; size?: number; savedIds?: number[]; signal?: AbortSignal } = {}
@@ -106,7 +108,8 @@ export async function fetchListings(
 
 export async function fetchListingsByIds(
   ids: number[],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  currency: CurrencyFilter = 'EUR'
 ): Promise<ListingsResponse> {
   const clean = ids.filter((id) => Number.isInteger(id) && id > 0).slice(0, 50);
   if (clean.length === 0) {
@@ -116,6 +119,7 @@ export async function fetchListingsByIds(
     ids: clean.join(','),
     size: String(clean.length),
     activeOnly: 'false',
+    currency,
   });
   return getJson<ListingsResponse>(`/api/listings?${params.toString()}`, signal);
 }

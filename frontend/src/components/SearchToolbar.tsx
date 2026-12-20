@@ -65,11 +65,11 @@ export function SearchToolbar({
       clear: () => setFilters((cur) => ({ ...cur, q: '' })),
     });
   }
-  if (filters.currency !== 'ALL') {
+  if (filters.currency !== 'EUR') {
     chips.push({
       key: 'currency',
       label: `Currency: ${filters.currency}`,
-      clear: () => setFilters((cur) => ({ ...cur, currency: 'ALL' })),
+      clear: () => setFilters((cur) => ({ ...cur, currency: 'EUR' })),
     });
   }
   const pSum = priceSummary(filters.minPrice, filters.maxPrice, filters.currency);
