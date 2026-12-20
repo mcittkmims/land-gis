@@ -224,7 +224,7 @@ export function HomePage() {
   const rightRots = ['rot-r1', 'rot-r2', 'rot-r3'];
 
   return (
-    <section className="relative bg-[var(--bg-canvas)] px-4 sm:px-8 py-10 lg:py-12 min-h-[calc(100vh-64px)] flex items-center">
+    <section className="relative bg-[var(--bg-canvas)] px-4 sm:px-8 pt-8 pb-10 lg:py-12 min-h-[calc(100vh-56px)] sm:min-h-[calc(100vh-64px)] lg:flex lg:items-center overflow-x-clip">
       <div className="w-full max-w-[1360px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
         <div className="hidden lg:flex lg:col-span-3 flex-col items-center gap-5">
           {samples.length === 0
@@ -246,20 +246,20 @@ export function HomePage() {
               ))}
         </div>
 
-        <div className="lg:col-span-6 text-center px-2 space-y-5">
-          <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-[var(--text-primary)] leading-[1.08]">
+        <div className="lg:col-span-6 text-center px-1 sm:px-2 space-y-4 sm:space-y-5">
+          <h1 className="text-[34px] sm:text-5xl font-bold tracking-tight text-[var(--text-primary)] leading-[1.08]">
             Land for sale
             <br />
             in Moldova.
           </h1>
-          <p className="text-sm sm:text-base text-[var(--text-secondary)] max-w-md mx-auto leading-relaxed">
+          <p className="text-sm sm:text-base text-[var(--text-secondary)] max-w-[330px] sm:max-w-md mx-auto leading-relaxed">
             Listings from 999.md, Proimobil &amp; CasaMare on one map, with parcel boundaries and
             price history.
           </p>
 
           <div className="max-w-2xl mx-auto relative">
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl sm:rounded-full p-1.5 pill-shadow">
-              <div className="relative flex-1 min-w-0 flex items-center">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl sm:rounded-full p-2 sm:p-1.5 pill-shadow gap-2 sm:gap-0">
+              <div className="relative flex-1 min-w-0 flex items-center border-b border-[var(--border-default)] sm:border-b-0 pb-1.5 sm:pb-0">
                 <svg
                   width="15"
                   height="15"
@@ -267,7 +267,7 @@ export function HomePage() {
                   fill="none"
                   stroke="currentColor"
                   strokeWidth="2"
-                  className="ml-3 shrink-0 text-[var(--text-muted)]"
+                  className="ml-2 sm:ml-3 shrink-0 text-[var(--text-muted)]"
                   aria-hidden="true"
                 >
                   <circle cx="11" cy="11" r="7" />
@@ -305,149 +305,165 @@ export function HomePage() {
                       else goSearch();
                     }
                   }}
-                  placeholder="Address, village, or cadastral code"
-                  className="w-full min-w-0 px-2.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] bg-transparent focus:outline-none"
+                  placeholder="Village, street, or cadastral code"
+                  className="w-full min-w-0 px-2.5 py-2 sm:py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] bg-transparent focus:outline-none"
                 />
               </div>
 
               <div className="hidden sm:block w-px h-6 bg-[var(--border-default)]" />
 
-              <div className="relative sm:w-[144px] shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAreaOpen((o) => !o);
-                    setAcOpen(false);
-                  }}
-                  className={`w-full px-3 py-2.5 text-xs sm:text-sm text-left sm:text-center cursor-pointer truncate ${
-                    areaSummary(filters.minArea, filters.maxArea, filters.areaUnit)
-                      ? 'text-[var(--text-primary)] font-medium'
-                      : 'text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {areaText}
-                </button>
-                {areaOpen && (
-                  <div className="absolute left-0 sm:left-1/2 sm:-translate-x-1/2 top-full mt-2 z-50 w-64 bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-xl map-card-shadow p-3.5 text-left space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-[var(--text-primary)]">Area range</span>
-                      <div className="inline-flex rounded-lg bg-[var(--bg-muted)] p-0.5 border border-[var(--border-default)] text-xs">
+              <div className="grid grid-cols-2 items-center divide-x divide-[var(--border-default)] sm:contents">
+                <div className="relative sm:w-[132px] shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAreaOpen((o) => !o);
+                      setAcOpen(false);
+                    }}
+                    className={`w-full px-3 py-2 sm:py-2.5 text-xs sm:text-sm text-center cursor-pointer truncate inline-flex items-center justify-center gap-1 ${
+                      areaSummary(filters.minArea, filters.maxArea, filters.areaUnit)
+                        ? 'text-[var(--text-primary)] font-medium'
+                        : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <span className="truncate">{areaText}</span>
+                    <svg
+                      width="11"
+                      height="11"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.2"
+                      className="shrink-0 opacity-60 sm:hidden"
+                      aria-hidden="true"
+                    >
+                      <path d="M6 9l6 6 6-6" />
+                    </svg>
+                  </button>
+                  {areaOpen && (
+                    <div className="absolute left-0 sm:left-1/2 sm:-translate-x-1/2 top-full mt-2 z-50 w-64 max-w-[calc(100vw-2.5rem)] bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-xl map-card-shadow p-3.5 text-left space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-[var(--text-primary)]">Area range</span>
+                        <div className="inline-flex rounded-lg bg-[var(--pill-track-bg)] p-0.5 border border-[var(--border-default)] text-xs">
+                          <button
+                            type="button"
+                            onClick={() => switchUnit('m2')}
+                            className={`px-2 py-0.5 rounded-md cursor-pointer ${
+                              filters.areaUnit === 'm2'
+                                ? 'bg-[var(--pill-knob-bg)] text-[var(--text-primary)] font-semibold shadow-sm'
+                                : 'text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            m²
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => switchUnit('ari')}
+                            className={`px-2 py-0.5 rounded-md cursor-pointer ${
+                              filters.areaUnit === 'ari'
+                                ? 'bg-[var(--pill-knob-bg)] text-[var(--text-primary)] font-semibold shadow-sm'
+                                : 'text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            ari
+                          </button>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="text-xs text-[var(--text-secondary)] space-y-1">
+                          <span>Min {filters.areaUnit === 'ari' ? 'ari' : 'm²'}</span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            autoComplete="off"
+                            value={filters.minArea}
+                            onChange={(e) =>
+                              setFilters((cur) => ({
+                                ...cur,
+                                minArea: sanitizeDecimalInput(e.target.value),
+                              }))
+                            }
+                            placeholder="e.g. 5"
+                            aria-invalid={Boolean(areaError)}
+                            className={`w-full px-2.5 py-1.5 rounded-lg border bg-[var(--bg-surface)] text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
+                              areaError
+                                ? 'border-[var(--text-danger)] focus:border-[var(--text-danger)]'
+                                : 'border-[var(--border-strong)] focus:border-[var(--accent-solid)]'
+                            }`}
+                          />
+                        </label>
+                        <label className="text-xs text-[var(--text-secondary)] space-y-1">
+                          <span>Max {filters.areaUnit === 'ari' ? 'ari' : 'm²'}</span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            autoComplete="off"
+                            value={filters.maxArea}
+                            onChange={(e) =>
+                              setFilters((cur) => ({
+                                ...cur,
+                                maxArea: sanitizeDecimalInput(e.target.value),
+                              }))
+                            }
+                            placeholder="e.g. 20"
+                            aria-invalid={Boolean(areaError)}
+                            className={`w-full px-2.5 py-1.5 rounded-lg border bg-[var(--bg-surface)] text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
+                              areaError
+                                ? 'border-[var(--text-danger)] focus:border-[var(--text-danger)]'
+                                : 'border-[var(--border-strong)] focus:border-[var(--accent-solid)]'
+                            }`}
+                          />
+                        </label>
+                      </div>
+                      {areaError && (
+                        <p role="alert" className="text-xs text-[var(--text-danger)]">
+                          {areaError}
+                        </p>
+                      )}
+                      <div className="flex items-center justify-between pt-1 text-xs">
                         <button
                           type="button"
-                          onClick={() => switchUnit('m2')}
-                          className={`px-2 py-0.5 rounded-md cursor-pointer ${
-                            filters.areaUnit === 'm2'
-                              ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-sm'
-                              : 'text-[var(--text-secondary)]'
-                          }`}
+                          onClick={() => setFilters((cur) => ({ ...cur, minArea: '', maxArea: '' }))}
+                          className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                         >
-                          m²
+                          Clear
                         </button>
                         <button
                           type="button"
-                          onClick={() => switchUnit('ari')}
-                          className={`px-2 py-0.5 rounded-md cursor-pointer ${
-                            filters.areaUnit === 'ari'
-                              ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-sm'
-                              : 'text-[var(--text-secondary)]'
-                          }`}
+                          disabled={Boolean(areaError)}
+                          onClick={() => setAreaOpen(false)}
+                          className="px-3 py-1 rounded-lg bg-[var(--btn-dark-bg)] disabled:opacity-45 disabled:cursor-not-allowed text-[var(--btn-dark-text)] font-medium cursor-pointer"
                         >
-                          ari
+                          Done
                         </button>
                       </div>
                     </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="text-xs text-[var(--text-secondary)] space-y-1">
-                        <span>Min {filters.areaUnit === 'ari' ? 'ari' : 'm²'}</span>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          autoComplete="off"
-                          value={filters.minArea}
-                          onChange={(e) =>
-                            setFilters((cur) => ({
-                              ...cur,
-                              minArea: sanitizeDecimalInput(e.target.value),
-                            }))
-                          }
-                          placeholder="e.g. 5"
-                          aria-invalid={Boolean(areaError)}
-                          className={`w-full px-2.5 py-1.5 rounded-lg border bg-[var(--bg-surface)] text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
-                            areaError
-                              ? 'border-[var(--text-danger)] focus:border-[var(--text-danger)]'
-                              : 'border-[var(--border-strong)] focus:border-[var(--accent-solid)]'
-                          }`}
-                        />
-                      </label>
-                      <label className="text-xs text-[var(--text-secondary)] space-y-1">
-                        <span>Max {filters.areaUnit === 'ari' ? 'ari' : 'm²'}</span>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          autoComplete="off"
-                          value={filters.maxArea}
-                          onChange={(e) =>
-                            setFilters((cur) => ({
-                              ...cur,
-                              maxArea: sanitizeDecimalInput(e.target.value),
-                            }))
-                          }
-                          placeholder="e.g. 20"
-                          aria-invalid={Boolean(areaError)}
-                          className={`w-full px-2.5 py-1.5 rounded-lg border bg-[var(--bg-surface)] text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
-                            areaError
-                              ? 'border-[var(--text-danger)] focus:border-[var(--text-danger)]'
-                              : 'border-[var(--border-strong)] focus:border-[var(--accent-solid)]'
-                          }`}
-                        />
-                      </label>
-                    </div>
-                    {areaError && (
-                      <p role="alert" className="text-xs text-[var(--text-danger)]">
-                        {areaError}
-                      </p>
-                    )}
-                    <div className="flex items-center justify-between pt-1 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => setFilters((cur) => ({ ...cur, minArea: '', maxArea: '' }))}
-                        className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                      >
-                        Clear
-                      </button>
-                      <button
-                        type="button"
-                        disabled={Boolean(areaError)}
-                        onClick={() => setAreaOpen(false)}
-                        className="px-3 py-1 rounded-lg bg-[var(--btn-dark-bg)] disabled:opacity-45 disabled:cursor-not-allowed text-[var(--btn-dark-text)] font-medium cursor-pointer"
-                      >
-                        Done
-                      </button>
-                    </div>
-                  </div>
-                )}
+                  )}
+                </div>
+
+                <div className="hidden sm:block w-px h-6 bg-[var(--border-default)]" />
+
+                <div className="flex items-center justify-center sm:block">
+                  <select
+                    aria-label="Currency"
+                    value={filters.currency}
+                    onChange={(e) =>
+                      setFilters((cur) => ({ ...cur, currency: e.target.value as CurrencyFilter }))
+                    }
+                    className="px-3 py-2 sm:py-2.5 text-xs sm:text-sm font-medium sm:font-normal text-[var(--text-primary)] sm:text-[var(--text-secondary)] bg-transparent focus:outline-none cursor-pointer shrink-0"
+                  >
+                    <option value="EUR">EUR</option>
+                    <option value="MDL">MDL</option>
+                    <option value="USD">USD</option>
+                  </select>
+                </div>
               </div>
-
-              <div className="hidden sm:block w-px h-6 bg-[var(--border-default)]" />
-
-              <select
-                aria-label="Currency"
-                value={filters.currency}
-                onChange={(e) =>
-                  setFilters((cur) => ({ ...cur, currency: e.target.value as CurrencyFilter }))
-                }
-                className="px-3 py-2.5 text-xs sm:text-sm text-[var(--text-secondary)] bg-transparent focus:outline-none cursor-pointer shrink-0"
-              >
-                <option value="EUR">EUR</option>
-                <option value="MDL">MDL</option>
-                <option value="USD">USD</option>
-              </select>
 
               <button
                 type="button"
                 disabled={Boolean(areaError)}
                 onClick={goSearch}
-                className="px-6 py-2.5 rounded-xl sm:rounded-full bg-[#FDBB30] hover:bg-[#F3B021] disabled:opacity-50 disabled:cursor-not-allowed text-[#0F172A] text-sm font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                className="w-full sm:w-auto px-6 h-11 sm:h-auto sm:py-2.5 rounded-xl sm:rounded-full bg-[#FDBB30] hover:bg-[#F3B021] disabled:opacity-50 disabled:cursor-not-allowed text-[#0F172A] text-sm font-semibold cursor-pointer whitespace-nowrap shrink-0"
               >
                 Search
               </button>
@@ -519,8 +535,24 @@ export function HomePage() {
         </div>
 
         {samples.length > 0 && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 lg:hidden pt-4">
-            {samples.map((p, i) => renderPolaroid(p, i % 2 === 0 ? 'rot-l3' : 'rot-r3'))}
+          <div className="lg:hidden -mx-4 sm:-mx-8 px-4 sm:px-8 pt-3 pb-4 overflow-x-auto no-scrollbar">
+            <div className="flex gap-3.5 snap-x snap-mandatory w-max">
+              {samples.map((p) => {
+                const cap = polaroidCaption(p, filters.currency, rates);
+                return (
+                  <Link
+                    key={p.id}
+                    to={`/plot/${p.id}`}
+                    className="polaroid snap-start block w-[158px] sm:w-[196px] shrink-0 text-left"
+                  >
+                    <AerialParcelThumb listing={p} eager className="w-full aspect-[15/11]" />
+                    <div className="pt-2 text-center text-xs font-medium text-[var(--text-primary)] truncate">
+                      {cap}
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>

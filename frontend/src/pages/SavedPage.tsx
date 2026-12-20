@@ -95,7 +95,7 @@ export function SavedPage() {
   const bestUnitLabel = currencyPerM2Unit(filters.currency).trim();
 
   return (
-    <div className="bg-[var(--bg-canvas)] min-h-[calc(100vh-64px)] px-4 sm:px-8 py-8">
+    <div className="bg-[var(--bg-canvas)] min-h-[calc(100vh-56px)] sm:min-h-[calc(100vh-64px)] px-4 sm:px-8 py-5 sm:py-8">
       <div className="max-w-6xl mx-auto space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-0.5">
@@ -109,9 +109,9 @@ export function SavedPage() {
                 <button
                   type="button"
                   onClick={() => setMode('list')}
-                  className={`px-4 py-1.5 rounded-md cursor-pointer ${
+                  className={`px-4 py-1.5 rounded-md cursor-pointer transition-colors ${
                     mode === 'list'
-                      ? 'bg-[var(--btn-dark-bg)] text-[var(--btn-dark-text)] font-semibold'
+                      ? 'bg-[var(--seg-active-bg)] text-[var(--seg-active-text)] font-semibold'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
@@ -120,9 +120,9 @@ export function SavedPage() {
                 <button
                   type="button"
                   onClick={() => setMode('compare')}
-                  className={`px-4 py-1.5 rounded-md cursor-pointer ${
+                  className={`px-4 py-1.5 rounded-md cursor-pointer transition-colors ${
                     mode === 'compare'
-                      ? 'bg-[var(--btn-dark-bg)] text-[var(--btn-dark-text)] font-semibold'
+                      ? 'bg-[var(--seg-active-bg)] text-[var(--seg-active-text)] font-semibold'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >

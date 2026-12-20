@@ -10,6 +10,8 @@ interface SearchToolbarProps {
   resultCount?: number;
   exploreMapOnly?: boolean;
   onExploreMapOnly?: (val: boolean) => void;
+  mobileExploreView?: 'map' | 'list';
+  onMobileExploreView?: (val: 'map' | 'list') => void;
   listingsView?: 'grid' | 'table';
   onListingsView?: (val: 'grid' | 'table') => void;
 }
@@ -19,6 +21,8 @@ export function SearchToolbar({
   resultCount,
   exploreMapOnly,
   onExploreMapOnly,
+  mobileExploreView,
+  onMobileExploreView,
   listingsView,
   onListingsView,
 }: SearchToolbarProps) {
@@ -149,23 +153,23 @@ export function SearchToolbar({
   }
 
   const wrapCls = isExplore
-    ? 'px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2.5'
-    : 'max-w-[1280px] mx-auto px-4 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3';
+    ? 'px-3.5 sm:px-5 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 sm:gap-2.5'
+    : 'max-w-[1280px] mx-auto px-3.5 sm:px-8 py-2.5 sm:py-3.5 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 sm:gap-3';
 
   return (
     <>
       <div className="border-b border-[var(--border-default)] bg-[var(--bg-surface)]">
         <div className={wrapCls}>
-          <div className="flex flex-1 min-w-[240px] max-w-xl items-center gap-2 relative">
+          <div className="flex w-full sm:flex-1 sm:min-w-[240px] sm:max-w-xl items-center gap-2 relative">
             <div className="relative flex-1 min-w-0">
               <svg
                 width="15"
                 height="15"
                 viewBox="0 0 24 24"
                 fill="none"
-                stroke="#64748B"
+                stroke="currentColor"
                 strokeWidth="2"
-                className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none text-[var(--text-muted)]"
                 aria-hidden="true"
               >
                 <circle cx="11" cy="11" r="7" />
@@ -205,7 +209,7 @@ export function SearchToolbar({
                     }
                   }
                 }}
-                placeholder="Search address, village, street, or cadastral code..."
+                placeholder="Village, street, or cadastral code..."
                 className={`w-full pl-9 pr-8 py-2 rounded-lg border border-[var(--border-strong)] ${
                   isExplore
                     ? 'bg-[var(--bg-subtle)] focus:bg-[var(--bg-surface)]'
@@ -312,9 +316,9 @@ export function SearchToolbar({
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+          <div className="flex w-full sm:w-auto items-center justify-between sm:justify-end gap-2 sm:gap-2.5 text-xs">
             {!isExplore && typeof resultCount === 'number' && (
-              <span className="text-xs text-[var(--text-muted)] tabular whitespace-nowrap">
+              <span className="hidden sm:inline text-xs text-[var(--text-muted)] tabular whitespace-nowrap">
                 {resultCount.toLocaleString('en-US').replace(/,/g, ' ')}{' '}
                 {resultCount === 1 ? 'listing' : 'listings'}
               </span>
@@ -326,7 +330,7 @@ export function SearchToolbar({
               id={`sort-${context}`}
               value={filters.sort}
               onChange={(e) => setFilters((cur) => ({ ...cur, sort: e.target.value as SortKey }))}
-              className="px-3 py-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-solid)] cursor-pointer"
+              className="flex-1 sm:flex-none min-w-0 max-w-[210px] px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-solid)] cursor-pointer"
             >
               <option value="newest">Sort: Newest</option>
               <option value="price_asc">Price: Low to high</option>
@@ -336,38 +340,64 @@ export function SearchToolbar({
             </select>
 
             {isExplore ? (
-              <div className="inline-flex rounded-lg bg-[var(--bg-muted)] p-0.5 border border-[var(--border-default)]">
-                <button
-                  type="button"
-                  onClick={() => onExploreMapOnly?.(false)}
-                  className={`px-3 py-1 rounded-md cursor-pointer ${
-                    !exploreMapOnly
-                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-sm'
-                      : 'text-[var(--text-secondary)]'
-                  }`}
-                >
-                  Split
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onExploreMapOnly?.(true)}
-                  className={`px-3 py-1 rounded-md cursor-pointer ${
-                    exploreMapOnly
-                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-sm'
-                      : 'text-[var(--text-secondary)]'
-                  }`}
-                >
-                  Full Map
-                </button>
-              </div>
+              <>
+                <div className="inline-flex lg:hidden rounded-lg bg-[var(--bg-surface)] p-0.5 border border-[var(--border-strong)] shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onMobileExploreView?.('map')}
+                    className={`px-3 py-1 rounded-md cursor-pointer transition-colors ${
+                      mobileExploreView !== 'list'
+                        ? 'bg-[var(--seg-active-bg)] text-[var(--seg-active-text)] font-medium'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    Map
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onMobileExploreView?.('list')}
+                    className={`px-3 py-1 rounded-md cursor-pointer transition-colors ${
+                      mobileExploreView === 'list'
+                        ? 'bg-[var(--seg-active-bg)] text-[var(--seg-active-text)] font-medium'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    List
+                  </button>
+                </div>
+                <div className="hidden lg:inline-flex rounded-lg bg-[var(--pill-track-bg)] p-0.5 border border-[var(--border-default)] shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onExploreMapOnly?.(false)}
+                    className={`px-3 py-1 rounded-md cursor-pointer transition-colors ${
+                      !exploreMapOnly
+                        ? 'bg-[var(--pill-knob-bg)] text-[var(--text-primary)] font-semibold shadow-sm'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    Split
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onExploreMapOnly?.(true)}
+                    className={`px-3 py-1 rounded-md cursor-pointer transition-colors ${
+                      exploreMapOnly
+                        ? 'bg-[var(--pill-knob-bg)] text-[var(--text-primary)] font-semibold shadow-sm'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    Full Map
+                  </button>
+                </div>
+              </>
             ) : (
-              <div className="inline-flex rounded-lg bg-[var(--bg-surface)] p-0.5 border border-[var(--border-strong)]">
+              <div className="inline-flex rounded-lg bg-[var(--bg-surface)] p-0.5 border border-[var(--border-strong)] shrink-0">
                 <button
                   type="button"
                   onClick={() => onListingsView?.('grid')}
-                  className={`px-3 py-1 rounded-md cursor-pointer ${
+                  className={`px-3 py-1 rounded-md cursor-pointer transition-colors ${
                     listingsView === 'grid'
-                      ? 'bg-[var(--btn-dark-bg)] text-[var(--btn-dark-text)] font-medium'
+                      ? 'bg-[var(--seg-active-bg)] text-[var(--seg-active-text)] font-medium'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
@@ -376,9 +406,9 @@ export function SearchToolbar({
                 <button
                   type="button"
                   onClick={() => onListingsView?.('table')}
-                  className={`px-3 py-1 rounded-md cursor-pointer ${
+                  className={`px-3 py-1 rounded-md cursor-pointer transition-colors ${
                     listingsView === 'table'
-                      ? 'bg-[var(--btn-dark-bg)] text-[var(--btn-dark-text)] font-medium'
+                      ? 'bg-[var(--seg-active-bg)] text-[var(--seg-active-text)] font-medium'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >

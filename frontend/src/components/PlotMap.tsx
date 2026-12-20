@@ -357,6 +357,15 @@ export function PlotMap({
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-left');
     mapRef.current = map;
 
+    const ro = new ResizeObserver(() => {
+      try {
+        map.resize();
+      } catch {
+        // ignore if map was torn down
+      }
+    });
+    ro.observe(containerRef.current);
+
     map.on('load', () => {
       readyRef.current = true;
 
@@ -536,7 +545,7 @@ export function PlotMap({
         source: 'clusters',
         paint: {
           'circle-color': '#1D63DC',
-          'circle-stroke-color': isDark ? '#0B1120' : '#FFFFFF',
+          'circle-stroke-color': isDark ? '#0E1013' : '#FFFFFF',
           'circle-stroke-width': 2,
           'circle-radius': ['interpolate', ['linear'], ['get', 'count'], 1, 16, 50, 22, 500, 30],
         },
@@ -675,6 +684,7 @@ export function PlotMap({
     });
 
     return () => {
+      ro.disconnect();
       try {
         const c = map.getCenter();
         viewRef.current = { center: [c.lng, c.lat], zoom: map.getZoom() };

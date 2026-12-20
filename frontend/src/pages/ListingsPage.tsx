@@ -94,8 +94,14 @@ export function ListingsPage() {
           </button>
         </div>
       ) : view === 'grid' ? (
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-8 py-8">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-7 gap-y-11">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-8 py-5 sm:py-8">
+          {!loading && total > 0 && (
+            <div className="sm:hidden text-xs text-[var(--text-muted)] pb-4 tabular">
+              {total.toLocaleString('en-US').replace(/,/g, ' ')}{' '}
+              {total === 1 ? 'listing' : 'listings'}
+            </div>
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-7 gap-y-8 sm:gap-y-11">
             {items.map((p) => {
               const savedFlag = isSaved(p.id);
               const loc = displayLocality(p);
@@ -120,7 +126,7 @@ export function ListingsPage() {
                       title={savedFlag ? 'Remove from Saved' : 'Save plot'}
                       className={`absolute top-2.5 right-2.5 w-8 h-8 rounded-full flex items-center justify-center shadow-sm cursor-pointer transition-colors ${
                         savedFlag
-                          ? 'bg-[var(--btn-dark-bg)] text-[var(--btn-dark-text)]'
+                          ? 'bg-[var(--bookmark-active-bg)] text-[var(--bookmark-active-text)]'
                           : 'bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
                       }`}
                     >
@@ -265,7 +271,7 @@ export function ListingsPage() {
                         title={savedFlag ? 'Remove from Saved' : 'Save plot'}
                         className={`inline-flex items-center justify-center w-8 h-8 rounded-full border cursor-pointer transition-colors ${
                           savedFlag
-                            ? 'bg-[var(--btn-dark-bg)] border-[var(--btn-dark-bg)] text-[var(--btn-dark-text)]'
+                            ? 'bg-[var(--bookmark-active-bg)] border-[var(--bookmark-active-bg)] text-[var(--bookmark-active-text)]'
                             : 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
                         }`}
                       >
@@ -313,7 +319,7 @@ export function ListingsPage() {
       <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-20">
         <Link
           to="/explore"
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[var(--btn-dark-bg)] hover:bg-[var(--btn-dark-hover)] text-[var(--btn-dark-text)] text-sm font-medium map-card-shadow whitespace-nowrap"
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[var(--floating-bg)] hover:bg-[var(--floating-hover)] text-[var(--floating-text)] border border-[var(--floating-border)] text-sm font-medium map-card-shadow whitespace-nowrap transition-colors"
         >
           <svg
             width="16"

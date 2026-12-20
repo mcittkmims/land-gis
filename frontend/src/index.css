@@ -36,6 +36,18 @@
   --btn-dark-bg: #0f172a;
   --btn-dark-hover: #1e293b;
   --btn-dark-text: #ffffff;
+  --btn-outline-border: #0f172a;
+  --seg-active-bg: #0f172a;
+  --seg-active-text: #ffffff;
+  --seg-active-border: #0f172a;
+  --pill-track-bg: #f1f5f9;
+  --pill-knob-bg: #ffffff;
+  --floating-bg: #0f172a;
+  --floating-hover: #1e293b;
+  --floating-text: #ffffff;
+  --floating-border: transparent;
+  --bookmark-active-bg: #0f172a;
+  --bookmark-active-text: #ffffff;
   --accent-solid: #1d63dc;
   --accent-solid-text: #ffffff;
   --divider-ink: #0f172a;
@@ -61,28 +73,28 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg-page: #0b1120;
-    --bg-canvas: #0f172a;
-    --bg-surface: #131d31;
-    --bg-subtle: #182338;
-    --bg-muted: #1e2b42;
-    --bg-thumb: #162033;
-    --bg-accent-soft: #172a4a;
-    --bg-accent-hover: #1e3a66;
-    --bg-danger-soft: #2c1519;
-    --bg-skeleton: #1e293b;
+    --bg-page: #0b0c0e;
+    --bg-canvas: #0f1115;
+    --bg-surface: #16181d;
+    --bg-subtle: #1c1f26;
+    --bg-muted: #232730;
+    --bg-thumb: #14161a;
+    --bg-accent-soft: rgba(59, 130, 246, 0.14);
+    --bg-accent-hover: rgba(59, 130, 246, 0.22);
+    --bg-danger-soft: rgba(239, 68, 68, 0.12);
+    --bg-skeleton: #1e2128;
 
-    --border-subtle: #1e293b;
-    --border-default: #223047;
-    --border-strong: #2d3e59;
-    --border-hover: #475c7a;
-    --border-accent: #2563eb;
-    --border-danger: #7f1d1d;
+    --border-subtle: rgba(255, 255, 255, 0.06);
+    --border-default: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --border-hover: rgba(255, 255, 255, 0.24);
+    --border-accent: rgba(96, 165, 250, 0.35);
+    --border-danger: rgba(248, 113, 113, 0.35);
 
-    --text-primary: #f1f5f9;
-    --text-body: #cbd5e1;
-    --text-secondary: #94a3b8;
-    --text-muted: #8496ae;
+    --text-primary: #f3f4f6;
+    --text-body: #d1d5db;
+    --text-secondary: #9ca3af;
+    --text-muted: #7c828e;
     --text-accent: #60a5fa;
     --text-accent-hover: #93c5fd;
     --text-positive: #4ade80;
@@ -90,30 +102,42 @@
     --text-danger: #f87171;
     --text-danger-deep: #fca5a5;
 
-    --btn-dark-bg: #f1f5f9;
-    --btn-dark-hover: #e2e8f0;
-    --btn-dark-text: #0b1120;
+    --btn-dark-bg: #eef0f4;
+    --btn-dark-hover: #ffffff;
+    --btn-dark-text: #0b0c0e;
+    --btn-outline-border: rgba(255, 255, 255, 0.22);
+    --seg-active-bg: #2a2f3a;
+    --seg-active-text: #f3f4f6;
+    --seg-active-border: rgba(255, 255, 255, 0.14);
+    --pill-track-bg: #101216;
+    --pill-knob-bg: #282d38;
+    --floating-bg: #1c1f26;
+    --floating-hover: #262a34;
+    --floating-text: #f3f4f6;
+    --floating-border: rgba(255, 255, 255, 0.16);
+    --bookmark-active-bg: #2563eb;
+    --bookmark-active-text: #ffffff;
     --accent-solid: #2563eb;
     --accent-solid-text: #ffffff;
-    --divider-ink: #475569;
+    --divider-ink: rgba(255, 255, 255, 0.22);
 
-    --chart-grid: #223047;
-    --chart-axis: #94a3b8;
-    --chart-guide: #475569;
+    --chart-grid: rgba(255, 255, 255, 0.08);
+    --chart-axis: #9ca3af;
+    --chart-guide: rgba(255, 255, 255, 0.22);
     --chart-stroke: #60a5fa;
-    --chart-dot-ring: #131d31;
-    --outline-bg: #131d31;
-    --outline-grid: #223047;
-    --logo-slate: #cbd5e1;
-    --logo-seams: #0b1120;
-    --approx-dot-bg: #134e4a;
+    --chart-dot-ring: #16181d;
+    --outline-bg: #14161a;
+    --outline-grid: rgba(255, 255, 255, 0.07);
+    --logo-slate: #d4d7de;
+    --logo-seams: #16181d;
+    --approx-dot-bg: rgba(20, 184, 166, 0.2);
     --approx-dot-border: #2dd4bf;
-    --polaroid-border: #223047;
-    --shadow-polaroid: 0 10px 28px rgba(0, 0, 0, 0.48), 0 1px 3px rgba(0, 0, 0, 0.36);
-    --shadow-polaroid-hover: 0 16px 38px rgba(0, 0, 0, 0.62);
-    --shadow-map-card: 0 12px 32px rgba(0, 0, 0, 0.52), 0 1px 3px rgba(0, 0, 0, 0.36);
-    --shadow-pill: 0 12px 34px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
-    --backdrop-bg: rgba(2, 6, 23, 0.68);
+    --polaroid-border: rgba(255, 255, 255, 0.1);
+    --shadow-polaroid: 0 12px 30px rgba(0, 0, 0, 0.52), 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-polaroid-hover: 0 18px 40px rgba(0, 0, 0, 0.65);
+    --shadow-map-card: 0 14px 36px rgba(0, 0, 0, 0.6), 0 1px 3px rgba(0, 0, 0, 0.45);
+    --shadow-pill: 0 14px 38px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.4);
+    --backdrop-bg: rgba(0, 0, 0, 0.72);
   }
 }
 
@@ -137,6 +161,7 @@ select option {
 .polaroid {
   background: var(--bg-surface);
   padding: 8px 8px 12px 8px;
+  border-radius: 4px;
   box-shadow: var(--shadow-polaroid);
   border: 1px solid var(--polaroid-border);
   transition: transform 180ms ease, box-shadow 180ms ease;
@@ -185,9 +210,18 @@ select option {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: -20px;
+  bottom: 0;
   height: 2px;
   background: var(--text-accent);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 .filter-backdrop {
@@ -211,35 +245,44 @@ input[type="number"]::-webkit-outer-spin-button {
   font-size: 11px;
 }
 
+@media (max-width: 639px) {
+  .explore-map-wrap .maplibregl-ctrl-bottom-left {
+    top: 4px;
+    bottom: auto;
+  }
+}
+
 @media (prefers-color-scheme: dark) {
   .maplibregl-ctrl-group {
-    background: #131d31;
-    border: 1px solid #2d3e59;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+    background: #16181d !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5) !important;
   }
 
   .maplibregl-ctrl-group button + button {
-    border-top-color: #223047;
+    border-top-color: rgba(255, 255, 255, 0.1) !important;
   }
 
   .maplibregl-ctrl-group button:hover {
-    background: #1e2b42;
+    background: #232730 !important;
   }
 
   .maplibregl-ctrl-icon {
     filter: invert(1) brightness(0.92);
   }
 
-  .maplibregl-ctrl-attrib {
-    background: rgba(19, 29, 49, 0.85);
-    color: #94a3b8;
+  .maplibregl-ctrl.maplibregl-ctrl-attrib,
+  .maplibregl-ctrl-attrib.maplibregl-compact {
+    background-color: rgba(22, 24, 29, 0.88) !important;
+    color: #9ca3af !important;
   }
 
-  .maplibregl-ctrl-attrib a {
-    color: #60a5fa;
+  .maplibregl-ctrl.maplibregl-ctrl-attrib a {
+    color: #9ca3af !important;
   }
 
   .maplibregl-ctrl-attrib-button {
-    filter: invert(1) brightness(0.9);
+    background-color: transparent !important;
+    filter: invert(1) brightness(0.85);
   }
 }

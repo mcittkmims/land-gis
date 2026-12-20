@@ -147,7 +147,7 @@ export function perM2Value(price: number | null | undefined, areaM2: number | nu
   if (price == null || areaM2 == null || !Number.isFinite(Number(price)) || !Number.isFinite(Number(areaM2)) || Number(areaM2) <= 0) {
     return null;
   }
-  return Math.round(Number(price) / Number(areaM2));
+  return Number(price) / Number(areaM2);
 }
 
 export function fmtPerM2(
@@ -157,7 +157,8 @@ export function fmtPerM2(
 ): string {
   const v = perM2Value(price, areaM2);
   if (v == null) return '—';
-  return `${fmtNum(v)}${currencyPerM2Unit(currency)}`;
+  const formatted = v > 0 && v < 1 ? v.toFixed(2) : fmtNum(v);
+  return `${formatted}${currencyPerM2Unit(currency)}`;
 }
 
 export function portalLabel(portal: string): string {

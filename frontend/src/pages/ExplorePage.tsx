@@ -34,6 +34,7 @@ export function ExplorePage() {
   const navigate = useNavigate();
 
   const [mapOnly, setMapOnly] = useState(false);
+  const [mobileView, setMobileView] = useState<'map' | 'list'>('map');
   const [mapBase, setMapBase] = useState<'vector' | 'ortho'>('vector');
   const [mapZoom, setMapZoom] = useState(10);
   const [zoomCmd, setZoomCmd] = useState<{ zoom: number; seq: number } | null>(null);
@@ -172,6 +173,7 @@ export function ExplorePage() {
             : 14.5;
       seqRef.current += 1;
       setFocusTarget({ lon: p.lon, lat: p.lat, zoom: focusZoom, seq: seqRef.current });
+      setMobileView('map');
     } else {
       navigate(`/plot/${p.id}`);
     }
@@ -190,11 +192,17 @@ export function ExplorePage() {
         context="explore"
         exploreMapOnly={mapOnly}
         onExploreMapOnly={setMapOnly}
+        mobileExploreView={mobileView}
+        onMobileExploreView={setMobileView}
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[600px]">
+      <div className="grid grid-cols-1 lg:grid-cols-12">
         {!mapOnly && (
-          <div className="lg:col-span-5 border-b lg:border-b-0 lg:border-r border-[var(--border-default)] bg-[var(--bg-subtle)] lg:max-h-[calc(100vh-132px)] overflow-y-auto p-4 space-y-3">
+          <div
+            className={`${
+              mobileView === 'list' ? 'block' : 'hidden'
+            } lg:block lg:col-span-5 lg:border-r border-[var(--border-default)] bg-[var(--bg-subtle)] lg:max-h-[calc(100vh-132px)] overflow-y-auto p-3.5 sm:p-4 space-y-2.5 sm:space-y-3`}
+          >
             <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)] px-1 tabular">
               <span>
                 {loading && items.length === 0
@@ -275,7 +283,10 @@ export function ExplorePage() {
                     <div className="flex items-center justify-between gap-2 text-xs pt-1">
                       <span className="text-[var(--text-secondary)] truncate tabular">
                         {p.area_m2 != null ? `${fmtNum(p.area_m2)} m²` : '—'}
-                        {p.area_original ? ` · ${p.area_original}` : ''} · {kindShort(p.location_kind, p.approx_radius_m)}
+                        {p.area_original && (
+                          <span className="hidden sm:inline">{` · ${p.area_original}`}</span>
+                        )}{' '}
+                        · {kindShort(p.location_kind, p.approx_radius_m)}
                       </span>
                       <button
                         type="button"
@@ -310,7 +321,11 @@ export function ExplorePage() {
           </div>
         )}
 
-        <div className={`${mapOnly ? 'lg:col-span-12' : 'lg:col-span-7'} relative`}>
+        <div
+          className={`explore-map-wrap ${mapOnly ? 'lg:col-span-12' : 'lg:col-span-7'} ${
+            mobileView === 'map' ? 'block' : 'hidden'
+          } lg:block relative`}
+        >
           <PlotMap
             baseMode={mapBase}
             filters={filters}
@@ -322,7 +337,7 @@ export function ExplorePage() {
             onSelectCluster={handleSelectCluster}
             onZoomChange={setMapZoom}
             onEmptyChange={setMapEmpty}
-            className="w-full h-[560px] lg:h-[calc(100vh-132px)] min-h-[560px]"
+            className="w-full h-[calc(100dvh-166px)] min-h-[420px] lg:h-[calc(100vh-132px)] lg:min-h-[560px]"
           />
 
           <div className="absolute top-3 left-3 hidden sm:flex items-center gap-3 px-3 py-1.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-sm text-xs text-[var(--text-secondary)]">
@@ -340,15 +355,15 @@ export function ExplorePage() {
             </span>
           </div>
 
-          <div className="absolute top-3 right-3 flex items-center gap-2 text-xs">
+          <div className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs">
             <div className="inline-flex rounded-full bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-sm p-0.5">
               <button
                 type="button"
                 onClick={() => setZoom(14)}
-                className={`px-3 py-1 rounded-full cursor-pointer ${
+                className={`px-2.5 sm:px-3 py-1 rounded-full cursor-pointer transition-colors ${
                   mapZoom >= 13
-                    ? 'bg-[var(--btn-dark-bg)] text-[var(--btn-dark-text)] font-medium'
-                    : 'text-[var(--text-secondary)]'
+                    ? 'bg-[var(--seg-active-bg)] text-[var(--seg-active-text)] font-medium'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 Parcels
@@ -356,10 +371,10 @@ export function ExplorePage() {
               <button
                 type="button"
                 onClick={() => setZoom(10)}
-                className={`px-3 py-1 rounded-full cursor-pointer ${
+                className={`px-2.5 sm:px-3 py-1 rounded-full cursor-pointer transition-colors ${
                   mapZoom < 13
-                    ? 'bg-[var(--btn-dark-bg)] text-[var(--btn-dark-text)] font-medium'
-                    : 'text-[var(--text-secondary)]'
+                    ? 'bg-[var(--seg-active-bg)] text-[var(--seg-active-text)] font-medium'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 Clusters
@@ -369,10 +384,10 @@ export function ExplorePage() {
               <button
                 type="button"
                 onClick={() => setMapBase('vector')}
-                className={`px-3 py-1 rounded-full cursor-pointer ${
+                className={`px-2.5 sm:px-3 py-1 rounded-full cursor-pointer transition-colors ${
                   mapBase === 'vector'
                     ? 'bg-[var(--accent-solid)] text-[var(--accent-solid-text)] font-medium'
-                    : 'text-[var(--text-secondary)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 Map
@@ -380,10 +395,10 @@ export function ExplorePage() {
               <button
                 type="button"
                 onClick={() => setMapBase('ortho')}
-                className={`px-3 py-1 rounded-full cursor-pointer ${
+                className={`px-2.5 sm:px-3 py-1 rounded-full cursor-pointer transition-colors ${
                   mapBase === 'ortho'
                     ? 'bg-[var(--accent-solid)] text-[var(--accent-solid-text)] font-medium'
-                    : 'text-[var(--text-secondary)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 Ortho
@@ -392,7 +407,7 @@ export function ExplorePage() {
           </div>
 
           {activePeek ? (
-            <div className="absolute bottom-4 left-4 right-4 sm:left-auto sm:right-4 sm:w-[368px] bg-[var(--bg-surface)] rounded-xl border border-[var(--border-strong)] map-card-shadow p-2.5 flex items-center gap-3">
+            <div className="absolute bottom-9 left-2.5 right-2.5 sm:left-auto sm:right-3 sm:w-[368px] bg-[var(--bg-surface)] rounded-xl border border-[var(--border-strong)] map-card-shadow p-2.5 flex items-center gap-3">
               <AerialParcelThumb
                 listing={activePeek.thumbListing}
                 width={160}
@@ -444,26 +459,26 @@ export function ExplorePage() {
                       </div>
                     )}
                   </div>
-                  {mapOnly && (
-                    <button
-                      type="button"
-                      onClick={() => toggleSave(activePeek.id)}
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border font-medium cursor-pointer whitespace-nowrap ${
-                        isSaved(activePeek.id)
-                          ? 'bg-[var(--btn-dark-bg)] border-[var(--btn-dark-bg)] text-[var(--btn-dark-text)]'
-                          : 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
-                      }`}
-                    >
-                      <BookmarkIcon filled={isSaved(activePeek.id)} size={12} />
-                      <span>{isSaved(activePeek.id) ? 'Saved' : 'Save'}</span>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => toggleSave(activePeek.id)}
+                    className={`${
+                      mapOnly ? 'inline-flex' : 'inline-flex lg:hidden'
+                    } items-center gap-1 px-2 py-0.5 rounded-lg border font-medium cursor-pointer whitespace-nowrap transition-colors ${
+                      isSaved(activePeek.id)
+                        ? 'bg-[var(--bookmark-active-bg)] border-[var(--bookmark-active-bg)] text-[var(--bookmark-active-text)]'
+                        : 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+                    }`}
+                  >
+                    <BookmarkIcon filled={isSaved(activePeek.id)} size={12} />
+                    <span>{isSaved(activePeek.id) ? 'Saved' : 'Save'}</span>
+                  </button>
                 </div>
               </div>
             </div>
           ) : (
             mapEmpty && (
-              <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-[var(--bg-surface)] rounded-full border border-[var(--border-strong)] map-card-shadow px-4 py-2 text-xs text-[var(--text-secondary)] whitespace-nowrap">
+              <div className="absolute bottom-9 left-1/2 -translate-x-1/2 bg-[var(--bg-surface)] rounded-full border border-[var(--border-strong)] map-card-shadow px-4 py-2 text-xs text-[var(--text-secondary)] whitespace-nowrap">
                 No mapped plots in this view
               </div>
             )

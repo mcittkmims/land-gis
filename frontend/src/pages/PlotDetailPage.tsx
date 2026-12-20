@@ -280,8 +280,8 @@ export function PlotDetailPage() {
       onClick={() => toggleSave(detail.id)}
       className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs sm:text-sm font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
         savedFlag
-          ? 'border-[var(--btn-dark-bg)] bg-[var(--btn-dark-bg)] text-[var(--btn-dark-text)]'
-          : 'border-[var(--btn-dark-bg)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+          ? 'border-[var(--bookmark-active-bg)] bg-[var(--bookmark-active-bg)] text-[var(--bookmark-active-text)]'
+          : 'border-[var(--btn-outline-border)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
       }`}
     >
       <BookmarkIcon filled={savedFlag} size={14} />
@@ -311,8 +311,8 @@ export function PlotDetailPage() {
   );
 
   return (
-    <div className="max-w-[1180px] mx-auto px-4 sm:px-8 pt-6 pb-16">
-      <div className="pb-6">
+    <div className="max-w-[1180px] mx-auto px-4 sm:px-8 pt-4 pb-12 sm:pt-6 sm:pb-16">
+      <div className="pb-4 sm:pb-6">
         <button
           type="button"
           onClick={() => navigate(prevBrowsePath || '/listings')}
@@ -344,7 +344,7 @@ export function PlotDetailPage() {
                     className="w-full h-full object-cover block"
                   />
                   {photos.length > 1 && (
-                    <div className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 bg-[var(--bg-surface)] rounded-lg px-2 py-1 shadow-sm text-xs text-[var(--text-primary)]">
+                    <div className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-lg px-2 py-1 shadow-sm text-xs text-[var(--text-primary)]">
                       <button
                         type="button"
                         onClick={() => setPhotoIdx((i) => (i - 1 + photos.length) % photos.length)}
@@ -438,7 +438,7 @@ export function PlotDetailPage() {
         </div>
       )}
 
-      <div className="mt-14 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14">
+      <div className="mt-10 sm:mt-14 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-14">
         <div className="lg:col-span-8">
           <PriceHistoryChart
             history={history}
@@ -513,7 +513,7 @@ export function PlotDetailPage() {
       </div>
 
       {detail.nearby.length > 0 && (
-        <section className="mt-16 space-y-5">
+        <section className="mt-12 sm:mt-16 space-y-5">
           <h2 className="text-base font-semibold text-[var(--text-primary)]">Nearby listings</h2>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-7 gap-y-8">
             {detail.nearby.map((n) => {

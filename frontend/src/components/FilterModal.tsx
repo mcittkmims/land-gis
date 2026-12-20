@@ -174,10 +174,10 @@ export function FilterModal() {
       key={val}
       type="button"
       onClick={() => switchCurrency(val)}
-      className={`px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer border ${
+      className={`px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer border transition-colors ${
         filters.currency === val
-          ? 'bg-[var(--btn-dark-bg)] border-[var(--btn-dark-bg)] text-[var(--btn-dark-text)]'
-          : 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-body)] hover:bg-[var(--bg-canvas)]'
+          ? 'bg-[var(--seg-active-bg)] border-[var(--seg-active-border)] text-[var(--seg-active-text)]'
+          : 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-body)] hover:bg-[var(--bg-subtle)]'
       }`}
     >
       {label}
@@ -351,13 +351,13 @@ export function FilterModal() {
           <section className="space-y-2.5 pt-4 border-t border-[var(--border-subtle)]">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-[var(--text-primary)]">Area range</h3>
-              <div className="inline-flex rounded-lg bg-[var(--bg-muted)] p-0.5 border border-[var(--border-default)] text-xs">
+              <div className="inline-flex rounded-lg bg-[var(--pill-track-bg)] p-0.5 border border-[var(--border-default)] text-xs">
                 <button
                   type="button"
                   onClick={() => switchAreaUnit('m2')}
                   className={`px-3 py-1 rounded-md cursor-pointer ${
                     filters.areaUnit === 'm2'
-                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-sm'
+                      ? 'bg-[var(--pill-knob-bg)] text-[var(--text-primary)] font-semibold shadow-sm'
                       : 'text-[var(--text-secondary)]'
                   }`}
                 >
@@ -368,7 +368,7 @@ export function FilterModal() {
                   onClick={() => switchAreaUnit('ari')}
                   className={`px-3 py-1 rounded-md cursor-pointer ${
                     filters.areaUnit === 'ari'
-                      ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-sm'
+                      ? 'bg-[var(--pill-knob-bg)] text-[var(--text-primary)] font-semibold shadow-sm'
                       : 'text-[var(--text-secondary)]'
                   }`}
                 >

@@ -59,5 +59,5 @@ export function KindDot({ kind }: { kind: LocationKind }) {
       <span className="inline-block w-2 h-2 rounded-full border border-dashed border-[var(--approx-dot-border)] bg-[var(--approx-dot-bg)] shrink-0" />
     );
   }
-  return <span className="inline-block w-2 h-2 rounded-full bg-[#94A3B8] shrink-0" />;
+  return <span className="inline-block w-2 h-2 rounded-full bg-[var(--text-muted)] shrink-0" />;
 }
