@@ -1,0 +1,215 @@
+{
+"12979": {
+"name": "Ivancea",
+"district": "Orhei",
+"prefixes": {
+"6440": 3
+},
+"codes": [
+"64402050333",
+"64402040084",
+"64403030136",
+"64403050042"
+]
+},
+"13087": {
+"name": "Pașcani",
+"district": "Hîncești",
+"prefixes": {
+"5354": 1
+},
+"codes": [
+"53541090250",
+"53541090427"
+]
+},
+"13915": {
+"name": "Colonița",
+"district": "Chișinău mun.",
+"prefixes": {
+"0149": 1
+},
+"codes": [
+"01491130186",
+"01491130203"
+]
+},
+"14031": {
+"name": "Cricova",
+"district": "Chișinău mun.",
+"prefixes": {
+"0155": 2
+},
+"codes": [
+"01552030402",
+"01552030403",
+"01552030404"
+]
+},
+"13501": {
+"name": "Răzeni",
+"district": "Ialoveni",
+"prefixes": {
+"5536": 1
+},
+"codes": [
+"55361030175"
+]
+},
+"13721": {
+"name": "Răuțel",
+"district": "Fălești",
+"prefixes": {
+"4370": 2
+},
+"codes": [
+"43701050159",
+"43701050163"
+]
+},
+"14027": {
+"name": "Orhei",
+"district": "Orhei",
+"prefixes": {
+"6415": 1
+},
+"codes": [
+"64151070052"
+]
+},
+"14243": {
+"name": "Nicoreni",
+"district": "Drochia",
+"prefixes": {
+"3625": 1
+},
+"codes": [
+"36252030383"
+]
+},
+"14010": {
+"name": "Grătiești",
+"district": "Chișinău mun.",
+"prefixes": {
+"0155": 1
+},
+"codes": [
+"01551050154",
+"01551050155"
+]
+},
+"14062": {
+"name": "Vadul lui Vodă",
+"district": "Chișinău mun.",
+"prefixes": {
+"3146": 1
+},
+"codes": [
+"31462020227"
+]
+},
+"12952": {
+"name": "Trușeni",
+"district": "Chișinău mun.",
+"prefixes": {
+"8039": 2
+},
+"codes": [
+"80391090647"
+]
+},
+"12919": {
+"name": "Ghidighici",
+"district": "Chișinău mun.",
+"prefixes": {
+"0124": 3
+},
+"codes": [
+"01241070189"
+]
+},
+"13917": {
+"name": "Durlești",
+"district": "Chișinău mun.",
+"prefixes": {
+"8039": 1,
+"0121": 1
+},
+"codes": [
+"80392210367",
+"01212080048"
+]
+},
+"13853": {
+"name": "Mitoc",
+"district": "Orhei",
+"prefixes": {
+"6449": 1
+},
+"codes": [
+"64491170069"
+]
+},
+"13930": {
+"name": "Străisteni",
+"district": "Chișinău mun.",
+"prefixes": {
+"5511": 1
+},
+"codes": [
+"55113170041"
+]
+},
+"13261": {
+"name": "Cioburciu",
+"district": "Ștefan-Vodă",
+"prefixes": {
+"8516": 1
+},
+"codes": [
+"85162010074"
+]
+},
+"14247": {
+"name": "Bălți",
+"district": "Bălți mun.",
+"prefixes": {
+"4370": 3
+},
+"codes": [
+"43701050159",
+"43701050163"
+]
+},
+"13939": {
+"name": "Suruceni",
+"district": "Ialoveni",
+"prefixes": {
+"5530": 1
+},
+"codes": [
+"55301040070"
+]
+},
+"13933": {
+"name": "Dumbrava",
+"district": "Chișinău mun.",
+"prefixes": {
+"8039": 1
+},
+"codes": [
+"80392150055"
+]
+},
+"14399": {
+"name": "Mereni",
+"district": "Anenii Noi",
+"prefixes": {
+"1034": 1
+},
+"codes": [
+"10341090137",
+"10341090138"
+]
+}
+}

@@ -1,0 +1,625 @@
+"""Integrate Parcel Finder v9 into the Land GIS PostgreSQL/PostGIS pipeline.
+
+Supports two modes:
+  - ``--text-only``: fast cadastral-number and GPS extraction from listing text
+    (zero photo downloads, zero OCR, zero LightGlue). Marks rows ``v9-text``.
+  - Full ``v9`` (default): downloads photos into a temporary directory, runs
+    macOS Vision OCR (``ocrbox``) when available, and executes the full v9
+    matching cascade (text, photo OCR, GPS, screenshot routes A/A2/B/G,
+    satellite route S, and learned DISK+LightGlue route L). Runs in fresh
+    subprocesses of ``--batch-size`` listings (default 15) so PyTorch MPS
+    memory resets cleanly between batches.
+
+Usage:
+  python -m pipeline.find_parcels --text-only [--limit N] [--force]
+  python -m pipeline.find_parcels [--limit N] [--batch-size 15] [--force]
+  python -m pipeline.find_parcels --ids 1,2,3 [--text-only] [--force]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.request
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
+
+from pipeline import config
+from pipeline.db import get_conn, transaction
+
+log = logging.getLogger(__name__)
+
+VALID_SALE_TYPES = ("whole", "several", "portion")
+USER_AGENT = "land-gis-pipeline/0.1"
+IMAGE_BASE_URL = "https://i.simpalsmedia.com/999.md/BoardImages/900x900/"
+BATCH_STATS_PREFIX = "BATCH_STATS:"
+
+_LISTING_SELECT_COLS = """
+    id,
+    title,
+    description,
+    photos,
+    area_m2,
+    ST_Y(pin_geom) AS lat,
+    ST_X(pin_geom) AS lon,
+    pin_zoom,
+    district,
+    commune,
+    locality
+"""
+
+
+def configure_pf_env() -> None:
+    """Set Parcel Finder environment defaults from pipeline.config."""
+    os.environ.setdefault("PF_ORTHO_LOCAL", "1")
+    os.environ.setdefault("PF_CACHE", str(config.ORTHO_CACHE_DIR))
+    os.environ.setdefault("PF_PARCELS_DB", str(config.PARCELS_SQLITE))
+    os.environ.setdefault("PF_L_PREFETCH", "2")
+
+
+def _load_pf2():
+    """Lazily configure env and import pipeline.parcel_finder.pf2."""
+    configure_pf_env()
+    from pipeline.parcel_finder import pf2 as pf2_mod  # noqa: WPS433
+
+    return pf2_mod
+
+
+def _resolve_ocrbox() -> Optional[str]:
+    """Locate an executable ocrbox binary, or return None if unavailable."""
+    candidates = [
+        os.environ.get("PF_OCRBOX"),
+        str(config.PARCEL_FINDER_DIR / "ocrbox"),
+        str(config.PROJECT_ROOT / "research" / "parcel_finder" / "ocrbox"),
+    ]
+    for path in candidates:
+        if path and os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
+    return None
+
+
+def build_ad_dict(row: Dict[str, Any], photo_files: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+    """Build a Parcel Finder v9 ``ad`` dict from a listing DB row.
+
+    Encodes ``title``, ``description``, and synthetic 999.md ``groups -> controls``
+    entries for feature IDs 7 (district), 8 (commune/locality), and 3 (pin) so
+    both ``pf2.text_codes`` and ``locality.py`` operate identically to ``eval2.py``.
+    """
+    lat = row.get("lat")
+    lon = row.get("lon")
+    pin_zoom = row.get("pin_zoom")
+    district = row.get("district")
+    commune = row.get("commune")
+    locality_name = row.get("locality")
+    area_m2 = row.get("area_m2")
+
+    pin = None
+    if lat is not None and lon is not None:
+        pin = {"lat": float(lat), "lon": float(lon), "zoom": pin_zoom}
+
+    controls: List[Dict[str, Any]] = []
+    if district:
+        controls.append({"feature": {"id": 7, "value": {"translated": district}}})
+    loc_label = commune or locality_name
+    if loc_label:
+        controls.append({"feature": {"id": 8, "value": {"translated": loc_label}}})
+    if pin is not None:
+        controls.append({"feature": {"id": 3, "value": pin}})
+
+    text_payload = {
+        "title": row.get("title") or "",
+        "description": row.get("description") or "",
+        "groups": [{"controls": controls}],
+    }
+    text_json = json.dumps(text_payload, ensure_ascii=False)
+
+    return {
+        "id": str(row["id"]),
+        "area": float(area_m2) if area_m2 is not None else None,
+        "pin": pin,
+        "locality": bool(commune or locality_name),
+        "text": text_json,
+        "files": list(photo_files or []),
+    }
+
+
+def classify_matches(
+    found: Dict[str, Iterable[str]],
+    ad_area: Optional[float],
+    parcel_areas: Optional[Dict[str, Optional[float]]] = None,
+) -> List[Dict[str, str]]:
+    """Convert ``{cadastral_code: [method_tags]}`` to DB-ready match dicts.
+
+    Guarantees ``sale_type`` is in ``{'whole', 'several', 'portion'}`` and
+    ``method`` is non-empty and at most 32 characters.
+    """
+    if not found:
+        return []
+
+    parcel_areas = parcel_areas or {}
+    ad_area_f = float(ad_area) if ad_area is not None else None
+    results: List[Dict[str, str]] = []
+
+    for code in sorted(found):
+        tags = list(found[code])
+        prefixes = sorted({t.split(":")[0] for t in tags if t})
+        method = ",".join(prefixes)[:32] if prefixes else "unknown"
+
+        if len(found) > 1 or any(
+            t.endswith(":several") or t.endswith(":part-of-several") for t in tags
+        ):
+            sale_type = "several"
+        elif any(t.endswith(":portion") for t in tags):
+            sale_type = "portion"
+        elif (
+            len(found) == 1
+            and ad_area_f is not None
+            and ad_area_f > 0
+            and parcel_areas.get(code) is not None
+            and float(parcel_areas[code]) > 0  # type: ignore[arg-type]
+            and float(parcel_areas[code]) > max(1.15 * ad_area_f, ad_area_f + 100.0)  # type: ignore[arg-type]
+        ):
+            sale_type = "portion"
+        else:
+            sale_type = "whole"
+
+        results.append(
+            {
+                "cadastral_code": code,
+                "method": method,
+                "sale_type": sale_type,
+            }
+        )
+
+    return results
+
+
+def find_text_and_gps_only(ad: Dict[str, Any], pf2_mod: Any) -> Dict[str, List[str]]:
+    """Extract parcel matches strictly from listing text and GPS coordinates."""
+    found: Dict[str, set] = {}
+    text = ad.get("text", "")
+    codes = pf2_mod.text_codes(text)
+    if codes:
+        for code in pf2_mod.parcel_info(codes):
+            found.setdefault(code, set()).add("text")
+
+    for code, kind in pf2_mod.gps_codes(ad, [text]):
+        found.setdefault(code, set()).add("GPS:" + kind)
+
+    return {code: sorted(tags) for code, tags in found.items()}
+
+
+def _photo_url(entry: str) -> Optional[str]:
+    entry = (entry or "").strip()
+    if not entry:
+        return None
+    if entry.startswith("http://") or entry.startswith("https://"):
+        return entry
+    return IMAGE_BASE_URL + entry
+
+
+def download_photos(
+    photo_urls: Optional[Sequence[str]],
+    dest_dir: str,
+    listing_id: Any,
+    max_photos: int = 12,
+    timeout: int = 20,
+) -> List[str]:
+    """Download up to ``max_photos`` listing images to ``dest_dir``."""
+    if not photo_urls:
+        return []
+    os.makedirs(dest_dir, exist_ok=True)
+    saved: List[str] = []
+    for idx, raw_url in enumerate(photo_urls[:max_photos]):
+        url = _photo_url(raw_url)
+        if not url:
+            continue
+        ext = os.path.splitext(url.split("?")[0])[1].lower()
+        if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+            ext = ".jpg"
+        dest_path = os.path.join(dest_dir, f"{listing_id}_{idx:02d}{ext}")
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = resp.read()
+            if data:
+                with open(dest_path, "wb") as fh:
+                    fh.write(data)
+                saved.append(dest_path)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Photo download failed for listing %s (%s): %s", listing_id, url, exc)
+    return saved
+
+
+def run_ocr(photo_paths: Sequence[str], batch_size: int = 40) -> Dict[str, List[Dict[str, Any]]]:
+    """Run ``ocrbox`` on ``photo_paths`` in batches and return ``{basename: items}``."""
+    if not photo_paths:
+        return {}
+    ocrbox = _resolve_ocrbox()
+    if not ocrbox:
+        log.warning("No executable ocrbox binary found; skipping OCR.")
+        return {}
+
+    ocr: Dict[str, List[Dict[str, Any]]] = {}
+    paths = list(photo_paths)
+    for idx in range(0, len(paths), batch_size):
+        chunk = paths[idx : idx + batch_size]
+        try:
+            proc = subprocess.run(
+                [ocrbox] + chunk,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("ocrbox invocation failed: %s", exc)
+            continue
+        if proc.returncode != 0 and proc.stderr:
+            log.warning("ocrbox exited %s: %s", proc.returncode, proc.stderr.strip()[:300])
+        for line in proc.stdout.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                obj = json.loads(line)
+                ocr[os.path.basename(obj["path"])] = obj.get("items", [])
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Failed to parse ocrbox line: %s", exc)
+    return ocr
+
+
+def _default_ensure_parcels():
+    try:
+        from pipeline.load_parcels import ensure_parcels_loaded  # noqa: WPS433
+
+        return ensure_parcels_loaded
+    except ImportError:
+        log.warning("pipeline.load_parcels.ensure_parcels_loaded not available; checking parcel table directly.")
+        return None
+
+
+def save_result(
+    conn: Any,
+    listing_id: Any,
+    matches: Sequence[Dict[str, str]],
+    has_pin: bool,
+    finder_version: str,
+    ensure_parcels_fn: Optional[Callable[[Any, Sequence[str]], Any]] = None,
+) -> int:
+    """Persist parcel matches and update listing location metadata atomically.
+
+    Returns the number of valid ``listing_parcel`` rows written.
+    """
+    codes = [m["cadastral_code"] for m in matches]
+    if codes:
+        loader = ensure_parcels_fn if ensure_parcels_fn is not None else _default_ensure_parcels()
+        if loader is not None:
+            loader(conn, codes)
+
+    with transaction(conn):
+        cur = conn.cursor()
+        existing_codes = set()
+        if codes:
+            cur.execute(
+                "SELECT cadastral_code FROM parcel WHERE cadastral_code = ANY(%s)",
+                (codes,),
+            )
+            existing_codes = {r[0] for r in cur.fetchall()}
+
+        missing = [c for c in codes if c not in existing_codes]
+        if missing:
+            log.warning(
+                "Listing %s: skipping %d parcel code(s) missing from parcel table: %s",
+                listing_id,
+                len(missing),
+                ", ".join(sorted(set(missing))),
+            )
+
+        valid_matches = [m for m in matches if m["cadastral_code"] in existing_codes]
+
+        cur.execute(
+            "DELETE FROM listing_parcel WHERE listing_id = %s AND method <> 'duplicate_group'",
+            (listing_id,),
+        )
+
+        for match in valid_matches:
+            cur.execute(
+                """
+                INSERT INTO listing_parcel (
+                    listing_id, cadastral_code, method, sale_type, finder_version, matched_at
+                )
+                VALUES (%s, %s, %s, %s, %s, NOW())
+                ON CONFLICT (listing_id, cadastral_code) DO UPDATE SET
+                    method = EXCLUDED.method,
+                    sale_type = EXCLUDED.sale_type,
+                    finder_version = EXCLUDED.finder_version,
+                    matched_at = NOW()
+                """,
+                (
+                    listing_id,
+                    match["cadastral_code"],
+                    match["method"],
+                    match["sale_type"],
+                    finder_version,
+                ),
+            )
+
+        if valid_matches and all(m["sale_type"] == "portion" for m in valid_matches):
+            location_kind = "portion"
+        elif valid_matches:
+            location_kind = "exact_parcel"
+        elif has_pin:
+            location_kind = "approximate"
+        else:
+            location_kind = "village"
+
+        cur.execute(
+            """
+            UPDATE listing
+            SET location_kind = %s,
+                finder_version = %s,
+                finder_checked_at = NOW()
+            WHERE id = %s
+            """,
+            (location_kind, finder_version, listing_id),
+        )
+        cur.close()
+
+    return len(valid_matches)
+
+
+def _select_target_ids(
+    conn: Any,
+    limit: Optional[int] = None,
+    ids: Optional[Sequence[int]] = None,
+    text_only: bool = False,
+    force: bool = False,
+) -> List[int]:
+    params: List[Any] = []
+    if ids is not None:
+        sql = "SELECT id FROM listing WHERE id = ANY(%s) ORDER BY id"
+        params.append(list(ids))
+    elif text_only:
+        if force:
+            sql = "SELECT id FROM listing WHERE active = TRUE ORDER BY id"
+        else:
+            sql = "SELECT id FROM listing WHERE active = TRUE AND finder_version IS NULL ORDER BY id"
+    else:
+        if force:
+            sql = "SELECT id FROM listing WHERE active = TRUE ORDER BY id"
+        else:
+            sql = (
+                "SELECT id FROM listing "
+                "WHERE active = TRUE AND (finder_version IS NULL OR finder_version <> %s) "
+                "ORDER BY id"
+            )
+            params.append(config.FINDER_VERSION)
+
+    if limit is not None:
+        sql += " LIMIT %s"
+        params.append(int(limit))
+
+    with conn.cursor() as cur:
+        cur.execute(sql, tuple(params))
+        return [r[0] for r in cur.fetchall()]
+
+
+def _fetch_listings_by_ids(conn: Any, ids: Sequence[int]) -> List[Dict[str, Any]]:
+    if not ids:
+        return []
+    sql = f"SELECT {_LISTING_SELECT_COLS} FROM listing WHERE id = ANY(%s) ORDER BY id"
+    with conn.cursor() as cur:
+        cur.execute(sql, (list(ids),))
+        col_names = [desc[0] for desc in cur.description]
+        return [dict(zip(col_names, row)) for row in cur.fetchall()]
+
+
+def _process_batch(
+    conn: Any,
+    ids: Sequence[int],
+    text_only: bool,
+    finder_version: str,
+) -> Dict[str, int]:
+    stats = {"processed": 0, "matched": 0, "unmatched": 0, "parcels_written": 0, "errors": 0}
+    if not ids:
+        return stats
+
+    pf2_mod = _load_pf2()
+    rows = _fetch_listings_by_ids(conn, ids)
+    tmp_ctx = None if text_only else tempfile.TemporaryDirectory(prefix="landgis_pf_")
+    tmp_dir = tmp_ctx.name if tmp_ctx is not None else None
+
+    try:
+        for row in rows:
+            listing_id = row["id"]
+            try:
+                ad = build_ad_dict(row)
+                if text_only:
+                    found = find_text_and_gps_only(ad, pf2_mod)
+                else:
+                    photos_raw = row.get("photos")
+                    if isinstance(photos_raw, str):
+                        try:
+                            photos_raw = json.loads(photos_raw)
+                        except ValueError:
+                            photos_raw = []
+                    photo_dir = os.path.join(tmp_dir, str(listing_id))  # type: ignore[arg-type]
+                    photo_paths = download_photos(photos_raw, photo_dir, listing_id)
+                    ocr = run_ocr(photo_paths)
+                    ad["files"] = photo_paths
+                    found = pf2_mod.find_parcels(ad, ocr)
+                    if os.path.isdir(photo_dir):
+                        shutil.rmtree(photo_dir, ignore_errors=True)
+
+                parcel_areas = pf2_mod.parcel_info(list(found)) if found else {}
+                matches = classify_matches(found, ad["area"], parcel_areas)
+                written = save_result(
+                    conn,
+                    listing_id,
+                    matches,
+                    has_pin=(ad["pin"] is not None),
+                    finder_version=finder_version,
+                )
+                stats["processed"] += 1
+                if written > 0:
+                    stats["matched"] += 1
+                    stats["parcels_written"] += written
+                else:
+                    stats["unmatched"] += 1
+            except Exception as exc:  # noqa: BLE001
+                log.exception("Failed processing listing %s: %s", listing_id, exc)
+                stats["errors"] += 1
+    finally:
+        if tmp_ctx is not None:
+            tmp_ctx.cleanup()
+
+    return stats
+
+
+def _run_subprocess_batches(
+    target_ids: Sequence[int],
+    batch_size: int,
+    force: bool,
+) -> Dict[str, int]:
+    """Run full v9 in fresh subprocesses so PyTorch MPS memory resets each batch."""
+    configure_pf_env()
+    totals = {"processed": 0, "matched": 0, "unmatched": 0, "parcels_written": 0, "errors": 0}
+    env = os.environ.copy()
+
+    for idx in range(0, len(target_ids), batch_size):
+        chunk = list(target_ids[idx : idx + batch_size])
+        cmd = [
+            sys.executable,
+            "-m",
+            "pipeline.find_parcels",
+            "--worker-batch",
+            "--ids",
+            ",".join(str(i) for i in chunk),
+        ]
+        if force:
+            cmd.append("--force")
+
+        log.info(
+            "Running parcel finder batch %d-%d of %d (%d listings)",
+            idx + 1,
+            idx + len(chunk),
+            len(target_ids),
+            len(chunk),
+        )
+        proc = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
+        if proc.stderr:
+            sys.stderr.write(proc.stderr)
+        batch_stats = None
+        for line in proc.stdout.splitlines():
+            if line.startswith(BATCH_STATS_PREFIX):
+                try:
+                    batch_stats = json.loads(line[len(BATCH_STATS_PREFIX) :])
+                except ValueError:
+                    pass
+            else:
+                print(line, flush=True)
+
+        if proc.returncode != 0:
+            log.error("Batch starting at index %d failed with exit code %d", idx, proc.returncode)
+            totals["errors"] += len(chunk) - (batch_stats.get("processed", 0) if batch_stats else 0)
+        elif batch_stats:
+            for key in totals:
+                totals[key] += int(batch_stats.get(key, 0))
+        else:
+            totals["errors"] += len(chunk)
+
+    return totals
+
+
+def run_find_parcels(
+    limit: Optional[int] = None,
+    ids: Optional[Sequence[int]] = None,
+    text_only: bool = False,
+    batch_size: int = 15,
+    force: bool = False,
+    worker_batch: bool = False,
+) -> Dict[str, int]:
+    """Run Parcel Finder v9 across selected listings and return summary stats."""
+    configure_pf_env()
+    finder_version = f"{config.FINDER_VERSION}-text" if text_only else config.FINDER_VERSION
+
+    conn = get_conn()
+    try:
+        target_ids = _select_target_ids(
+            conn,
+            limit=limit,
+            ids=ids,
+            text_only=text_only,
+            force=force,
+        )
+    finally:
+        conn.close()
+
+    if not target_ids:
+        log.info("No listings selected for parcel finding (text_only=%s).", text_only)
+        return {"processed": 0, "matched": 0, "unmatched": 0, "parcels_written": 0, "errors": 0}
+
+    if not text_only and not worker_batch and len(target_ids) > batch_size:
+        return _run_subprocess_batches(target_ids, batch_size=batch_size, force=force)
+
+    conn = get_conn()
+    try:
+        return _process_batch(
+            conn,
+            target_ids,
+            text_only=text_only,
+            finder_version=finder_version,
+        )
+    finally:
+        conn.close()
+
+
+def _parse_ids(raw: Optional[str]) -> Optional[List[int]]:
+    if not raw:
+        return None
+    out: List[int] = []
+    for part in raw.split(","):
+        part = part.strip()
+        if part:
+            out.append(int(part))
+    return out
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="Run Parcel Finder v9 against listings in Postgres.")
+    parser.add_argument("--limit", type=int, default=None, help="Maximum number of listings to process.")
+    parser.add_argument("--ids", type=str, default=None, help="Comma-separated listing IDs.")
+    parser.add_argument("--text-only", action="store_true", help="Only match text cadastral numbers and GPS.")
+    parser.add_argument("--batch-size", type=int, default=15, help="Listings per subprocess batch in full mode.")
+    parser.add_argument("--force", action="store_true", help="Re-process listings even if already checked.")
+    parser.add_argument("--worker-batch", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+
+    stats = run_find_parcels(
+        limit=args.limit,
+        ids=_parse_ids(args.ids),
+        text_only=args.text_only,
+        batch_size=max(1, args.batch_size),
+        force=args.force,
+        worker_batch=args.worker_batch,
+    )
+
+    if args.worker_batch:
+        print(BATCH_STATS_PREFIX + json.dumps(stats), flush=True)
+    else:
+        print(json.dumps(stats, indent=2), flush=True)
+    return 0 if stats["errors"] == 0 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
