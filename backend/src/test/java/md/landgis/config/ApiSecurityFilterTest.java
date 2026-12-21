@@ -21,6 +21,8 @@ class ApiSecurityFilterTest {
                 proxyToken,
                 true,
                 rateLimitPerMinute,
+                200,
+                45,
                 true
         );
     }
