@@ -6,6 +6,8 @@ import type {
   ListingDetail,
   ListingFacets,
   ListingsResponse,
+  MapBounds,
+  MapBoundsResponse,
   MapResponse,
   SuggestionItem,
 } from './types';
@@ -98,7 +100,13 @@ export function fetchFacets(signal?: AbortSignal): Promise<ListingFacets> {
 
 export async function fetchListings(
   filters: FilterState,
-  opts: { page?: number; size?: number; savedIds?: number[]; signal?: AbortSignal } = {}
+  opts: {
+    page?: number;
+    size?: number;
+    savedIds?: number[];
+    bounds?: MapBounds | null;
+    signal?: AbortSignal;
+  } = {}
 ): Promise<ListingsResponse> {
   const params = new URLSearchParams();
   const page = opts.page ?? 0;
@@ -106,6 +114,13 @@ export async function fetchListings(
   params.set('page', String(page));
   params.set('size', String(size));
   params.set('sort', filters.sort);
+
+  if (opts.bounds) {
+    params.set('minLon', opts.bounds.minLon.toFixed(5));
+    params.set('minLat', opts.bounds.minLat.toFixed(5));
+    params.set('maxLon', opts.bounds.maxLon.toFixed(5));
+    params.set('maxLat', opts.bounds.maxLat.toFixed(5));
+  }
 
   const ok = appendFilterParams(params, filters, opts.savedIds);
   if (!ok) {
@@ -137,7 +152,7 @@ export function fetchListingDetail(id: number, signal?: AbortSignal): Promise<Li
 }
 
 export async function fetchMap(
-  bounds: { minLon: number; minLat: number; maxLon: number; maxLat: number },
+  bounds: MapBounds,
   zoom: number,
   filters: FilterState,
   opts: { savedIds?: number[]; signal?: AbortSignal } = {}
@@ -154,6 +169,18 @@ export async function fetchMap(
     return zoom < 13 ? { mode: 'clusters', clusters: [] } : { mode: 'features', features: [] };
   }
   return getJson<MapResponse>(`/api/map?${params.toString()}`, opts.signal);
+}
+
+export async function fetchMapBounds(
+  filters: FilterState,
+  opts: { savedIds?: number[]; signal?: AbortSignal } = {}
+): Promise<MapBoundsResponse> {
+  const params = new URLSearchParams();
+  const ok = appendFilterParams(params, filters, opts.savedIds);
+  if (!ok) {
+    return { count: 0, minLon: null, minLat: null, maxLon: null, maxLat: null };
+  }
+  return getJson<MapBoundsResponse>(`/api/map/bounds?${params.toString()}`, opts.signal);
 }
 
 export async function fetchSuggestions(

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { fetchListings } from '../api';
+import { fetchListings, fetchMapBounds } from '../api';
 import { AerialParcelThumb, type AerialParcelInput } from '../components/AerialParcelThumb';
 import { BookmarkIcon } from '../components/BrandLogo';
 import { PlotMap } from '../components/PlotMap';
@@ -17,7 +17,7 @@ import {
   kindShort,
 } from '../format';
 import { useSavedStore } from '../savedStore';
-import type { ListingSummary, MapFeature } from '../types';
+import type { ListingSummary, MapBounds, MapFeature } from '../types';
 
 interface SelectedPeek {
   id: number;
@@ -29,7 +29,7 @@ interface SelectedPeek {
 }
 
 export function ExplorePage() {
-  const { filters, resetFilters, setPrevBrowsePath, rates } = useFilters();
+  const { filters, resetFilters, activeFilterCount, setPrevBrowsePath, rates } = useFilters();
   const { saved, isSaved, toggleSave } = useSavedStore();
   const navigate = useNavigate();
 
@@ -37,8 +37,10 @@ export function ExplorePage() {
   const [mobileView, setMobileView] = useState<'map' | 'list'>('map');
   const [mapBase, setMapBase] = useState<'vector' | 'ortho'>('vector');
   const [mapZoom, setMapZoom] = useState(10);
+  const [mapBounds, setMapBounds] = useState<MapBounds | null>(null);
   const [zoomCmd, setZoomCmd] = useState<{ zoom: number; seq: number } | null>(null);
   const [focusTarget, setFocusTarget] = useState<{ lon: number; lat: number; zoom?: number; seq: number } | null>(null);
+  const [fitBoundsCmd, setFitBoundsCmd] = useState<{ bounds: MapBounds; seq: number } | null>(null);
   const seqRef = useRef(0);
 
   const [items, setItems] = useState<ListingSummary[]>([]);
@@ -55,17 +57,86 @@ export function ExplorePage() {
   const savedIds = useMemo(() => saved.map((s) => s.id), [saved]);
   const savedKey = filters.savedOnly ? savedIds.join(',') : '';
 
+  const boundsKey = mapBounds
+    ? `${mapBounds.minLon.toFixed(4)},${mapBounds.minLat.toFixed(4)},${mapBounds.maxLon.toFixed(4)},${mapBounds.maxLat.toFixed(4)}`
+    : '';
+
+  const handleBoundsChange = useCallback((next: MapBounds) => {
+    setMapBounds((prev) => {
+      if (
+        prev &&
+        prev.minLon.toFixed(4) === next.minLon.toFixed(4) &&
+        prev.minLat.toFixed(4) === next.minLat.toFixed(4) &&
+        prev.maxLon.toFixed(4) === next.maxLon.toFixed(4) &&
+        prev.maxLat.toFixed(4) === next.maxLat.toFixed(4)
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, []);
+
   useEffect(() => {
     setPrevBrowsePath('/explore');
   }, [setPrevBrowsePath]);
 
+  // Auto-fit map when the user filters by search text, district, commune, or Saved only
+  const placeIntentKey = `${filters.q.trim()}|${filters.district.trim()}|${filters.commune.trim()}|${
+    filters.savedOnly ? savedKey : ''
+  }`;
   useEffect(() => {
+    const hasPlaceIntent =
+      Boolean(filters.q.trim()) ||
+      Boolean(filters.district.trim()) ||
+      Boolean(filters.commune.trim()) ||
+      filters.savedOnly;
+    if (!hasPlaceIntent) return;
+
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => {
+      fetchMapBounds(filters, { savedIds, signal: ctrl.signal })
+        .then((res) => {
+          if (
+            ctrl.signal.aborted ||
+            res.count <= 0 ||
+            res.minLon == null ||
+            res.minLat == null ||
+            res.maxLon == null ||
+            res.maxLat == null
+          ) {
+            return;
+          }
+          seqRef.current += 1;
+          setFitBoundsCmd({
+            bounds: {
+              minLon: res.minLon,
+              minLat: res.minLat,
+              maxLon: res.maxLon,
+              maxLat: res.maxLat,
+            },
+            seq: seqRef.current,
+          });
+        })
+        .catch(() => {});
+    }, 320);
+    return () => {
+      window.clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [placeIntentKey]);
+
+  useEffect(() => {
+    if (!mapBounds) return;
     const ctrl = new AbortController();
     setLoading(true);
     setError(null);
-    setClusterStack([]);
-    setClusterIdx(0);
-    fetchListings(filters, { page: 0, size: 24, savedIds, signal: ctrl.signal })
+    fetchListings(filters, {
+      page: 0,
+      size: 24,
+      savedIds,
+      bounds: mapBounds,
+      signal: ctrl.signal,
+    })
       .then((res) => {
         setItems(res.items);
         setTotal(res.total);
@@ -83,11 +154,17 @@ export function ExplorePage() {
         if (!ctrl.signal.aborted) setLoading(false);
       });
     return () => ctrl.abort();
+  }, [filters, savedKey, boundsKey]);
+
+  useEffect(() => {
+    setClusterStack([]);
+    setClusterIdx(0);
   }, [filters, savedKey]);
 
   const loadMore = () => {
+    if (!mapBounds) return;
     const nextPage = page + 1;
-    fetchListings(filters, { page: nextPage, size: 24, savedIds })
+    fetchListings(filters, { page: nextPage, size: 24, savedIds, bounds: mapBounds })
       .then((res) => {
         setItems((cur) => {
           const seen = new Set(cur.map((x) => x.id));
@@ -205,10 +282,15 @@ export function ExplorePage() {
           >
             <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)] px-1 tabular">
               <span>
-                {loading && items.length === 0
+                {!mapBounds || (loading && items.length === 0)
                   ? 'Loading…'
-                  : `${total.toLocaleString('en-US').replace(/,/g, ' ')} ${total === 1 ? 'listing' : 'listings'}`}
+                  : `${total.toLocaleString('en-US').replace(/,/g, ' ')} ${
+                      total === 1 ? 'listing' : 'listings'
+                    } in map area`}
               </span>
+              {loading && items.length > 0 && (
+                <span className="text-[11px] text-[var(--text-muted)]">Updating…</span>
+              )}
             </div>
 
             {error && (
@@ -217,19 +299,32 @@ export function ExplorePage() {
               </div>
             )}
 
-            {!loading && items.length === 0 && !error && (
+            {mapBounds && !loading && items.length === 0 && !error && (
               <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] p-8 text-center space-y-3">
                 <div className="text-sm font-semibold text-[var(--text-primary)]">
-                  No plots match these filters
+                  No mapped plots in this area
                 </div>
-                <p className="text-xs text-[var(--text-secondary)]">Try adjusting your filters or search.</p>
-                <button
-                  type="button"
-                  onClick={() => resetFilters(true)}
-                  className="px-4 py-2 rounded-lg bg-[var(--btn-dark-bg)] hover:bg-[var(--btn-dark-hover)] text-[var(--btn-dark-text)] text-xs font-semibold cursor-pointer"
-                >
-                  Clear filters
-                </button>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Pan or zoom out on the map, or adjust your filters.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setZoom(Math.max(8, mapZoom - 2))}
+                    className="px-4 py-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] text-xs font-semibold cursor-pointer"
+                  >
+                    Zoom out
+                  </button>
+                  {activeFilterCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => resetFilters(true)}
+                      className="px-4 py-2 rounded-lg bg-[var(--btn-dark-bg)] hover:bg-[var(--btn-dark-hover)] text-[var(--btn-dark-text)] text-xs font-semibold cursor-pointer"
+                    >
+                      Clear filters
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 
@@ -332,10 +427,12 @@ export function ExplorePage() {
             savedIds={filters.savedOnly ? savedIds : undefined}
             selectedId={selectedId}
             focusTarget={focusTarget}
+            fitBoundsCommand={fitBoundsCmd}
             zoomCommand={zoomCmd}
             onSelectFeature={handleSelectFeature}
             onSelectCluster={handleSelectCluster}
             onZoomChange={setMapZoom}
+            onBoundsChange={handleBoundsChange}
             onEmptyChange={setMapEmpty}
             className="w-full h-[calc(100dvh-166px)] min-h-[420px] lg:h-[calc(100vh-132px)] lg:min-h-[560px]"
           />

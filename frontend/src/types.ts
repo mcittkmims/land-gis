@@ -214,6 +214,21 @@ export interface MapFeature {
   geojson: string;
 }
 
+export interface MapBounds {
+  minLon: number;
+  minLat: number;
+  maxLon: number;
+  maxLat: number;
+}
+
+export interface MapBoundsResponse {
+  count: number;
+  minLon: number | null;
+  minLat: number | null;
+  maxLon: number | null;
+  maxLat: number | null;
+}
+
 export interface MapResponse {
   mode: 'clusters' | 'features';
   clusters?: MapCluster[];

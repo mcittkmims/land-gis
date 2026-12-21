@@ -8,7 +8,7 @@ import {
   parseGeoJson,
   type GeoJsonGeom,
 } from '../geo';
-import type { FilterState, LocationKind, MapFeature } from '../types';
+import type { FilterState, LocationKind, MapBounds, MapFeature } from '../types';
 
 export interface SinglePlotSpec {
   id: number;
@@ -27,10 +27,12 @@ interface PlotMapProps {
   savedIds?: number[];
   selectedId?: number | null;
   focusTarget?: { lon: number; lat: number; zoom?: number; seq: number } | null;
+  fitBoundsCommand?: { bounds: MapBounds; seq: number } | null;
   zoomCommand?: { zoom: number; seq: number } | null;
   onSelectFeature?: (feature: MapFeature) => void;
   onSelectCluster?: (features: MapFeature[]) => void;
   onZoomChange?: (zoom: number) => void;
+  onBoundsChange?: (bounds: MapBounds) => void;
   onEmptyChange?: (empty: boolean) => void;
   // Single plot mode (Plot Detail Aerial & Map tabs)
   singlePlot?: SinglePlotSpec;
@@ -61,10 +63,12 @@ export function PlotMap({
   savedIds,
   selectedId,
   focusTarget,
+  fitBoundsCommand,
   zoomCommand,
   onSelectFeature,
   onSelectCluster,
   onZoomChange,
+  onBoundsChange,
   onEmptyChange,
   singlePlot,
 }: PlotMapProps) {
@@ -81,7 +85,9 @@ export function PlotMap({
   const onSelectRef = useRef(onSelectFeature);
   const onSelectClusterRef = useRef(onSelectCluster);
   const onZoomRef = useRef(onZoomChange);
+  const onBoundsRef = useRef(onBoundsChange);
   const onEmptyRef = useRef(onEmptyChange);
+  const pendingFitRef = useRef<{ bounds: MapBounds; seq: number } | null>(null);
   const singlePlotRef = useRef(singlePlot);
   const abortRef = useRef<AbortController | null>(null);
   const fetchTimerRef = useRef<number | null>(null);
@@ -106,6 +112,7 @@ export function PlotMap({
   onSelectRef.current = onSelectFeature;
   onSelectClusterRef.current = onSelectCluster;
   onZoomRef.current = onZoomChange;
+  onBoundsRef.current = onBoundsChange;
   onEmptyRef.current = onEmptyChange;
   singlePlotRef.current = singlePlot;
 
@@ -273,6 +280,8 @@ export function PlotMap({
     const maxLon = Math.min(180, b.getEast());
     const maxLat = Math.min(90, b.getNorth());
     if (minLon >= maxLon || minLat >= maxLat) return;
+
+    onBoundsRef.current?.({ minLon, minLat, maxLon, maxLat });
 
     const effectiveZoom =
       z >= 13 && (maxLon - minLon > 0.45 || maxLat - minLat > 0.45) ? 12 : z;
@@ -678,6 +687,25 @@ export function PlotMap({
         });
 
         loadExploreData();
+        if (pendingFitRef.current) {
+          const { bounds } = pendingFitRef.current;
+          pendingFitRef.current = null;
+          if (bounds.maxLon - bounds.minLon < 0.002 && bounds.maxLat - bounds.minLat < 0.002) {
+            map.easeTo({
+              center: [(bounds.minLon + bounds.maxLon) / 2, (bounds.minLat + bounds.maxLat) / 2],
+              zoom: 15,
+              duration: 500,
+            });
+          } else {
+            map.fitBounds(
+              [
+                [bounds.minLon, bounds.minLat],
+                [bounds.maxLon, bounds.maxLat],
+              ],
+              { padding: 56, maxZoom: 15, duration: 500 }
+            );
+          }
+        }
       } else {
         paintSinglePlot(singlePlotRef.current);
       }
@@ -733,6 +761,32 @@ export function PlotMap({
       zoom: focusTarget.zoom ?? Math.max(map.getZoom(), 14),
     });
   }, [focusTarget?.seq]);
+
+  // External fitBounds jump (search / district / commune / saved filter)
+  useEffect(() => {
+    if (!fitBoundsCommand) return;
+    const map = mapRef.current;
+    if (!map || !readyRef.current) {
+      pendingFitRef.current = fitBoundsCommand;
+      return;
+    }
+    const { bounds } = fitBoundsCommand;
+    if (bounds.maxLon - bounds.minLon < 0.002 && bounds.maxLat - bounds.minLat < 0.002) {
+      map.easeTo({
+        center: [(bounds.minLon + bounds.maxLon) / 2, (bounds.minLat + bounds.maxLat) / 2],
+        zoom: 15,
+        duration: 550,
+      });
+    } else {
+      map.fitBounds(
+        [
+          [bounds.minLon, bounds.minLat],
+          [bounds.maxLon, bounds.maxLat],
+        ],
+        { padding: 56, maxZoom: 15, duration: 550 }
+      );
+    }
+  }, [fitBoundsCommand?.seq]);
 
   // External zoom command (Parcels | Clusters toggle)
   useEffect(() => {
