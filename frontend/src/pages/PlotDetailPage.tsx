@@ -205,28 +205,6 @@ export function PlotDetailPage() {
           ? `Within ~${detail.approx_radius_m ?? 300} m of pin`
           : 'Locality only';
 
-  const specItems: { label: string; node: React.ReactNode; mono?: boolean }[] = [];
-  if (detail.area_m2 != null) {
-    specItems.push({
-      label: 'Area',
-      node: `${fmtNum(detail.area_m2)} m²${areaOrigShort ? ` · ${areaOrigShort}` : ''}`,
-      mono: true,
-    });
-  }
-  if (
-    parcelTotalArea > 0 &&
-    detail.area_m2 != null &&
-    Math.abs(parcelTotalArea - detail.area_m2) >= 50
-  ) {
-    specItems.push({
-      label: 'Whole parcel',
-      node: `${fmtNum(parcelTotalArea)} m² · ${Math.round(parcelTotalArea / 100)} ari`,
-      mono: true,
-    });
-  }
-  if (dims) {
-    specItems.push({ label: 'Dimensions', node: dims, mono: true });
-  }
   const rawLandUse = primaryParcel?.land_use?.trim() ?? '';
   const cleanLandUse =
     rawLandUse &&
@@ -234,30 +212,37 @@ export function PlotDetailPage() {
     rawLandUse.toUpperCase() !== 'NEDETERMINAT'
       ? rawLandUse
       : terrainLabel(detail.terrain_type);
-  if (cleanLandUse) {
-    specItems.push({ label: 'Land use', node: cleanLandUse });
-  }
-  specItems.push({
-    label: 'Location',
-    node: (
-      <span className="inline-flex items-center gap-1.5 font-sans font-medium text-[var(--text-primary)]">
-        <KindDot kind={detail.location_kind} />
-        <span>{locationVal}</span>
-      </span>
-    ),
-  });
+
+  const areaHeadline =
+    detail.area_m2 != null
+      ? `${fmtNum(detail.area_m2)} m²${areaOrigShort ? ` (${areaOrigShort})` : ''}`
+      : null;
+
+  // Technical cadastral / GIS specs only (shown once, never repeating the headline summary)
+  const techSpecs: { label: string; value: string }[] = [];
   if (detail.parcels.length > 0) {
-    specItems.push({
+    techSpecs.push({
       label: detail.parcels.length === 1 ? 'Cadastral code' : 'Cadastral codes',
-      node: detail.parcels.map((pr) => pr.cadastral_code).join(', '),
-      mono: true,
+      value: detail.parcels.map((pr) => pr.cadastral_code).join(', '),
+    });
+  }
+  if (dims) {
+    techSpecs.push({ label: 'Dimensions', value: dims });
+  }
+  if (
+    parcelTotalArea > 0 &&
+    detail.area_m2 != null &&
+    Math.abs(parcelTotalArea - detail.area_m2) >= 50
+  ) {
+    techSpecs.push({
+      label: 'Whole parcel',
+      value: `${fmtNum(parcelTotalArea)} m² (${Math.round(parcelTotalArea / 100)} ari)`,
     });
   }
   if (detail.lat != null && detail.lon != null) {
-    specItems.push({
+    techSpecs.push({
       label: 'Coordinates',
-      node: `${detail.lat.toFixed(4)}, ${detail.lon.toFixed(4)}`,
-      mono: true,
+      value: `${detail.lat.toFixed(4)}, ${detail.lon.toFixed(4)}`,
     });
   }
 
@@ -278,59 +263,25 @@ export function PlotDetailPage() {
     .trim();
   const isLongDesc = cleanDescription.length > 340 || cleanDescription.split('\n').length > 5;
 
-  const tabBtn = (id: MediaTab, label: string) => (
-    <button
-      key={id}
-      type="button"
-      onClick={() => setTab(id)}
-      className={`px-3 py-1.5 rounded-lg text-xs cursor-pointer transition-colors whitespace-nowrap ${
-        activeTab === id
-          ? 'bg-[var(--seg-active-bg)] text-[var(--seg-active-text)] font-medium'
-          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
-      }`}
-    >
-      {label}
-    </button>
-  );
+  const detailDisp = fmtDisplayPrice(detail.price, detail.currency, filters.currency, rates);
 
   const saveBtn = (
     <button
       type="button"
       onClick={() => toggleSave(detail.id)}
-      className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs sm:text-sm font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+      className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border text-sm font-medium cursor-pointer transition-colors ${
         savedFlag
           ? 'border-[var(--bookmark-active-bg)] bg-[var(--bookmark-active-bg)] text-[var(--bookmark-active-text)]'
-          : 'border-[var(--btn-outline-border)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+          : 'border-[var(--btn-outline-border)] bg-transparent text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
       }`}
     >
-      <BookmarkIcon filled={savedFlag} size={14} />
-      <span>{savedFlag ? 'Saved' : 'Save'}</span>
+      <BookmarkIcon filled={savedFlag} size={15} />
+      <span>{savedFlag ? 'Saved' : 'Save plot'}</span>
     </button>
   );
 
-  const detailDisp = fmtDisplayPrice(detail.price, detail.currency, filters.currency, rates);
-
-  const priceBlock = (
-    <div className="tabular min-w-0">
-      <div className="text-2xl sm:text-[26px] font-mono font-semibold text-[var(--text-primary)] leading-none whitespace-nowrap">
-        {detailDisp.text}
-      </div>
-      <div className="text-xs font-mono text-[var(--text-muted)] mt-1.5 whitespace-nowrap">
-        {fmtPerM2(detailDisp.value, detail.area_m2, filters.currency)}
-        {delta != null && delta < 0 && (
-          <span className="text-[var(--text-positive)] font-semibold ml-1.5">{fmtDelta(delta)}</span>
-        )}
-      </div>
-      {detailDisp.originalText && (
-        <div className="text-xs font-mono text-[var(--text-muted)] mt-1 whitespace-nowrap">
-          Published: {detailDisp.originalText}
-        </div>
-      )}
-    </div>
-  );
-
   return (
-    <div className="max-w-[1160px] mx-auto px-4 sm:px-8 pt-4 pb-12 sm:pt-6 sm:pb-16">
+    <div className="max-w-[1040px] mx-auto px-4 sm:px-8 pt-4 pb-16 sm:pt-6 sm:pb-20">
       <div className="pb-4 sm:pb-5">
         <button
           type="button"
@@ -341,145 +292,174 @@ export function PlotDetailPage() {
         </button>
       </div>
 
-      <header className="pb-5 sm:pb-6 space-y-1">
-        <div className="text-xs sm:text-sm text-[var(--text-muted)]">
-          {sub ? `${loc} · ${sub}` : loc}
-        </div>
-        <h1 className="text-2xl sm:text-[30px] font-semibold tracking-tight text-[var(--text-primary)] leading-tight">
-          {detail.title || loc}
-        </h1>
-      </header>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-x-10 lg:gap-y-8 items-start">
-        {hasStage && (
-          <div className="lg:col-span-7 lg:col-start-1 lg:row-start-1">
-            <div className="w-full aspect-[4/3] rounded-xl overflow-hidden bg-[var(--bg-thumb)] relative border border-[var(--border-subtle)]">
-              {activeTab === 'outline' && (
-                <ParcelOutlineSvg geojsonList={parcelGeoJsons} kind={detail.location_kind} />
-              )}
-              {(activeTab === 'aerial' || activeTab === 'map') && singlePlotSpec && (
-                <PlotMap
-                  baseMode={activeTab === 'aerial' ? 'ortho' : 'vector'}
-                  singlePlot={singlePlotSpec}
-                  className="w-full h-full"
+      {hasStage && (
+        <div className="mb-7 sm:mb-9">
+          <div className="w-full aspect-[4/3] sm:aspect-[16/9] max-h-[480px] rounded-xl overflow-hidden bg-[var(--bg-thumb)] relative">
+            {activeTab === 'outline' && (
+              <ParcelOutlineSvg geojsonList={parcelGeoJsons} kind={detail.location_kind} />
+            )}
+            {(activeTab === 'aerial' || activeTab === 'map') && singlePlotSpec && (
+              <PlotMap
+                baseMode={activeTab === 'aerial' ? 'ortho' : 'vector'}
+                singlePlot={singlePlotSpec}
+                className="w-full h-full"
+              />
+            )}
+            {activeTab === 'photos' && canPhotos && (
+              <>
+                <img
+                  src={photos[photoIdx] ?? photos[0]}
+                  alt={`${loc} photo ${photoIdx + 1}`}
+                  className="w-full h-full object-cover block"
                 />
-              )}
-              {activeTab === 'photos' && canPhotos && (
-                <>
-                  <img
-                    src={photos[photoIdx] ?? photos[0]}
-                    alt={`${loc} photo ${photoIdx + 1}`}
-                    className="w-full h-full object-cover block"
-                  />
-                  {photos.length > 1 && (
-                    <div className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-lg px-2 py-1 shadow-sm text-xs text-[var(--text-primary)]">
-                      <button
-                        type="button"
-                        onClick={() => setPhotoIdx((i) => (i - 1 + photos.length) % photos.length)}
-                        aria-label="Previous photo"
-                        className="px-1.5 py-0.5 hover:bg-[var(--bg-muted)] rounded cursor-pointer"
-                      >
-                        ‹
-                      </button>
-                      <span className="font-mono tabular">
-                        {photoIdx + 1} / {photos.length}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setPhotoIdx((i) => (i + 1) % photos.length)}
-                        aria-label="Next photo"
-                        className="px-1.5 py-0.5 hover:bg-[var(--bg-muted)] rounded cursor-pointer"
-                      >
-                        ›
-                      </button>
-                    </div>
-                  )}
-                </>
+                {photos.length > 1 && (
+                  <div className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-lg px-2 py-1 shadow-sm text-xs text-[var(--text-primary)]">
+                    <button
+                      type="button"
+                      onClick={() => setPhotoIdx((i) => (i - 1 + photos.length) % photos.length)}
+                      aria-label="Previous photo"
+                      className="px-1.5 py-0.5 hover:bg-[var(--bg-muted)] rounded cursor-pointer"
+                    >
+                      ‹
+                    </button>
+                    <span className="font-mono tabular">
+                      {photoIdx + 1} / {photos.length}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPhotoIdx((i) => (i + 1) % photos.length)}
+                      aria-label="Next photo"
+                      className="px-1.5 py-0.5 hover:bg-[var(--bg-muted)] rounded cursor-pointer"
+                    >
+                      ›
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {availableTabs.length > 1 && (
+            <div className="flex items-center gap-6 pt-3.5 border-b border-[var(--border-subtle)] overflow-x-auto no-scrollbar text-sm">
+              {availableTabs.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setTab(t.id)}
+                  className={`pb-2.5 -mb-px whitespace-nowrap cursor-pointer transition-colors ${
+                    activeTab === t.id
+                      ? 'border-b-2 border-[var(--text-primary)] text-[var(--text-primary)] font-medium'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-x-12 lg:gap-y-8 items-start">
+        <header className="lg:col-span-7 lg:col-start-1 lg:row-start-1 space-y-2">
+          <div className="text-sm text-[var(--text-muted)]">
+            {sub ? `${loc} · ${sub}` : loc}
+          </div>
+          <h1 className="text-2xl sm:text-[32px] font-bold tracking-tight text-[var(--text-primary)] leading-[1.15]">
+            {detail.title || loc}
+          </h1>
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-1 text-sm text-[var(--text-secondary)] tabular">
+            {areaHeadline && <span className="text-[var(--text-primary)] font-medium">{areaHeadline}</span>}
+            {areaHeadline && cleanLandUse && <span className="text-[var(--border-hover)]">·</span>}
+            {cleanLandUse && <span>{cleanLandUse}</span>}
+            {(areaHeadline || cleanLandUse) && <span className="text-[var(--border-hover)]">·</span>}
+            <span className="inline-flex items-center gap-1.5">
+              <KindDot kind={detail.location_kind} />
+              <span>{locationVal}</span>
+            </span>
+          </div>
+        </header>
+
+        <aside className="lg:col-span-4 lg:col-start-9 lg:row-start-1 lg:row-span-2 lg:sticky lg:top-24 space-y-6">
+          <div className="tabular">
+            <div className="text-3xl font-mono font-bold text-[var(--text-primary)] leading-none whitespace-nowrap">
+              {detailDisp.text}
+            </div>
+            <div className="text-sm font-mono text-[var(--text-muted)] mt-2 whitespace-nowrap">
+              {fmtPerM2(detailDisp.value, detail.area_m2, filters.currency)}
+              {delta != null && delta < 0 && (
+                <span className="text-[var(--text-positive)] font-semibold ml-2">{fmtDelta(delta)}</span>
               )}
             </div>
-
-            {availableTabs.length > 1 && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-3 text-xs">
-                {availableTabs.map((t) => tabBtn(t.id, t.label))}
+            {detailDisp.originalText && (
+              <div className="text-xs font-mono text-[var(--text-muted)] mt-1 whitespace-nowrap">
+                Published: {detailDisp.originalText}
               </div>
             )}
           </div>
-        )}
 
-        <aside
-          className={`lg:col-span-5 lg:col-start-8 lg:row-start-1 ${
-            hasStage ? 'lg:row-span-2' : ''
-          } lg:sticky lg:top-20 space-y-4`}
-        >
-          <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-default)] p-5 space-y-5">
-            <div className="flex items-start justify-between gap-4">
-              {priceBlock}
+          {portalOffers.length === 1 ? (
+            <div className="space-y-2.5">
+              <a
+                href={portalOffers[0].url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[var(--btn-dark-bg)] hover:bg-[var(--btn-dark-hover)] text-[var(--btn-dark-text)] text-sm font-semibold transition-colors"
+              >
+                <span>View on {portalLabel(portalOffers[0].portal)}</span>
+                <span aria-hidden="true">↗</span>
+              </a>
               {saveBtn}
-            </div>
-
-            <dl className="space-y-2.5 pt-4 border-t border-[var(--border-subtle)] text-sm">
-              {specItems.map((item) => (
-                <div key={item.label} className="flex items-baseline justify-between gap-4">
-                  <dt className="text-xs text-[var(--text-muted)] shrink-0">{item.label}</dt>
-                  <dd
-                    className={`text-right tabular break-words min-w-0 ${
-                      item.mono
-                        ? 'font-mono text-[13px] text-[var(--text-primary)]'
-                        : 'font-medium text-[13px] text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {item.node}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-
-            <div className="pt-4 border-t border-[var(--border-subtle)] space-y-2.5">
-              <div className="flex items-baseline justify-between gap-2">
-                <h2 className="text-xs font-semibold text-[var(--text-secondary)]">
-                  {portalOffers.length === 1
-                    ? 'Original listing'
-                    : `${portalOffers.length} active listings`}
-                </h2>
-                {spreadLabel && (
-                  <span className="text-xs font-mono font-semibold text-[var(--text-positive)] tabular whitespace-nowrap">
-                    {spreadLabel}
-                  </span>
-                )}
+              <div className="text-xs text-[var(--text-muted)] pt-0.5">
+                Last seen {fmtShortDate(portalOffers[0].date)}
               </div>
-              <div className="space-y-2">
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {saveBtn}
+              <div className="space-y-1 pt-1">
+                <div className="flex items-baseline justify-between gap-2 pb-1">
+                  <span className="text-xs font-medium text-[var(--text-muted)]">
+                    Listed on {portalOffers.length} portals
+                  </span>
+                  {spreadLabel && (
+                    <span className="text-xs font-mono font-semibold text-[var(--text-positive)] tabular whitespace-nowrap">
+                      {spreadLabel}
+                    </span>
+                  )}
+                </div>
                 {portalOffers.map((offer) => (
                   <a
                     key={offer.id}
                     href={offer.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="group px-3.5 py-2.5 rounded-lg bg-[var(--bg-subtle)] hover:bg-[var(--bg-accent-soft)] border border-[var(--border-subtle)] hover:border-[var(--border-accent)] flex items-center justify-between gap-3 transition-colors"
+                    className="group py-2.5 border-b border-[var(--border-subtle)] flex items-baseline justify-between gap-3 transition-colors"
                   >
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium text-[var(--text-primary)] group-hover:text-[var(--text-accent)] truncate">
+                    <span className="min-w-0 flex items-baseline gap-2">
+                      <span className="text-sm font-medium text-[var(--text-primary)] group-hover:text-[var(--text-accent)] group-hover:underline truncate">
                         {portalLabel(offer.portal)}
-                      </div>
-                      <div className="text-xs text-[var(--text-muted)]">
-                        Updated {fmtShortDate(offer.date)}
-                      </div>
-                    </div>
-                    <div className="text-right font-mono font-semibold text-sm text-[var(--text-primary)] tabular whitespace-nowrap">
+                      </span>
+                      <span className="text-xs text-[var(--text-muted)] whitespace-nowrap">
+                        {fmtShortDate(offer.date)}
+                      </span>
+                    </span>
+                    <span className="font-mono font-semibold text-sm text-[var(--text-primary)] tabular whitespace-nowrap">
                       {fmtPrice(offer.price, offer.currency)}{' '}
-                      <span className="text-[var(--text-muted)] group-hover:text-[var(--text-accent)] ml-0.5">
+                      <span className="text-[var(--text-muted)] group-hover:text-[var(--text-accent)]">
                         ↗
                       </span>
-                    </div>
+                    </span>
                   </a>
                 ))}
               </div>
             </div>
-          </div>
+          )}
 
           {savedFlag && (
-            <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-default)] p-4 space-y-2.5">
+            <div className="space-y-2 pt-1">
               <label className="block space-y-1.5">
-                <span className="text-xs font-semibold text-[var(--text-secondary)]">Personal note</span>
+                <span className="text-xs font-medium text-[var(--text-muted)]">Personal note</span>
                 <input
                   type="text"
                   value={getNote(detail.id)}
@@ -491,7 +471,7 @@ export function PlotDetailPage() {
               {saved.length >= 2 && (
                 <Link
                   to="/saved?mode=compare"
-                  className="inline-block text-xs font-semibold text-[var(--text-accent)] hover:underline"
+                  className="inline-block text-xs font-medium text-[var(--text-accent)] hover:underline"
                 >
                   Compare saved plots →
                 </Link>
@@ -500,17 +480,13 @@ export function PlotDetailPage() {
           )}
         </aside>
 
-        <div
-          className={`lg:col-span-7 lg:col-start-1 ${
-            hasStage ? 'lg:row-start-2' : 'lg:row-start-1'
-          } space-y-8`}
-        >
+        <div className="lg:col-span-7 lg:col-start-1 lg:row-start-2 space-y-9">
           {cleanDescription && (
             <section className="space-y-2.5">
-              <h2 className="text-base font-semibold text-[var(--text-primary)]">Description</h2>
+              <h2 className="text-base font-semibold text-[var(--text-primary)]">About this plot</h2>
               <p
                 className={`text-sm text-[var(--text-body)] leading-relaxed whitespace-pre-line break-words ${
-                  !descExpanded && isLongDesc ? 'line-clamp-5' : ''
+                  !descExpanded && isLongDesc ? 'line-clamp-6' : ''
                 }`}
               >
                 {cleanDescription}
@@ -521,9 +497,25 @@ export function PlotDetailPage() {
                   onClick={() => setDescExpanded((v) => !v)}
                   className="text-xs font-medium text-[var(--text-accent)] hover:underline cursor-pointer"
                 >
-                  {descExpanded ? 'Show less' : 'Show full description'}
+                  {descExpanded ? 'Show less' : 'Read more'}
                 </button>
               )}
+            </section>
+          )}
+
+          {techSpecs.length > 0 && (
+            <section className="space-y-3">
+              <h2 className="text-base font-semibold text-[var(--text-primary)]">Cadastral details</h2>
+              <dl className="grid grid-cols-2 gap-x-8 gap-y-4">
+                {techSpecs.map((item) => (
+                  <div key={item.label} className="min-w-0">
+                    <dt className="text-xs text-[var(--text-muted)]">{item.label}</dt>
+                    <dd className="text-sm font-mono text-[var(--text-primary)] mt-0.5 tabular break-words">
+                      {item.value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
             </section>
           )}
 
@@ -538,7 +530,7 @@ export function PlotDetailPage() {
       </div>
 
       {detail.nearby.length > 0 && (
-        <section className="mt-12 sm:mt-16 pt-8 border-t border-[var(--border-subtle)] space-y-5">
+        <section className="mt-14 sm:mt-16 pt-8 border-t border-[var(--border-subtle)] space-y-5">
           <h2 className="text-base font-semibold text-[var(--text-primary)]">Nearby listings</h2>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-7 gap-y-8">
             {detail.nearby.map((n) => {
