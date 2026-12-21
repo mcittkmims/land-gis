@@ -39,7 +39,7 @@ let sessionEstablished = hasFreshSessionHint();
 
 function hasFreshSessionHint(): boolean {
   try {
-    const raw = window.sessionStorage.getItem(SESSION_HINT_KEY);
+    const raw = window.localStorage.getItem(SESSION_HINT_KEY);
     if (!raw) return false;
     return Number(raw) > Date.now() + 30_000;
   } catch {
@@ -49,7 +49,7 @@ function hasFreshSessionHint(): boolean {
 
 function saveSessionHint(expiresInSec: number): void {
   try {
-    window.sessionStorage.setItem(
+    window.localStorage.setItem(
       SESSION_HINT_KEY,
       String(Date.now() + expiresInSec * 1000)
     );
@@ -60,7 +60,7 @@ function saveSessionHint(expiresInSec: number): void {
 
 function clearSessionHint(): void {
   try {
-    window.sessionStorage.removeItem(SESSION_HINT_KEY);
+    window.localStorage.removeItem(SESSION_HINT_KEY);
   } catch {
     // ignore
   }
@@ -120,7 +120,6 @@ async function obtainTurnstileToken(): Promise<string> {
     widgetId = api.render(host, {
       sitekey: SITE_KEY,
       action: TURNSTILE_ACTION,
-      appearance: 'interaction-only',
       callback: (token: string) => {
         window.clearTimeout(timer);
         cleanup();

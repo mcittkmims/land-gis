@@ -18,7 +18,7 @@ interface Env {
 }
 
 const COOKIE_NAME = '__Host-landgis';
-const SESSION_TTL_SEC = 1800; // 30 minutes
+const SESSION_TTL_SEC = 7200; // 2 hours (IP-bound)
 const VERSION_CACHE_PATH = '/__internal/cache-version';
 
 const textEncoder = new TextEncoder();

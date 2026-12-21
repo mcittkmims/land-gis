@@ -120,10 +120,23 @@ function polaroidHoverMeta(p: ListingSummary): string {
   return [area, kind].filter(Boolean).join(' · ');
 }
 
+const HOME_SAMPLES_CACHE_KEY = 'landgis_home_samples_v1';
+
+function readCachedHomeSamples(): ListingSummary[] {
+  try {
+    const raw = window.localStorage.getItem(HOME_SAMPLES_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as ListingSummary[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 export function HomePage() {
   const { filters, setFilters, setPrevBrowsePath, rates } = useFilters();
   const navigate = useNavigate();
-  const [samples, setSamples] = useState<ListingSummary[]>([]);
+  const [samples, setSamples] = useState<ListingSummary[]>(() => readCachedHomeSamples());
   const [totalCount, setTotalCount] = useState<number>(6600);
   const [areaOpen, setAreaOpen] = useState(false);
   const [acOpen, setAcOpen] = useState(false);
@@ -151,7 +164,13 @@ export function HomePage() {
       fetchListings(approxFilters, { page: 0, size: 12, signal: ctrl.signal }),
     ])
       .then(([parcelRes, approxRes]) => {
-        setSamples(selectHomeSamples(parcelRes.items, approxRes.items));
+        const picked = selectHomeSamples(parcelRes.items, approxRes.items);
+        setSamples(picked);
+        try {
+          window.localStorage.setItem(HOME_SAMPLES_CACHE_KEY, JSON.stringify(picked));
+        } catch {
+          // ignore quota errors
+        }
       })
       .catch(() => {});
     return () => ctrl.abort();
