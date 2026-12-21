@@ -14,7 +14,20 @@ import type {
 import { ALL_KINDS, ALL_PORTALS } from './types';
 import { parseNumericInput } from './format';
 
+import {
+  mockFetchFacets,
+  mockFetchHealth,
+  mockFetchListingDetail,
+  mockFetchListings,
+  mockFetchListingsByIds,
+  mockFetchMap,
+  mockFetchMapBounds,
+  mockFetchRates,
+  mockFetchSuggestions,
+} from './mockApi';
+
 export const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '';
+export const IS_DEMO_MODE = import.meta.env.VITE_DEMO_MODE === 'true';
 
 export function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
@@ -87,14 +100,17 @@ export function appendFilterParams(
 }
 
 export function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
+  if (IS_DEMO_MODE) return mockFetchHealth();
   return getJson<HealthResponse>('/api/health', signal);
 }
 
 export function fetchRates(signal?: AbortSignal): Promise<ExchangeRates> {
+  if (IS_DEMO_MODE) return mockFetchRates();
   return getJson<ExchangeRates>('/api/rates', signal);
 }
 
 export function fetchFacets(signal?: AbortSignal): Promise<ListingFacets> {
+  if (IS_DEMO_MODE) return mockFetchFacets();
   return getJson<ListingFacets>('/api/listings/facets', signal);
 }
 
@@ -108,6 +124,7 @@ export async function fetchListings(
     signal?: AbortSignal;
   } = {}
 ): Promise<ListingsResponse> {
+  if (IS_DEMO_MODE) return mockFetchListings(filters, opts);
   const params = new URLSearchParams();
   const page = opts.page ?? 0;
   const size = opts.size ?? 24;
@@ -134,6 +151,7 @@ export async function fetchListingsByIds(
   signal?: AbortSignal,
   currency: CurrencyFilter = 'EUR'
 ): Promise<ListingsResponse> {
+  if (IS_DEMO_MODE) return mockFetchListingsByIds(ids, currency);
   const clean = ids.filter((id) => Number.isInteger(id) && id > 0).slice(0, 50);
   if (clean.length === 0) {
     return { total: 0, page: 0, size: 50, items: [] };
@@ -148,6 +166,7 @@ export async function fetchListingsByIds(
 }
 
 export function fetchListingDetail(id: number, signal?: AbortSignal): Promise<ListingDetail> {
+  if (IS_DEMO_MODE) return mockFetchListingDetail(id);
   return getJson<ListingDetail>(`/api/listings/${id}`, signal);
 }
 
@@ -157,6 +176,7 @@ export async function fetchMap(
   filters: FilterState,
   opts: { savedIds?: number[]; signal?: AbortSignal } = {}
 ): Promise<MapResponse> {
+  if (IS_DEMO_MODE) return mockFetchMap(bounds, zoom, filters, opts);
   const params = new URLSearchParams({
     minLon: bounds.minLon.toFixed(5),
     minLat: bounds.minLat.toFixed(5),
@@ -175,6 +195,7 @@ export async function fetchMapBounds(
   filters: FilterState,
   opts: { savedIds?: number[]; signal?: AbortSignal } = {}
 ): Promise<MapBoundsResponse> {
+  if (IS_DEMO_MODE) return mockFetchMapBounds(filters, opts);
   const params = new URLSearchParams();
   const ok = appendFilterParams(params, filters, opts.savedIds);
   if (!ok) {
@@ -187,6 +208,7 @@ export async function fetchSuggestions(
   q: string,
   signal?: AbortSignal
 ): Promise<SuggestionItem[]> {
+  if (IS_DEMO_MODE) return mockFetchSuggestions(q);
   const params = new URLSearchParams({ q });
   const data = await getJson<{ items: SuggestionItem[] }>(
     `/api/listings/suggest?${params.toString()}`,
