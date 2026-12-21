@@ -11,6 +11,7 @@ htmlcov/
 node_modules/
 dist/
 build/
+.wrangler/
 
 # Environment and secrets
 .env
