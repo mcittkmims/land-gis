@@ -56,15 +56,19 @@ def _models():
         use_fp16 = dev.type == "cuda" and os.environ.get("PF_USE_FP16", "1") != "0"
         if dev.type == "cuda":
             torch.backends.cudnn.benchmark = True
+            # CUDA handles dynamic shapes natively: enable LightGlue early-exit + point pruning
+            lg_params = {"depth_confidence": 0.95, "width_confidence": 0.99}
+        else:
+            # MPS leaks memory per dynamic tensor shape: disable early-exit / pruning
+            lg_params = {"depth_confidence": -1, "width_confidence": -1}
         _m.update(
             torch=torch,
             KF=KF,
             dev=dev,
             use_fp16=use_fp16,
+            fixed_shape=(dev.type == "mps"),
             disk=KF.DISK.from_pretrained("depth").to(dev).eval(),
-            lg=KF.LightGlueMatcher(
-                "disk", params={"depth_confidence": -1, "width_confidence": -1}
-            ).to(dev).eval(),
+            lg=KF.LightGlueMatcher("disk", params=lg_params).to(dev).eval(),
         )
     return _m
 
@@ -73,18 +77,24 @@ def _feats(img):
     m = _models()
     torch = m["torch"]
     h, w = img.shape[:2]
-    sq = np.zeros((SIZE, SIZE, 3), np.uint8)              # one fixed input shape: avoids GPU allocator churn
-    sq[:min(h, SIZE), :min(w, SIZE)] = img[:SIZE, :SIZE]
-    t = torch.from_numpy(cv2.cvtColor(sq, cv2.COLOR_BGR2RGB)).float().div(255).permute(2, 0, 1)[None].to(m["dev"])
+    if m["fixed_shape"]:
+        sq = np.zeros((SIZE, SIZE, 3), np.uint8)          # one fixed input shape: MPS keeps memory per shape
+        sq[:min(h, SIZE), :min(w, SIZE)] = img[:SIZE, :SIZE]
+        src = sq
+        hw = (SIZE, SIZE)
+    else:
+        src = img[:SIZE, :SIZE]
+        hw = (src.shape[0], src.shape[1])
+    t = torch.from_numpy(cv2.cvtColor(src, cv2.COLOR_BGR2RGB)).float().div(255).permute(2, 0, 1)[None].to(m["dev"])
     with torch.inference_mode(), torch.amp.autocast("cuda", dtype=torch.float16, enabled=m["use_fp16"]):
         f = m["disk"](t, 2048, pad_if_not_divisible=True)[0]
     k, d = f.keypoints.float().cpu(), f.descriptors.float().cpu()
     del t, f
-    if len(k) < 2048:                                     # always 2048 points: fixed shapes for the matcher too
+    if m["fixed_shape"] and len(k) < 2048:                # fixed 2048 points only needed for MPS
         pad = 2048 - len(k)
         k = torch.cat([k, torch.full((pad, 2), SIZE - 1.0)]); d = torch.cat([d, torch.zeros(pad, d.shape[1])])
     valid = ((k[:, 0] < w - 2) & (k[:, 1] < h - 2)).numpy()   # points on the padding are dropped after matching
-    return k, d, (SIZE, SIZE), valid
+    return k, d, hw, valid
 
 
 def _match(fa, fb):
