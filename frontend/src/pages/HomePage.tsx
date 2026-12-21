@@ -1,19 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { fetchHealth, fetchListings, fetchSuggestions } from '../api';
+import { fetchHealth, fetchSuggestions } from '../api';
 import { AerialParcelThumb } from '../components/AerialParcelThumb';
-import { useFilters, defaultFilters } from '../filterContext';
+import { useFilters } from '../filterContext';
 import {
   areaSummary,
   convertPrice,
   displayLocality,
-  fmtNum,
   fmtShortPrice,
-  kindShort,
   parseNumericInput,
   sanitizeDecimalInput,
   validateRange,
 } from '../format';
+import { HOME_SHOWCASE_SAMPLES } from '../homeSamples';
 import type {
   AreaUnit,
   CurrencyFilter,
@@ -21,62 +20,6 @@ import type {
   ListingSummary,
   SuggestionItem,
 } from '../types';
-
-function selectHomeSamples(
-  parcelItems: ListingSummary[],
-  approxItems: ListingSummary[]
-): ListingSummary[] {
-  const validParcels = parcelItems.filter((p) => p.parcel_geojson != null);
-  const validExact = validParcels.filter((p) => p.location_kind === 'exact_parcel');
-  const preferredExact = validExact.filter(
-    (p) =>
-      p.price != null &&
-      p.area_m2 != null &&
-      p.parcel_area_m2 != null &&
-      p.parcel_area_m2 >= 400 &&
-      p.parcel_area_m2 <= 5000 &&
-      Math.abs(p.area_m2 - p.parcel_area_m2) / p.parcel_area_m2 <= 0.35
-  );
-  const validPortions = validParcels.filter((p) => p.location_kind === 'portion');
-  const validApprox = approxItems.filter(
-    (p) => p.lat != null && p.lon != null && p.price != null
-  );
-
-  const slots: (ListingSummary | null)[] = [null, null, null, null, null, null];
-  const usedIds = new Set<number>();
-  const usedLocs = new Set<string>();
-
-  const locKey = (p: ListingSummary) => displayLocality(p).toLowerCase();
-
-  const pick = (pools: ListingSummary[][], uniqueLoc: boolean): ListingSummary | null => {
-    for (const pool of pools) {
-      for (const item of pool) {
-        if (usedIds.has(item.id)) continue;
-        if (uniqueLoc && usedLocs.has(locKey(item))) continue;
-        usedIds.add(item.id);
-        usedLocs.add(locKey(item));
-        return item;
-      }
-    }
-    return null;
-  };
-
-  slots[0] = pick([preferredExact, validExact], true);
-  slots[1] = pick([preferredExact, validExact], true);
-  slots[2] = pick([validPortions, preferredExact, validExact], true);
-  slots[3] = pick([preferredExact, validExact], true);
-  slots[4] = pick([validApprox, preferredExact, validExact], true);
-  slots[5] = pick([preferredExact, validExact], true);
-
-  const allPool = [...preferredExact, ...validExact, ...validPortions, ...validApprox];
-  for (let i = 0; i < slots.length; i++) {
-    if (!slots[i]) {
-      slots[i] = pick([allPool], true) ?? pick([allPool], false);
-    }
-  }
-
-  return slots.filter((p): p is ListingSummary => p != null);
-}
 
 function polaroidCaption(
   p: ListingSummary,
@@ -108,35 +51,10 @@ function polaroidCaption(
   return `${loc} · ${priceText}`;
 }
 
-function polaroidHoverMeta(p: ListingSummary): string {
-  const m2 = p.area_m2 ?? (p.location_kind === 'exact_parcel' ? p.parcel_area_m2 : null);
-  const area =
-    m2 == null
-      ? ''
-      : m2 >= 100
-        ? `${Number.isInteger(Math.round((m2 / 100) * 10) / 10) ? Math.round(m2 / 100) : (Math.round((m2 / 100) * 10) / 10).toFixed(1)} ari`
-        : `${fmtNum(m2)} m²`;
-  const kind = kindShort(p.location_kind, p.approx_radius_m);
-  return [area, kind].filter(Boolean).join(' · ');
-}
-
-const HOME_SAMPLES_CACHE_KEY = 'landgis_home_samples_v1';
-
-function readCachedHomeSamples(): ListingSummary[] {
-  try {
-    const raw = window.localStorage.getItem(HOME_SAMPLES_CACHE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as ListingSummary[]) : [];
-  } catch {
-    return [];
-  }
-}
-
 export function HomePage() {
   const { filters, setFilters, setPrevBrowsePath, rates } = useFilters();
   const navigate = useNavigate();
-  const [samples, setSamples] = useState<ListingSummary[]>(() => readCachedHomeSamples());
+  const samples = HOME_SHOWCASE_SAMPLES;
   const [totalCount, setTotalCount] = useState<number>(6600);
   const [areaOpen, setAreaOpen] = useState(false);
   const [acOpen, setAcOpen] = useState(false);
@@ -151,26 +69,6 @@ export function HomePage() {
     fetchHealth(ctrl.signal)
       .then((h) => {
         if (h.active_listings > 0) setTotalCount(h.active_listings);
-      })
-      .catch(() => {});
-
-    const parcelFilters = defaultFilters();
-    parcelFilters.kinds = ['exact_parcel', 'portion'];
-    const approxFilters = defaultFilters();
-    approxFilters.kinds = ['approximate'];
-
-    Promise.all([
-      fetchListings(parcelFilters, { page: 0, size: 36, signal: ctrl.signal }),
-      fetchListings(approxFilters, { page: 0, size: 12, signal: ctrl.signal }),
-    ])
-      .then(([parcelRes, approxRes]) => {
-        const picked = selectHomeSamples(parcelRes.items, approxRes.items);
-        setSamples(picked);
-        try {
-          window.localStorage.setItem(HOME_SAMPLES_CACHE_KEY, JSON.stringify(picked));
-        } catch {
-          // ignore quota errors
-        }
       })
       .catch(() => {});
     return () => ctrl.abort();
@@ -384,32 +282,22 @@ export function HomePage() {
 
   const renderPolaroid = (p: ListingSummary, rotCls: string) => {
     const cap = polaroidCaption(p, filters.currency, rates);
-    const meta = polaroidHoverMeta(p);
     return (
-      <Link
+      <div
         key={p.id}
-        to={`/plot/${p.id}`}
-        className={`polaroid group ${rotCls} relative block w-[198px] max-w-[198px] mx-auto text-left`}
+        className={`polaroid ${rotCls} relative block w-[198px] max-w-[198px] mx-auto text-left select-none`}
       >
         <div className="relative overflow-hidden">
           <AerialParcelThumb
             listing={p}
             eager
-            className="w-full aspect-[15/11] transition-transform duration-300 ease-out group-hover:scale-[1.03]"
+            className="w-full aspect-[15/11]"
           />
-          {meta && (
-            <div
-              className="pointer-events-none absolute inset-x-0 bottom-0 px-2 py-1.5 bg-gradient-to-t from-black/75 to-transparent text-[11px] font-medium text-white/95 leading-tight truncate opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200"
-              aria-hidden="true"
-            >
-              {meta}
-            </div>
-          )}
         </div>
         <div className="pt-2 text-center text-xs font-medium text-[var(--text-primary)] truncate">
           {cap}
         </div>
-      </Link>
+      </div>
     );
   };
 
@@ -443,14 +331,11 @@ export function HomePage() {
     }
 
     const cap = polaroidCaption(p, filters.currency, rates);
-    const meta = polaroidHoverMeta(p);
 
     return (
-      <Link
+      <div
         key={p.id}
-        to={`/plot/${p.id}`}
-        aria-label={cap}
-        className={`polaroid group ${posCls} block text-left`}
+        className={`polaroid ${posCls} block text-left select-none`}
       >
         <div className="relative overflow-hidden">
           <AerialParcelThumb
@@ -458,21 +343,13 @@ export function HomePage() {
             width={240}
             height={218}
             eager
-            className="w-full aspect-[11/10] transition-transform duration-300 ease-out group-hover:scale-[1.03]"
+            className="w-full aspect-[11/10]"
           />
-          {meta && (
-            <div
-              className="pointer-events-none absolute inset-x-0 bottom-0 px-2 py-1.5 bg-gradient-to-t from-black/80 to-transparent text-center text-[10.5px] sm:text-[11px] font-medium text-white/95 leading-tight truncate opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200"
-              aria-hidden="true"
-            >
-              {meta}
-            </div>
-          )}
         </div>
         <div className="pt-2 h-6 px-1 text-center text-[11px] sm:text-xs font-medium text-[var(--text-primary)] truncate">
           {cap}
         </div>
-      </Link>
+      </div>
     );
   };
 
