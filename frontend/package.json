@@ -7,9 +7,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "build:pages": "VITE_DEMO_MODE=true tsc && VITE_DEMO_MODE=true vite build",
+    "build:cf": "VITE_DEMO_MODE=true tsc && VITE_DEMO_MODE=true vite build",
     "preview": "vite preview",
-    "deploy:pages": "npm run build:pages && wrangler pages deploy dist --project-name land-gis"
+    "deploy:cf": "npm run build:cf && wrangler deploy"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",
