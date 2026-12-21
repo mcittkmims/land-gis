@@ -43,9 +43,11 @@ const ALLOWED_QUERY_PARAMS = new Set([
   'sort',
   'page',
   'size',
-  'bbox',
-  'limit',
-  'cluster',
+  'minLon',
+  'minLat',
+  'maxLon',
+  'maxLat',
+  'activeOnly',
   'zoom',
 ]);
 
