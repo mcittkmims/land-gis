@@ -28,7 +28,7 @@
     "PUBLIC_ORIGIN": "https://land.chillguys.studio",
     "TURNSTILE_HOSTNAMES": "land.chillguys.studio",
     "TURNSTILE_ACTION": "api_session",
-    "CACHE_TTL_SECONDS": "600"
+    "CACHE_TTL_SECONDS": "86400"
   },
   "observability": {
     "enabled": true,

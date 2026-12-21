@@ -226,20 +226,24 @@ async function handleApiProxy(
 
   const url = new URL(request.url);
   const isCacheableGet = request.method === 'GET';
-  const ttlSec = Math.max(0, Number(env.CACHE_TTL_SECONDS || '600') || 600);
+  const ttlSec = Math.max(0, Number(env.CACHE_TTL_SECONDS || '86400') || 86400);
+  const browserTtlSec = 300; // 5 min private browser cache for instant back/forward
   let cacheKey: Request | null = null;
 
   if (isCacheableGet && ttlSec > 0) {
+    const sortedParams = new URLSearchParams(url.searchParams);
+    sortedParams.sort();
+    const qs = sortedParams.toString();
     const version = await getCacheVersion(env.PUBLIC_ORIGIN);
     cacheKey = new Request(
-      `${env.PUBLIC_ORIGIN}/__cache/v${version}${url.pathname}${url.search}`,
+      `${env.PUBLIC_ORIGIN}/__cache/v${version}${url.pathname}${qs ? `?${qs}` : ''}`,
       { method: 'GET' }
     );
     const cached = await caches.default.match(cacheKey);
     if (cached) {
       const hitHeaders = new Headers(cached.headers);
       hitHeaders.set('X-Cache', 'HIT');
-      hitHeaders.set('Cache-Control', 'private, no-store');
+      hitHeaders.set('Cache-Control', `private, max-age=${browserTtlSec}`);
       return new Response(cached.body, {
         status: cached.status,
         headers: hitHeaders,
@@ -267,7 +271,12 @@ async function handleApiProxy(
   const upstreamResp = await env.BACKEND_API.fetch(upstreamReq);
   const respHeaders = new Headers(upstreamResp.headers);
   respHeaders.set('X-Cache', 'MISS');
-  respHeaders.set('Cache-Control', 'private, no-store');
+  respHeaders.set(
+    'Cache-Control',
+    isCacheableGet && upstreamResp.status === 200
+      ? `private, max-age=${browserTtlSec}`
+      : 'private, no-store'
+  );
 
   if (isCacheableGet && ttlSec > 0 && cacheKey && upstreamResp.status === 200) {
     const toCache = upstreamResp.clone();
