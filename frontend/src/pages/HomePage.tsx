@@ -428,8 +428,8 @@ export function HomePage() {
   return (
     <>
       {/* Mobile & tablet: Land GIS Polaroid hero with middle-placed search pill */}
-      <section className="lg:hidden relative bg-[var(--bg-canvas)] min-h-[calc(100dvh-56px)] sm:min-h-[calc(100dvh-64px)] px-5 pb-6 flex flex-col items-center overflow-x-clip">
-        <div className="flex-[1.4] min-h-8" aria-hidden="true" />
+      <section className="lg:hidden relative bg-[var(--bg-canvas)] min-h-[calc(100dvh-56px)] sm:min-h-[calc(100dvh-64px)] px-5 pb-4 flex flex-col items-center overflow-x-clip">
+        <div className="flex-[1.2] min-h-7" aria-hidden="true" />
 
         <div className="w-full max-w-[460px] mx-auto text-center">
           <h1 className="text-[36px] sm:text-5xl font-bold tracking-tight text-[var(--text-primary)] leading-[1.08]">
@@ -487,33 +487,8 @@ export function HomePage() {
             </div>
             {acOpen && renderAutocomplete()}
           </div>
-        </div>
 
-        <div className="flex-[0.9] min-h-8" aria-hidden="true" />
-
-        <div className="w-full flex flex-col items-center">
-          <div className="relative w-full h-[228px] sm:h-[268px] flex items-start justify-center">
-            {renderFanPolaroid(
-              samples[1],
-              'absolute z-10 top-6 right-[calc(50%+82px)] sm:right-[calc(50%+100px)] w-[184px] sm:w-[216px] -rotate-[8deg]',
-              'fan-left',
-              false
-            )}
-            {renderFanPolaroid(
-              samples[0],
-              'relative z-20 w-[224px] sm:w-[260px]',
-              'fan-center',
-              true
-            )}
-            {renderFanPolaroid(
-              samples[2],
-              'absolute z-10 top-6 left-[calc(50%+82px)] sm:left-[calc(50%+100px)] w-[184px] sm:w-[216px] rotate-[8deg]',
-              'fan-right',
-              false
-            )}
-          </div>
-
-          <div className="mt-5 text-sm">
+          <div className="mt-4 text-sm">
             <Link
               to="/listings"
               className="font-semibold text-[var(--text-accent)] hover:text-[var(--text-accent-hover)] hover:underline underline-offset-4 tabular"
@@ -522,6 +497,31 @@ export function HomePage() {
             </Link>
           </div>
         </div>
+
+        <div className="flex-[0.85] min-h-8" aria-hidden="true" />
+
+        <div className="relative w-full h-[228px] sm:h-[268px] flex items-start justify-center">
+          {renderFanPolaroid(
+            samples[1],
+            'absolute z-10 top-6 right-[calc(50%+82px)] sm:right-[calc(50%+100px)] w-[184px] sm:w-[216px] -rotate-[8deg]',
+            'fan-left',
+            false
+          )}
+          {renderFanPolaroid(
+            samples[0],
+            'relative z-20 w-[224px] sm:w-[260px]',
+            'fan-center',
+            true
+          )}
+          {renderFanPolaroid(
+            samples[2],
+            'absolute z-10 top-6 left-[calc(50%+82px)] sm:left-[calc(50%+100px)] w-[184px] sm:w-[216px] rotate-[8deg]',
+            'fan-right',
+            false
+          )}
+        </div>
+
+        <div className="flex-[0.35] min-h-4" aria-hidden="true" />
       </section>
 
       {/* Desktop: Polaroid Daylight hero */}
