@@ -64,9 +64,9 @@
   --approx-dot-bg: #ccfbf1;
   --approx-dot-border: #0d9488;
   --polaroid-border: #e5ecf3;
-  --shadow-polaroid: 0 8px 24px rgba(15, 23, 42, 0.1), 0 1px 3px rgba(15, 23, 42, 0.08);
-  --shadow-polaroid-hover: 0 14px 32px rgba(15, 23, 42, 0.15);
-  --shadow-map-card: 0 10px 28px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.08);
+  --shadow-polaroid: 0 6px 20px rgba(15, 23, 42, 0.09), 0 1px 3px rgba(15, 23, 42, 0.07);
+  --shadow-polaroid-hover: 0 12px 28px rgba(15, 23, 42, 0.14);
+  --shadow-map-card: 0 6px 18px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.08);
   --shadow-pill: 0 10px 30px rgba(15, 23, 42, 0.09), 0 1px 3px rgba(15, 23, 42, 0.06);
   --backdrop-bg: rgba(15, 23, 42, 0.36);
 }
@@ -133,9 +133,9 @@
     --approx-dot-bg: rgba(20, 184, 166, 0.2);
     --approx-dot-border: #2dd4bf;
     --polaroid-border: rgba(255, 255, 255, 0.1);
-    --shadow-polaroid: 0 12px 30px rgba(0, 0, 0, 0.52), 0 1px 2px rgba(0, 0, 0, 0.4);
-    --shadow-polaroid-hover: 0 18px 40px rgba(0, 0, 0, 0.65);
-    --shadow-map-card: 0 14px 36px rgba(0, 0, 0, 0.6), 0 1px 3px rgba(0, 0, 0, 0.45);
+    --shadow-polaroid: 0 10px 24px rgba(0, 0, 0, 0.48), 0 1px 2px rgba(0, 0, 0, 0.36);
+    --shadow-polaroid-hover: 0 14px 32px rgba(0, 0, 0, 0.6);
+    --shadow-map-card: 0 8px 22px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.42);
     --shadow-pill: 0 14px 38px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.4);
     --backdrop-bg: rgba(0, 0, 0, 0.72);
   }
@@ -256,7 +256,7 @@ input[type="number"]::-webkit-outer-spin-button {
   .maplibregl-ctrl-group {
     background: #16181d !important;
     border: 1px solid rgba(255, 255, 255, 0.14) !important;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5) !important;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.38) !important;
   }
 
   .maplibregl-ctrl-group button + button {

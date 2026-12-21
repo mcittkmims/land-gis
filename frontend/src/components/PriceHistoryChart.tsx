@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import {
   currencyPerM2Unit,
   currencySymbol,
@@ -16,6 +16,15 @@ interface PriceHistoryChartProps {
   lastSeenAt: string;
 }
 
+function niceFlatBand(v: number): number {
+  if (v <= 0) return 1000;
+  const raw = v * 0.15;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const norm = raw / mag;
+  const step = norm <= 1.5 ? 1 : norm <= 3.5 ? 2 : norm <= 7.5 ? 5 : 10;
+  return Math.max(step * mag, 1);
+}
+
 export function PriceHistoryChart({
   history,
   currency,
@@ -24,45 +33,48 @@ export function PriceHistoryChart({
   lastSeenAt,
 }: PriceHistoryChartProps) {
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+  const gradId = useId();
 
   const sym = currencySymbol(currency);
   const unit = currencyPerM2Unit(currency);
-  const vals = history.map((p) => p.value);
-  const minVal = vals.length ? Math.min(...vals) : 0;
-  const maxVal = vals.length ? Math.max(...vals) : 0;
-  const hasChange = history.length >= 2 && maxVal !== minVal;
-
   const firstLabel = fmtShortDate(firstSeenAt);
   const lastLabel = fmtShortDate(lastSeenAt);
 
-  if (!hasChange) {
+  if (history.length === 0) {
     return (
       <section className="space-y-2">
         <h2 className="text-base font-semibold text-[var(--text-primary)]">Price history</h2>
         <p className="text-sm text-[var(--text-secondary)]">
-          {firstLabel === lastLabel ? (
-            <>
-              No price changes recorded since{' '}
-              <span className="font-mono text-[var(--text-primary)]">{firstLabel}</span>.
-            </>
-          ) : (
-            <>
-              Price has stayed unchanged from{' '}
-              <span className="font-mono text-[var(--text-primary)]">{firstLabel}</span> to{' '}
-              <span className="font-mono text-[var(--text-primary)]">{lastLabel}</span>.
-            </>
-          )}
+          Price on request — no price history recorded since{' '}
+          <span className="font-mono text-[var(--text-primary)]">{firstLabel}</span>.
         </p>
       </section>
     );
   }
 
+  const chartPts: PricePoint[] =
+    history.length >= 2
+      ? history
+      : [
+          history[0],
+          {
+            ...history[0],
+            date: lastLabel === firstLabel ? 'Current' : lastLabel,
+            iso: lastSeenAt,
+          },
+        ];
+
+  const vals = chartPts.map((p) => p.value);
+  const minVal = Math.min(...vals);
+  const maxVal = Math.max(...vals);
+  const hasChange = history.length >= 2 && maxVal !== minVal;
+
   const selIdx =
-    selectedIdx != null && selectedIdx >= 0 && selectedIdx < history.length
+    hasChange && selectedIdx != null && selectedIdx >= 0 && selectedIdx < chartPts.length
       ? selectedIdx
-      : history.length - 1;
-  const selPt = history[selIdx];
-  const prevPt = selIdx > 0 ? history[selIdx - 1] : null;
+      : chartPts.length - 1;
+  const selPt = chartPts[selIdx];
+  const prevPt = hasChange && selIdx > 0 ? chartPts[selIdx - 1] : null;
   const stepDiff = prevPt ? selPt.value - prevPt.value : 0;
   const stepPct = prevPt && prevPt.value > 0 ? ((stepDiff / prevPt.value) * 100).toFixed(1) : null;
 
@@ -75,24 +87,42 @@ export function PriceHistoryChart({
   const x1 = 516;
   const y0 = 20;
   const y1 = 158;
-  const span = maxVal - minVal || 1;
-  const pad = Math.max(span * 0.16, 1);
-  const yLo = Math.max(0, minVal - pad);
-  const yHi = maxVal + pad;
+
+  let yLo: number;
+  let yHi: number;
+  let ticks: number[];
+  if (hasChange) {
+    const span = maxVal - minVal || 1;
+    const pad = Math.max(span * 0.16, 1);
+    yLo = Math.max(0, minVal - pad);
+    yHi = maxVal + pad;
+    ticks = [maxVal, (maxVal + minVal) / 2, minVal];
+  } else {
+    const band = niceFlatBand(maxVal);
+    const lowTick = Math.max(0, maxVal - band);
+    const hiTick = maxVal + band;
+    yLo = Math.max(0, lowTick - band * 0.18);
+    yHi = hiTick + band * 0.18;
+    ticks = [hiTick, maxVal, lowTick];
+  }
+
   const ySpan = yHi - yLo || 1;
-  const xAt = (i: number) => x0 + (i / (history.length - 1)) * (x1 - x0);
+  const xAt = (i: number) =>
+    chartPts.length <= 1 ? x0 : x0 + (i / (chartPts.length - 1)) * (x1 - x0);
   const yAt = (v: number) => y0 + (1 - (v - yLo) / ySpan) * (y1 - y0);
 
   let stepD = '';
-  history.forEach((pt, i) => {
+  chartPts.forEach((pt, i) => {
     const x = xAt(i);
     const y = yAt(pt.value);
     if (i === 0) stepD += `M ${x.toFixed(1)} ${y.toFixed(1)}`;
     else stepD += ` H ${x.toFixed(1)} V ${y.toFixed(1)}`;
   });
   const areaD = `${stepD} V ${y1.toFixed(1)} H ${x0.toFixed(1)} Z`;
-  const ticks = [maxVal, (maxVal + minVal) / 2, minVal];
   const focusX = xAt(selIdx);
+
+  const flatDateRange =
+    firstLabel === lastLabel ? `Since ${firstLabel}` : `${firstLabel} – ${lastLabel}`;
 
   return (
     <section className="space-y-4">
@@ -101,11 +131,15 @@ export function PriceHistoryChart({
       <div className="rounded-xl bg-[var(--bg-subtle)] p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex flex-wrap items-center gap-2.5">
-            <span className="font-mono font-semibold text-[var(--text-secondary)]">{selPt.date}</span>
+            <span className="font-mono font-semibold text-[var(--text-secondary)]">
+              {hasChange ? selPt.date : flatDateRange}
+            </span>
             <span className="text-base font-mono font-bold text-[var(--text-primary)] tabular">
               {fmtNum(selPt.value)} {sym}
             </span>
-            {prevPt == null ? (
+            {!hasChange ? (
+              <span className="text-xs font-mono text-[var(--text-muted)]">Unchanged</span>
+            ) : prevPt == null ? (
               <span className="text-xs font-mono font-medium text-[var(--text-accent)]">Listed</span>
             ) : stepDiff < 0 ? (
               <span className="text-xs font-mono font-semibold text-[var(--text-positive)] tabular">
@@ -122,7 +156,19 @@ export function PriceHistoryChart({
           {selPpm && <span className="font-mono text-[var(--text-muted)] tabular">{selPpm}</span>}
         </div>
 
-        <svg viewBox={`0 0 ${W} ${H}`} className="w-full block" role="img" aria-label="Price history chart">
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          className="w-full block"
+          role="img"
+          aria-label="Price history chart"
+        >
+          <defs>
+            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--chart-stroke)" stopOpacity="0.16" />
+              <stop offset="100%" stopColor="var(--chart-stroke)" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+
           {ticks.map((tv, i) => {
             const ty = yAt(tv);
             return (
@@ -142,23 +188,33 @@ export function PriceHistoryChart({
             );
           })}
 
-          <path d={areaD} fill="var(--chart-stroke)" fillOpacity={0.12} />
-          <line
-            x1={focusX}
-            y1={y0}
-            x2={focusX}
-            y2={y1}
-            stroke="var(--chart-guide)"
-            strokeWidth={1}
-            strokeDasharray="3,3"
-          />
-          <path d={stepD} fill="none" stroke="var(--chart-stroke)" strokeWidth={2.6} strokeLinejoin="round" />
+          <path d={areaD} fill={`url(#${gradId})`} />
 
-          {history.map((pt, i) => {
+          {hasChange && (
+            <line
+              x1={focusX}
+              y1={y0}
+              x2={focusX}
+              y2={y1}
+              stroke="var(--chart-guide)"
+              strokeWidth={1}
+              strokeDasharray="3,3"
+            />
+          )}
+
+          <path
+            d={stepD}
+            fill="none"
+            stroke="var(--chart-stroke)"
+            strokeWidth={2.6}
+            strokeLinejoin="round"
+          />
+
+          {chartPts.map((pt, i) => {
             const tx = xAt(i);
-            const anchor = i === 0 ? 'start' : i === history.length - 1 ? 'end' : 'middle';
-            const isSel = i === selIdx;
-            if (history.length > 6 && i !== 0 && i !== history.length - 1 && i !== selIdx) {
+            const anchor = i === 0 ? 'start' : i === chartPts.length - 1 ? 'end' : 'middle';
+            const isSel = hasChange && i === selIdx;
+            if (chartPts.length > 6 && i !== 0 && i !== chartPts.length - 1 && i !== selIdx) {
               return null;
             }
             return (
@@ -177,81 +233,103 @@ export function PriceHistoryChart({
             );
           })}
 
-          {history.map((pt, i) => {
+          {chartPts.map((pt, i) => {
             const cx = xAt(i);
             const cy = yAt(pt.value);
-            const prev = i > 0 ? history[i - 1].value : pt.value;
-            const col = i === 0 ? 'var(--chart-stroke)' : pt.value < prev ? '#16A34A' : pt.value > prev ? '#D97706' : 'var(--chart-stroke)';
-            const isSel = i === selIdx;
+            const prev = i > 0 ? chartPts[i - 1].value : pt.value;
+            const col =
+              !hasChange || i === 0
+                ? 'var(--chart-stroke)'
+                : pt.value < prev
+                  ? '#16A34A'
+                  : pt.value > prev
+                    ? '#D97706'
+                    : 'var(--chart-stroke)';
+            const isSel = hasChange && i === selIdx;
             return (
               <g
                 key={`dot-${i}`}
-                onClick={() => setSelectedIdx(i)}
-                className="cursor-pointer"
+                onClick={hasChange ? () => setSelectedIdx(i) : undefined}
+                className={hasChange ? 'cursor-pointer' : undefined}
               >
-                <circle cx={cx} cy={cy} r={14} fill="var(--chart-stroke)" fillOpacity={0} />
+                {hasChange && (
+                  <circle cx={cx} cy={cy} r={14} fill="var(--chart-stroke)" fillOpacity={0} />
+                )}
                 {isSel && <circle cx={cx} cy={cy} r={9} fill={col} fillOpacity={0.22} />}
-                <circle cx={cx} cy={cy} r={4.5} fill={col} stroke="var(--chart-dot-ring)" strokeWidth={1.8} />
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={4.5}
+                  fill={col}
+                  stroke="var(--chart-dot-ring)"
+                  strokeWidth={1.8}
+                />
               </g>
             );
           })}
         </svg>
       </div>
 
-      <div className="space-y-1">
-        {[...history]
-          .map((pt, i) => ({ pt, i }))
-          .reverse()
-          .map(({ pt, i }) => {
-            const prev = i > 0 ? history[i - 1] : null;
-            const diff = prev ? pt.value - prev.value : 0;
-            const pct = prev && prev.value > 0 ? ((diff / prev.value) * 100).toFixed(1) : null;
-            const dotCol =
-              i === 0
-                ? 'bg-[var(--chart-stroke)]'
-                : diff < 0
-                  ? 'bg-[#16A34A]'
-                  : diff > 0
-                    ? 'bg-[#D97706]'
-                    : 'bg-[#94A3B8]';
-            const isSel = i === selIdx;
-            return (
-              <button
-                key={`row-${i}`}
-                type="button"
-                onClick={() => setSelectedIdx(i)}
-                className={`w-full px-3 py-2 rounded-lg text-left flex flex-wrap items-center justify-between gap-2 cursor-pointer transition-colors ${
-                  isSel ? 'bg-[var(--bg-accent-soft)]' : 'bg-transparent hover:bg-[var(--bg-subtle)]'
-                }`}
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <span className={`w-2.5 h-2.5 rounded-full ${dotCol} shrink-0`} />
-                  <span className="text-xs font-mono text-[var(--text-secondary)] w-14 shrink-0">{pt.date}</span>
-                  {i === 0 ? (
-                    <span className="text-xs text-[var(--text-muted)]">Listed</span>
-                  ) : diff < 0 ? (
-                    <span className="text-xs font-mono font-semibold text-[var(--text-positive)] tabular">
-                      −{fmtNum(Math.abs(diff))} {sym} · {pct}%
-                    </span>
-                  ) : diff > 0 ? (
-                    <span className="text-xs font-mono font-semibold text-[var(--text-warning)] tabular">
-                      +{fmtNum(diff)} {sym} · +{pct}%
-                    </span>
-                  ) : (
-                    <span className="text-xs text-[var(--text-muted)]">Unchanged</span>
-                  )}
-                </span>
-                <span
-                  className={`text-xs sm:text-sm font-mono tabular shrink-0 ${
-                    isSel ? 'font-bold' : 'font-semibold'
-                  } text-[var(--text-primary)]`}
+      {hasChange && (
+        <div className="space-y-1">
+          {[...history]
+            .map((pt, i) => ({ pt, i }))
+            .reverse()
+            .map(({ pt, i }) => {
+              const prev = i > 0 ? history[i - 1] : null;
+              const diff = prev ? pt.value - prev.value : 0;
+              const pct = prev && prev.value > 0 ? ((diff / prev.value) * 100).toFixed(1) : null;
+              const dotCol =
+                i === 0
+                  ? 'bg-[var(--chart-stroke)]'
+                  : diff < 0
+                    ? 'bg-[#16A34A]'
+                    : diff > 0
+                      ? 'bg-[#D97706]'
+                      : 'bg-[#94A3B8]';
+              const isSel = i === selIdx;
+              return (
+                <button
+                  key={`row-${i}`}
+                  type="button"
+                  onClick={() => setSelectedIdx(i)}
+                  className={`w-full px-3 py-2 rounded-lg text-left flex flex-wrap items-center justify-between gap-2 cursor-pointer transition-colors ${
+                    isSel
+                      ? 'bg-[var(--bg-accent-soft)]'
+                      : 'bg-transparent hover:bg-[var(--bg-subtle)]'
+                  }`}
                 >
-                  {fmtNum(pt.value)} {sym}
-                </span>
-              </button>
-            );
-          })}
-      </div>
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <span className={`w-2.5 h-2.5 rounded-full ${dotCol} shrink-0`} />
+                    <span className="text-xs font-mono text-[var(--text-secondary)] w-14 shrink-0">
+                      {pt.date}
+                    </span>
+                    {i === 0 ? (
+                      <span className="text-xs text-[var(--text-muted)]">Listed</span>
+                    ) : diff < 0 ? (
+                      <span className="text-xs font-mono font-semibold text-[var(--text-positive)] tabular">
+                        −{fmtNum(Math.abs(diff))} {sym} · {pct}%
+                      </span>
+                    ) : diff > 0 ? (
+                      <span className="text-xs font-mono font-semibold text-[var(--text-warning)] tabular">
+                        +{fmtNum(diff)} {sym} · +{pct}%
+                      </span>
+                    ) : (
+                      <span className="text-xs text-[var(--text-muted)]">Unchanged</span>
+                    )}
+                  </span>
+                  <span
+                    className={`text-xs sm:text-sm font-mono tabular shrink-0 ${
+                      isSel ? 'font-bold' : 'font-semibold'
+                    } text-[var(--text-primary)]`}
+                  >
+                    {fmtNum(pt.value)} {sym}
+                  </span>
+                </button>
+              );
+            })}
+        </div>
+      )}
     </section>
   );
 }
@@ -279,7 +357,15 @@ export function PriceSparkline({
     return (
       <div className="space-y-1">
         <svg viewBox={`0 0 ${w} ${h}`} className="w-full block" style={{ maxHeight: h }}>
-          <line x1="8" y1="18" x2={w - 8} y2="18" stroke="var(--chart-stroke)" strokeWidth="2" strokeOpacity="0.45" />
+          <line
+            x1="8"
+            y1="18"
+            x2={w - 8}
+            y2="18"
+            stroke="var(--chart-stroke)"
+            strokeWidth="2"
+            strokeOpacity="0.45"
+          />
           <circle cx="8" cy="18" r="3" fill="var(--chart-stroke)" fillOpacity="0.65" />
           <circle cx={w - 8} cy="18" r="3.5" fill="var(--chart-stroke)" />
         </svg>

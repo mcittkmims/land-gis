@@ -218,33 +218,41 @@ export function PlotDetailPage() {
       ? `${fmtNum(detail.area_m2)} m²${areaOrigShort ? ` (${areaOrigShort})` : ''}`
       : null;
 
-  // Technical cadastral / GIS specs only (shown once, never repeating the headline summary)
+  // Technical cadastral specs — only shown when matched to a confirmed cadastral parcel
   const techSpecs: { label: string; value: string }[] = [];
   if (detail.parcels.length > 0) {
     techSpecs.push({
       label: detail.parcels.length === 1 ? 'Cadastral code' : 'Cadastral codes',
       value: detail.parcels.map((pr) => pr.cadastral_code).join(', '),
     });
+    if (dims) {
+      techSpecs.push({ label: 'Dimensions', value: dims });
+    }
+    if (
+      parcelTotalArea > 0 &&
+      detail.area_m2 != null &&
+      Math.abs(parcelTotalArea - detail.area_m2) >= 50
+    ) {
+      techSpecs.push({
+        label: 'Whole parcel',
+        value: `${fmtNum(parcelTotalArea)} m² (${Math.round(parcelTotalArea / 100)} ari)`,
+      });
+    }
+    if (detail.lat != null && detail.lon != null) {
+      techSpecs.push({
+        label: 'Coordinates',
+        value: `${detail.lat.toFixed(4)}, ${detail.lon.toFixed(4)}`,
+      });
+    }
   }
-  if (dims) {
-    techSpecs.push({ label: 'Dimensions', value: dims });
-  }
-  if (
-    parcelTotalArea > 0 &&
-    detail.area_m2 != null &&
-    Math.abs(parcelTotalArea - detail.area_m2) >= 50
-  ) {
-    techSpecs.push({
-      label: 'Whole parcel',
-      value: `${fmtNum(parcelTotalArea)} m² (${Math.round(parcelTotalArea / 100)} ari)`,
-    });
-  }
-  if (detail.lat != null && detail.lon != null) {
-    techSpecs.push({
-      label: 'Coordinates',
-      value: `${detail.lat.toFixed(4)}, ${detail.lon.toFixed(4)}`,
-    });
-  }
+
+  const distinctPortalCount = new Set(portalOffers.map((o) => o.portal.toLowerCase())).size;
+  const offersHeading =
+    distinctPortalCount === 1
+      ? `${portalOffers.length} listings on ${portalLabel(portalOffers[0].portal)}`
+      : distinctPortalCount === portalOffers.length
+        ? `Listed on ${distinctPortalCount} portals`
+        : `${portalOffers.length} listings across ${distinctPortalCount} portals`;
 
   const availableTabs: { id: MediaTab; label: string }[] = [];
   if (canMap) availableTabs.push({ id: 'aerial', label: 'Aerial' });
@@ -420,7 +428,7 @@ export function PlotDetailPage() {
               <div className="space-y-1 pt-1">
                 <div className="flex items-baseline justify-between gap-2 pb-1">
                   <span className="text-xs font-medium text-[var(--text-muted)]">
-                    Listed on {portalOffers.length} portals
+                    {offersHeading}
                   </span>
                   {spreadLabel && (
                     <span className="text-xs font-mono font-semibold text-[var(--text-positive)] tabular whitespace-nowrap">

@@ -316,7 +316,7 @@ export function ListingsPage() {
         </div>
       )}
 
-      <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-20">
+      <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-20">
         <Link
           to="/explore"
           className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[var(--floating-bg)] hover:bg-[var(--floating-hover)] text-[var(--floating-text)] border border-[var(--floating-border)] text-sm font-medium map-card-shadow whitespace-nowrap transition-colors"
