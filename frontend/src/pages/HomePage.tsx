@@ -1,18 +1,29 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { fetchHealth, fetchListings, fetchSuggestions } from '../api';
 import { AerialParcelThumb } from '../components/AerialParcelThumb';
+import { KindDot } from '../components/BrandLogo';
 import { useFilters, defaultFilters } from '../filterContext';
 import {
   areaSummary,
   convertPrice,
   displayLocality,
+  fmtDisplayPrice,
+  fmtNum,
   fmtShortPrice,
+  kindShort,
   parseNumericInput,
   sanitizeDecimalInput,
   validateRange,
 } from '../format';
-import type { AreaUnit, CurrencyFilter, ExchangeRates, ListingSummary, SuggestionItem } from '../types';
+import type {
+  AreaUnit,
+  CurrencyFilter,
+  ExchangeRates,
+  ListingSummary,
+  LocationKind,
+  SuggestionItem,
+} from '../types';
 
 function selectHomeSamples(
   parcelItems: ListingSummary[],
@@ -23,9 +34,11 @@ function selectHomeSamples(
   const preferredExact = validExact.filter(
     (p) =>
       p.price != null &&
+      p.area_m2 != null &&
       p.parcel_area_m2 != null &&
       p.parcel_area_m2 >= 400 &&
-      p.parcel_area_m2 <= 5000
+      p.parcel_area_m2 <= 5000 &&
+      Math.abs(p.area_m2 - p.parcel_area_m2) / p.parcel_area_m2 <= 0.35
   );
   const validPortions = validParcels.filter((p) => p.location_kind === 'portion');
   const validApprox = approxItems.filter(
@@ -98,11 +111,28 @@ function polaroidCaption(
   return `${loc} · ${priceText}`;
 }
 
+function compactArea(p: ListingSummary): string {
+  const m2 = p.area_m2 ?? (p.location_kind === 'exact_parcel' ? p.parcel_area_m2 : null);
+  if (m2 == null) return '—';
+  if (m2 >= 100) {
+    const ari = Math.round((m2 / 100) * 10) / 10;
+    return `${Number.isInteger(ari) ? ari : ari.toFixed(1)} ari`;
+  }
+  return `${fmtNum(m2)} m²`;
+}
+
+function compactKind(kind: LocationKind, approxRadiusM?: number | null): string {
+  if (kind === 'exact_parcel') return 'Exact';
+  if (kind === 'portion') return 'Portion';
+  if (kind === 'approximate') return `~${approxRadiusM ?? 300} m`;
+  return 'Locality';
+}
+
 export function HomePage() {
-  const { filters, setFilters, setPrevBrowsePath, rates } = useFilters();
+  const { filters, setFilters, setPrevBrowsePath, rates, facets } = useFilters();
   const navigate = useNavigate();
   const [samples, setSamples] = useState<ListingSummary[]>([]);
-  const [totalCount, setTotalCount] = useState<number>(6602);
+  const [totalCount, setTotalCount] = useState<number>(6600);
   const [areaOpen, setAreaOpen] = useState(false);
   const [acOpen, setAcOpen] = useState(false);
   const [acItems, setAcItems] = useState<SuggestionItem[]>([]);
@@ -149,6 +179,17 @@ export function HomePage() {
     };
   }, [acOpen, filters.q]);
 
+  const popularCommunes = useMemo(() => {
+    const merged = new Map<string, number>();
+    for (const c of facets.communes) {
+      merged.set(c.name, (merged.get(c.name) ?? 0) + Number(c.count));
+    }
+    return [...merged.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 8)
+      .map(([name]) => name);
+  }, [facets.communes]);
+
   const switchUnit = (nextUnit: AreaUnit) => {
     if (nextUnit === filters.areaUnit) return;
     const factor = nextUnit === 'm2' ? 100 : 0.01;
@@ -172,7 +213,19 @@ export function HomePage() {
       navigate(`/plot/${s.listingId}`);
       return;
     }
-    setFilters((cur) => ({ ...cur, q: s.query }));
+    setFilters((cur) => ({ ...cur, q: s.query, commune: '', district: '' }));
+    navigate('/explore');
+  };
+
+  const pickCommune = (name: string) => {
+    setAcOpen(false);
+    setAreaOpen(false);
+    setFilters((cur) => ({
+      ...defaultFilters(),
+      currency: cur.currency,
+      areaUnit: cur.areaUnit,
+      commune: name,
+    }));
     navigate('/explore');
   };
 
@@ -187,9 +240,161 @@ export function HomePage() {
     navigate('/explore');
   };
 
+  const handleQueryKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setAcIndex((i) => Math.min(acItems.length - 1, i + 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setAcIndex((i) => Math.max(-1, i - 1));
+    } else if (e.key === 'Escape') {
+      setAcOpen(false);
+      setAcIndex(-1);
+    } else if (e.key === 'Enter') {
+      if (acIndex >= 0 && acItems[acIndex]) pickSuggestion(acItems[acIndex]);
+      else goSearch();
+    }
+  };
+
   const areaText =
     areaSummary(filters.minArea, filters.maxArea, filters.areaUnit) ||
     `Min–max ${filters.areaUnit === 'ari' ? 'ari' : 'm²'}`;
+
+  const renderAreaPopover = (alignClass: string) => (
+    <div
+      className={`absolute ${alignClass} top-full mt-2 z-50 w-64 max-w-[calc(100vw-2rem)] bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-xl map-card-shadow p-3.5 text-left space-y-3`}
+    >
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold text-[var(--text-primary)]">Area range</span>
+        <div className="inline-flex rounded-lg bg-[var(--pill-track-bg)] p-0.5 border border-[var(--border-default)] text-xs">
+          <button
+            type="button"
+            onClick={() => switchUnit('m2')}
+            className={`px-2 py-0.5 rounded-md cursor-pointer ${
+              filters.areaUnit === 'm2'
+                ? 'bg-[var(--pill-knob-bg)] text-[var(--text-primary)] font-semibold shadow-sm'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            m²
+          </button>
+          <button
+            type="button"
+            onClick={() => switchUnit('ari')}
+            className={`px-2 py-0.5 rounded-md cursor-pointer ${
+              filters.areaUnit === 'ari'
+                ? 'bg-[var(--pill-knob-bg)] text-[var(--text-primary)] font-semibold shadow-sm'
+                : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            ari
+          </button>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="text-xs text-[var(--text-secondary)] space-y-1">
+          <span>Min {filters.areaUnit === 'ari' ? 'ari' : 'm²'}</span>
+          <input
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            value={filters.minArea}
+            onChange={(e) =>
+              setFilters((cur) => ({
+                ...cur,
+                minArea: sanitizeDecimalInput(e.target.value),
+              }))
+            }
+            placeholder="e.g. 5"
+            aria-invalid={Boolean(areaError)}
+            className={`w-full px-2.5 py-1.5 rounded-lg border bg-[var(--bg-surface)] text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
+              areaError
+                ? 'border-[var(--text-danger)] focus:border-[var(--text-danger)]'
+                : 'border-[var(--border-strong)] focus:border-[var(--accent-solid)]'
+            }`}
+          />
+        </label>
+        <label className="text-xs text-[var(--text-secondary)] space-y-1">
+          <span>Max {filters.areaUnit === 'ari' ? 'ari' : 'm²'}</span>
+          <input
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            value={filters.maxArea}
+            onChange={(e) =>
+              setFilters((cur) => ({
+                ...cur,
+                maxArea: sanitizeDecimalInput(e.target.value),
+              }))
+            }
+            placeholder="e.g. 20"
+            aria-invalid={Boolean(areaError)}
+            className={`w-full px-2.5 py-1.5 rounded-lg border bg-[var(--bg-surface)] text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
+              areaError
+                ? 'border-[var(--text-danger)] focus:border-[var(--text-danger)]'
+                : 'border-[var(--border-strong)] focus:border-[var(--accent-solid)]'
+            }`}
+          />
+        </label>
+      </div>
+      {areaError && (
+        <p role="alert" className="text-xs text-[var(--text-danger)]">
+          {areaError}
+        </p>
+      )}
+      <div className="flex items-center justify-between pt-1 text-xs">
+        <button
+          type="button"
+          onClick={() => setFilters((cur) => ({ ...cur, minArea: '', maxArea: '' }))}
+          className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+        >
+          Clear
+        </button>
+        <button
+          type="button"
+          disabled={Boolean(areaError)}
+          onClick={() => setAreaOpen(false)}
+          className="px-3 py-1 rounded-lg bg-[var(--btn-dark-bg)] disabled:opacity-45 disabled:cursor-not-allowed text-[var(--btn-dark-text)] font-medium cursor-pointer"
+        >
+          Done
+        </button>
+      </div>
+    </div>
+  );
+
+  const renderAutocomplete = () => (
+    <div
+      className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-xl map-card-shadow overflow-hidden py-1.5 text-left"
+      role="listbox"
+    >
+      {acItems.length === 0 ? (
+        <div className="px-3.5 py-2 text-xs text-[var(--text-muted)]">
+          Press Enter to search &ldquo;{filters.q.trim()}&rdquo;
+        </div>
+      ) : (
+        acItems.map((s, idx) => (
+          <button
+            key={`${s.query}-${s.listingId ?? 'q'}-${idx}`}
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              pickSuggestion(s);
+            }}
+            className={`w-full px-3.5 py-2 text-left flex items-center justify-between gap-3 cursor-pointer ${
+              idx === acIndex
+                ? 'bg-[var(--bg-accent-soft)] text-[var(--text-accent)]'
+                : 'hover:bg-[var(--bg-canvas)] text-[var(--text-primary)]'
+            }`}
+          >
+            <span className="text-xs sm:text-sm font-medium truncate">{s.label}</span>
+            <span className="text-xs text-[var(--text-muted)] whitespace-nowrap shrink-0 tabular">
+              {s.meta}
+            </span>
+          </button>
+        ))
+      )}
+    </div>
+  );
 
   const renderPolaroid = (p: ListingSummary, rotCls: string) => {
     const cap = polaroidCaption(p, filters.currency, rates);
@@ -197,10 +402,12 @@ export function HomePage() {
       <Link
         key={p.id}
         to={`/plot/${p.id}`}
-        className={`polaroid ${rotCls} block w-full lg:w-[198px] max-w-[198px] mx-auto text-left`}
+        className={`polaroid ${rotCls} block w-[198px] max-w-[198px] mx-auto text-left`}
       >
         <AerialParcelThumb listing={p} eager className="w-full aspect-[15/11]" />
-        <div className="pt-2 text-center text-xs font-medium text-[var(--text-primary)] truncate">{cap}</div>
+        <div className="pt-2 text-center text-xs font-medium text-[var(--text-primary)] truncate">
+          {cap}
+        </div>
       </Link>
     );
   };
@@ -208,7 +415,7 @@ export function HomePage() {
   const renderPlaceholderPolaroid = (key: string, rotCls: string) => (
     <div
       key={key}
-      className={`polaroid ${rotCls} block w-full lg:w-[198px] max-w-[198px] mx-auto text-left`}
+      className={`polaroid ${rotCls} block w-[198px] max-w-[198px] mx-auto text-left`}
       aria-hidden="true"
     >
       <div className="w-full aspect-[15/11] bg-[var(--bg-skeleton)]" />
@@ -223,141 +430,73 @@ export function HomePage() {
   const leftRots = ['rot-l1', 'rot-l2', 'rot-l3'];
   const rightRots = ['rot-r1', 'rot-r2', 'rot-r3'];
 
+  const leadSample = samples[0] ?? null;
+  const gridSamples = samples.slice(1, 5);
+  const formattedTotal = totalCount.toLocaleString('en-US').replace(/,/g, ' ');
+
   return (
-    <section className="relative bg-[var(--bg-canvas)] px-4 sm:px-8 pt-10 pb-8 sm:py-10 lg:py-12 min-h-[calc(100dvh-56px)] sm:min-h-[calc(100dvh-64px)] flex flex-col justify-center gap-7 lg:gap-0 overflow-x-clip">
-      <div className="lg:hidden -mx-4 sm:-mx-8 px-4 sm:px-8 overflow-x-auto no-scrollbar">
-        <div className="flex gap-3.5 snap-x snap-mandatory w-max py-2.5">
-          {samples.length === 0
-            ? [0, 1, 2].map((idx) => (
-                <div
-                  key={`pl-m-${idx}`}
-                  className={`polaroid snap-start block w-[156px] sm:w-[196px] shrink-0 text-left ${
-                    idx % 2 === 0 ? '-rotate-[1.6deg]' : 'rotate-[1.4deg]'
-                  }`}
-                  aria-hidden="true"
-                >
-                  <div className="w-full aspect-[15/11] bg-[var(--bg-skeleton)]" />
-                  <div className="pt-2.5 flex justify-center">
-                    <div className="h-3 w-24 rounded bg-[var(--bg-skeleton)]" />
-                  </div>
-                </div>
-              ))
-            : samples.map((p, idx) => {
-                const cap = polaroidCaption(p, filters.currency, rates);
-                return (
-                  <Link
-                    key={p.id}
-                    to={`/plot/${p.id}`}
-                    className={`polaroid snap-start block w-[156px] sm:w-[196px] shrink-0 text-left ${
-                      idx % 2 === 0 ? '-rotate-[1.6deg]' : 'rotate-[1.4deg]'
-                    }`}
+    <>
+      {/* Mobile & tablet: scrollable search-first discovery layout */}
+      <div className="lg:hidden bg-[var(--bg-page)] min-h-[calc(100dvh-56px)] sm:min-h-[calc(100dvh-64px)]">
+        <section className="bg-[var(--bg-canvas)] border-b border-[var(--border-default)] px-4 sm:px-8 pt-6 pb-5">
+          <div className="max-w-2xl mx-auto">
+            <h1 className="text-[26px] sm:text-4xl font-bold tracking-tight text-[var(--text-primary)] leading-[1.15]">
+              Land for sale in Moldova.
+            </h1>
+            <p className="mt-1.5 text-[13.5px] sm:text-sm text-[var(--text-secondary)] leading-snug">
+              999.md, Proimobil &amp; CasaMare on one map, with parcel boundaries and price history.
+            </p>
+
+            <div className="mt-4 space-y-2.5">
+              <div className="relative">
+                <div className="flex items-center h-12 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-1">
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    className="ml-2.5 shrink-0 text-[var(--text-muted)]"
+                    aria-hidden="true"
                   >
-                    <AerialParcelThumb listing={p} eager className="w-full aspect-[15/11]" />
-                    <div className="pt-2 text-center text-xs font-medium text-[var(--text-primary)] truncate">
-                      {cap}
-                    </div>
-                  </Link>
-                );
-              })}
-        </div>
-      </div>
-
-      <div className="w-full max-w-[1360px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-        <div className="hidden lg:flex lg:col-span-3 flex-col items-center gap-5">
-          {samples.length === 0
-            ? leftRots.map((rot, idx) => (
-                <div
-                  key={`pl-l-${idx}`}
-                  className={idx === 1 ? 'self-start -mt-3' : idx === 2 ? 'self-end -mt-3' : 'self-end'}
-                >
-                  {renderPlaceholderPolaroid(`pl-l-${idx}`, rot)}
-                </div>
-              ))
-            : leftItems.map((p, idx) => (
-                <div
-                  key={p.id}
-                  className={idx === 1 ? 'self-start -mt-3' : idx === 2 ? 'self-end -mt-3' : 'self-end'}
-                >
-                  {renderPolaroid(p, leftRots[idx])}
-                </div>
-              ))}
-        </div>
-
-        <div className="lg:col-span-6 text-center px-0.5 sm:px-2 space-y-4 sm:space-y-5">
-          <h1 className="text-[34px] sm:text-5xl font-bold tracking-tight text-[var(--text-primary)] leading-[1.08]">
-            Land for sale
-            <br />
-            in Moldova.
-          </h1>
-          <p className="text-sm sm:text-base text-[var(--text-secondary)] max-w-[330px] sm:max-w-md mx-auto leading-relaxed">
-            Listings from 999.md, Proimobil &amp; CasaMare on one map, with parcel boundaries and
-            price history.
-          </p>
-
-          <div className="max-w-2xl mx-auto relative pt-1 sm:pt-0">
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-0 sm:bg-[var(--bg-surface)] sm:border sm:border-[var(--border-strong)] sm:rounded-full sm:p-1.5 sm:pill-shadow">
-              <div className="relative flex-1 min-w-0 flex items-center h-12 sm:h-auto rounded-2xl sm:rounded-none bg-[var(--bg-surface)] sm:bg-transparent border border-[var(--border-strong)] sm:border-0 px-1 sm:px-0 pill-shadow sm:shadow-none">
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  className="ml-2.5 sm:ml-3 shrink-0 text-[var(--text-muted)]"
-                  aria-hidden="true"
-                >
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="M20 20l-3.5-3.5" />
-                </svg>
-                <input
-                  type="text"
-                  autoComplete="off"
-                  value={filters.q}
-                  onChange={(e) => {
-                    setFilters((cur) => ({ ...cur, q: e.target.value }));
-                    setAcOpen(true);
-                    setAcIndex(-1);
-                  }}
-                  onFocus={() => {
-                    if (blurTimer.current) window.clearTimeout(blurTimer.current);
-                    setAcOpen(true);
-                    setAreaOpen(false);
-                  }}
-                  onBlur={() => {
-                    blurTimer.current = window.setTimeout(() => setAcOpen(false), 140);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'ArrowDown') {
-                      e.preventDefault();
-                      setAcIndex((i) => Math.min(acItems.length - 1, i + 1));
-                    } else if (e.key === 'ArrowUp') {
-                      e.preventDefault();
-                      setAcIndex((i) => Math.max(-1, i - 1));
-                    } else if (e.key === 'Escape') {
-                      setAcOpen(false);
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="M20 20l-3.5-3.5" />
+                  </svg>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    value={filters.q}
+                    onChange={(e) => {
+                      setFilters((cur) => ({ ...cur, q: e.target.value }));
+                      setAcOpen(true);
                       setAcIndex(-1);
-                    } else if (e.key === 'Enter') {
-                      if (acIndex >= 0 && acItems[acIndex]) pickSuggestion(acItems[acIndex]);
-                      else goSearch();
-                    }
-                  }}
-                  placeholder="Village, street, or cadastral code"
-                  className="w-full min-w-0 px-2.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] bg-transparent focus:outline-none"
-                />
+                    }}
+                    onFocus={() => {
+                      if (blurTimer.current) window.clearTimeout(blurTimer.current);
+                      setAcOpen(true);
+                      setAreaOpen(false);
+                    }}
+                    onBlur={() => {
+                      blurTimer.current = window.setTimeout(() => setAcOpen(false), 140);
+                    }}
+                    onKeyDown={handleQueryKeyDown}
+                    placeholder="Village, street, or cadastral code"
+                    className="w-full min-w-0 px-2.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] bg-transparent focus:outline-none"
+                  />
+                </div>
+                {acOpen && renderAutocomplete()}
               </div>
 
-              <div className="hidden sm:block w-px h-6 bg-[var(--border-default)]" />
-
-              <div className="flex items-center gap-2 sm:contents">
-                <div className="relative flex-1 sm:flex-none sm:w-[132px] shrink-0">
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1 min-w-0">
                   <button
                     type="button"
                     onClick={() => {
                       setAreaOpen((o) => !o);
                       setAcOpen(false);
                     }}
-                    className={`w-full h-11 sm:h-auto px-3 sm:py-2.5 rounded-xl sm:rounded-none bg-[var(--bg-surface)] sm:bg-transparent border border-[var(--border-strong)] sm:border-0 text-xs sm:text-sm text-center cursor-pointer truncate inline-flex items-center justify-center gap-1.5 ${
+                    className={`w-full h-11 px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs text-center cursor-pointer truncate inline-flex items-center justify-center gap-1.5 ${
                       areaSummary(filters.minArea, filters.maxArea, filters.areaUnit)
                         ? 'text-[var(--text-primary)] font-medium'
                         : 'text-[var(--text-secondary)]'
@@ -371,123 +510,23 @@ export function HomePage() {
                       fill="none"
                       stroke="currentColor"
                       strokeWidth="2.2"
-                      className="shrink-0 opacity-65 sm:hidden"
+                      className="shrink-0 opacity-65"
                       aria-hidden="true"
                     >
                       <path d="M6 9l6 6 6-6" />
                     </svg>
                   </button>
-                  {areaOpen && (
-                    <div className="absolute left-0 sm:left-1/2 sm:-translate-x-1/2 bottom-full mb-2 sm:bottom-auto sm:top-full sm:mt-2 z-50 w-64 max-w-[calc(100vw-2rem)] bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-xl map-card-shadow p-3.5 text-left space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-[var(--text-primary)]">Area range</span>
-                        <div className="inline-flex rounded-lg bg-[var(--pill-track-bg)] p-0.5 border border-[var(--border-default)] text-xs">
-                          <button
-                            type="button"
-                            onClick={() => switchUnit('m2')}
-                            className={`px-2 py-0.5 rounded-md cursor-pointer ${
-                              filters.areaUnit === 'm2'
-                                ? 'bg-[var(--pill-knob-bg)] text-[var(--text-primary)] font-semibold shadow-sm'
-                                : 'text-[var(--text-secondary)]'
-                            }`}
-                          >
-                            m²
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => switchUnit('ari')}
-                            className={`px-2 py-0.5 rounded-md cursor-pointer ${
-                              filters.areaUnit === 'ari'
-                                ? 'bg-[var(--pill-knob-bg)] text-[var(--text-primary)] font-semibold shadow-sm'
-                                : 'text-[var(--text-secondary)]'
-                            }`}
-                          >
-                            ari
-                          </button>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <label className="text-xs text-[var(--text-secondary)] space-y-1">
-                          <span>Min {filters.areaUnit === 'ari' ? 'ari' : 'm²'}</span>
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            autoComplete="off"
-                            value={filters.minArea}
-                            onChange={(e) =>
-                              setFilters((cur) => ({
-                                ...cur,
-                                minArea: sanitizeDecimalInput(e.target.value),
-                              }))
-                            }
-                            placeholder="e.g. 5"
-                            aria-invalid={Boolean(areaError)}
-                            className={`w-full px-2.5 py-1.5 rounded-lg border bg-[var(--bg-surface)] text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
-                              areaError
-                                ? 'border-[var(--text-danger)] focus:border-[var(--text-danger)]'
-                                : 'border-[var(--border-strong)] focus:border-[var(--accent-solid)]'
-                            }`}
-                          />
-                        </label>
-                        <label className="text-xs text-[var(--text-secondary)] space-y-1">
-                          <span>Max {filters.areaUnit === 'ari' ? 'ari' : 'm²'}</span>
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            autoComplete="off"
-                            value={filters.maxArea}
-                            onChange={(e) =>
-                              setFilters((cur) => ({
-                                ...cur,
-                                maxArea: sanitizeDecimalInput(e.target.value),
-                              }))
-                            }
-                            placeholder="e.g. 20"
-                            aria-invalid={Boolean(areaError)}
-                            className={`w-full px-2.5 py-1.5 rounded-lg border bg-[var(--bg-surface)] text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
-                              areaError
-                                ? 'border-[var(--text-danger)] focus:border-[var(--text-danger)]'
-                                : 'border-[var(--border-strong)] focus:border-[var(--accent-solid)]'
-                            }`}
-                          />
-                        </label>
-                      </div>
-                      {areaError && (
-                        <p role="alert" className="text-xs text-[var(--text-danger)]">
-                          {areaError}
-                        </p>
-                      )}
-                      <div className="flex items-center justify-between pt-1 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => setFilters((cur) => ({ ...cur, minArea: '', maxArea: '' }))}
-                          className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-                        >
-                          Clear
-                        </button>
-                        <button
-                          type="button"
-                          disabled={Boolean(areaError)}
-                          onClick={() => setAreaOpen(false)}
-                          className="px-3 py-1 rounded-lg bg-[var(--btn-dark-bg)] disabled:opacity-45 disabled:cursor-not-allowed text-[var(--btn-dark-text)] font-medium cursor-pointer"
-                        >
-                          Done
-                        </button>
-                      </div>
-                    </div>
-                  )}
+                  {areaOpen && renderAreaPopover('left-0')}
                 </div>
 
-                <div className="hidden sm:block w-px h-6 bg-[var(--border-default)]" />
-
-                <div className="flex items-center justify-center h-11 sm:h-auto px-3 sm:px-0 rounded-xl sm:rounded-none bg-[var(--bg-surface)] sm:bg-transparent border border-[var(--border-strong)] sm:border-0 shrink-0">
+                <div className="flex items-center justify-center h-11 px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shrink-0">
                   <select
                     aria-label="Currency"
                     value={filters.currency}
                     onChange={(e) =>
                       setFilters((cur) => ({ ...cur, currency: e.target.value as CurrencyFilter }))
                     }
-                    className="sm:px-3 sm:py-2.5 text-xs sm:text-sm font-medium sm:font-normal text-[var(--text-primary)] sm:text-[var(--text-secondary)] bg-transparent focus:outline-none cursor-pointer"
+                    className="text-xs font-medium text-[var(--text-primary)] bg-transparent focus:outline-none cursor-pointer"
                   >
                     <option value="EUR">EUR</option>
                     <option value="MDL">MDL</option>
@@ -499,78 +538,320 @@ export function HomePage() {
                   type="button"
                   disabled={Boolean(areaError)}
                   onClick={goSearch}
-                  className="px-6 h-11 sm:h-auto sm:py-2.5 rounded-xl sm:rounded-full bg-[#FDBB30] hover:bg-[#F3B021] disabled:opacity-50 disabled:cursor-not-allowed text-[#0F172A] text-sm font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                  className="px-5 h-11 rounded-xl bg-[#FDBB30] hover:bg-[#F3B021] disabled:opacity-50 disabled:cursor-not-allowed text-[#0F172A] text-sm font-semibold cursor-pointer whitespace-nowrap shrink-0"
                 >
                   Search
                 </button>
               </div>
             </div>
 
-            {acOpen && (
-              <div
-                className="absolute left-0 right-0 bottom-full mb-2 sm:bottom-auto sm:top-full sm:mt-2 z-50 bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-xl map-card-shadow overflow-hidden py-1.5 text-left"
-                role="listbox"
-              >
-                {acItems.length === 0 ? (
-                  <div className="px-3.5 py-2 text-xs text-[var(--text-muted)]">
-                    Press Enter to search &ldquo;{filters.q.trim()}&rdquo;
-                  </div>
-                ) : (
-                  acItems.map((s, idx) => (
+            {popularCommunes.length > 0 && (
+              <div className="-mx-4 sm:-mx-8 px-4 sm:px-8 mt-3.5 overflow-x-auto no-scrollbar">
+                <div className="flex items-center gap-1.5 w-max">
+                  {popularCommunes.map((name) => (
                     <button
-                      key={`${s.query}-${s.listingId ?? 'q'}-${idx}`}
+                      key={name}
                       type="button"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        pickSuggestion(s);
-                      }}
-                      className={`w-full px-3.5 py-2 text-left flex items-center justify-between gap-3 cursor-pointer ${
-                        idx === acIndex
-                          ? 'bg-[var(--bg-accent-soft)] text-[var(--text-accent)]'
-                          : 'hover:bg-[var(--bg-canvas)] text-[var(--text-primary)]'
-                      }`}
+                      onClick={() => pickCommune(name)}
+                      className="px-3 py-1.5 rounded-full text-xs font-medium bg-[var(--bg-surface)] border border-[var(--border-default)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-hover)] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                     >
-                      <span className="text-xs sm:text-sm font-medium truncate">{s.label}</span>
-                      <span className="text-xs text-[var(--text-muted)] whitespace-nowrap shrink-0 tabular">
-                        {s.meta}
-                      </span>
+                      {name}
                     </button>
-                  ))
-                )}
+                  ))}
+                </div>
               </div>
             )}
           </div>
+        </section>
 
-          <div className="flex flex-wrap items-center justify-center text-sm pt-1">
+        <section className="px-4 sm:px-8 pt-5 pb-10">
+          <div className="max-w-2xl mx-auto">
+            <h2 className="text-[15px] font-semibold tracking-tight text-[var(--text-primary)] mb-3.5">
+              Mapped plots
+            </h2>
+
+            {!leadSample ? (
+              <div className="space-y-5" aria-hidden="true">
+                <div>
+                  <div className="w-full aspect-[16/10] rounded-xl bg-[var(--bg-skeleton)]" />
+                  <div className="pt-2.5 flex justify-between gap-4">
+                    <div className="space-y-1.5 flex-1">
+                      <div className="h-4 w-28 rounded bg-[var(--bg-skeleton)]" />
+                      <div className="h-3 w-40 rounded bg-[var(--bg-skeleton)]" />
+                    </div>
+                    <div className="h-4 w-20 rounded bg-[var(--bg-skeleton)]" />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-x-3.5 gap-y-5">
+                  {[0, 1, 2, 3].map((i) => (
+                    <div key={`m-sk-${i}`}>
+                      <div className="w-full aspect-[4/3] rounded-lg bg-[var(--bg-skeleton)]" />
+                      <div className="pt-2 space-y-1.5">
+                        <div className="h-3.5 w-24 rounded bg-[var(--bg-skeleton)]" />
+                        <div className="h-3 w-16 rounded bg-[var(--bg-skeleton)]" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-5">
+                {(() => {
+                  const disp = fmtDisplayPrice(
+                    leadSample.price,
+                    leadSample.currency,
+                    filters.currency,
+                    rates
+                  );
+                  return (
+                    <Link to={`/plot/${leadSample.id}`} className="group block">
+                      <div className="rounded-xl overflow-hidden bg-[var(--bg-thumb)]">
+                        <AerialParcelThumb
+                          listing={leadSample}
+                          width={440}
+                          height={275}
+                          eager
+                          className="w-full aspect-[16/10]"
+                        />
+                      </div>
+                      <div className="pt-2.5 flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-[15px] font-semibold text-[var(--text-primary)] group-hover:text-[var(--text-accent)] truncate leading-snug">
+                            {displayLocality(leadSample)}
+                          </div>
+                          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-[var(--text-secondary)] tabular">
+                            <span>
+                              {leadSample.area_m2 != null
+                                ? `${fmtNum(leadSample.area_m2)} m²`
+                                : '—'}
+                              {leadSample.area_m2 != null && leadSample.area_m2 >= 100
+                                ? ` · ${compactArea(leadSample)}`
+                                : ''}
+                            </span>
+                            <span className="text-[var(--border-hover)]">·</span>
+                            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                              <KindDot kind={leadSample.location_kind} />
+                              <span>
+                                {kindShort(leadSample.location_kind, leadSample.approx_radius_m)}
+                              </span>
+                            </span>
+                          </div>
+                        </div>
+                        <div className="text-[15px] font-semibold font-mono text-[var(--text-primary)] whitespace-nowrap tabular">
+                          {disp.text}
+                        </div>
+                      </div>
+                    </Link>
+                  );
+                })()}
+
+                <div className="grid grid-cols-2 gap-x-3.5 gap-y-5">
+                  {gridSamples.map((p) => {
+                    const disp = fmtDisplayPrice(p.price, p.currency, filters.currency, rates);
+                    return (
+                      <Link key={p.id} to={`/plot/${p.id}`} className="group block min-w-0">
+                        <div className="rounded-lg overflow-hidden bg-[var(--bg-thumb)]">
+                          <AerialParcelThumb
+                            listing={p}
+                            width={220}
+                            height={165}
+                            eager
+                            className="w-full aspect-[4/3]"
+                          />
+                        </div>
+                        <div className="pt-2 space-y-0.5 min-w-0">
+                          <div className="text-[13.5px] font-semibold text-[var(--text-primary)] group-hover:text-[var(--text-accent)] truncate leading-snug">
+                            {displayLocality(p)}
+                          </div>
+                          <div className="text-[13px] font-semibold font-mono text-[var(--text-primary)] tabular truncate">
+                            {disp.text}
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[11.5px] text-[var(--text-secondary)] tabular min-w-0">
+                            <span className="truncate">{compactArea(p)}</span>
+                            <span className="text-[var(--border-hover)]">·</span>
+                            <span className="inline-flex items-center gap-1 whitespace-nowrap shrink-0">
+                              <KindDot kind={p.location_kind} />
+                              <span>{compactKind(p.location_kind, p.approx_radius_m)}</span>
+                            </span>
+                          </div>
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <Link
               to="/listings"
-              className="font-semibold text-[var(--text-accent)] hover:text-[var(--text-accent-hover)] hover:underline underline-offset-4 tabular"
+              className="mt-7 block w-full py-3 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-center text-sm font-semibold text-[var(--text-primary)] tabular transition-colors"
             >
-              Browse all {totalCount.toLocaleString('en-US').replace(/,/g, ' ')} listings →
+              Browse all {formattedTotal} listings →
             </Link>
           </div>
-        </div>
-
-        <div className="hidden lg:flex lg:col-span-3 flex-col items-center gap-5">
-          {samples.length === 0
-            ? rightRots.map((rot, idx) => (
-                <div
-                  key={`pl-r-${idx}`}
-                  className={idx === 1 ? 'self-end -mt-3' : idx === 2 ? 'self-start -mt-3' : 'self-start'}
-                >
-                  {renderPlaceholderPolaroid(`pl-r-${idx}`, rot)}
-                </div>
-              ))
-            : rightItems.map((p, idx) => (
-                <div
-                  key={p.id}
-                  className={idx === 1 ? 'self-end -mt-3' : idx === 2 ? 'self-start -mt-3' : 'self-start'}
-                >
-                  {renderPolaroid(p, rightRots[idx])}
-                </div>
-              ))}
-        </div>
+        </section>
       </div>
-    </section>
+
+      {/* Desktop: Polaroid Daylight hero */}
+      <section className="hidden lg:flex relative bg-[var(--bg-canvas)] px-8 py-12 min-h-[calc(100dvh-64px)] flex-col justify-center overflow-x-clip">
+        <div className="w-full max-w-[1360px] mx-auto grid grid-cols-12 gap-6 items-center">
+          <div className="col-span-3 flex flex-col items-center gap-5">
+            {samples.length === 0
+              ? leftRots.map((rot, idx) => (
+                  <div
+                    key={`pl-l-${idx}`}
+                    className={
+                      idx === 1 ? 'self-start -mt-3' : idx === 2 ? 'self-end -mt-3' : 'self-end'
+                    }
+                  >
+                    {renderPlaceholderPolaroid(`pl-l-${idx}`, rot)}
+                  </div>
+                ))
+              : leftItems.map((p, idx) => (
+                  <div
+                    key={p.id}
+                    className={
+                      idx === 1 ? 'self-start -mt-3' : idx === 2 ? 'self-end -mt-3' : 'self-end'
+                    }
+                  >
+                    {renderPolaroid(p, leftRots[idx])}
+                  </div>
+                ))}
+          </div>
+
+          <div className="col-span-6 text-center px-2 space-y-5">
+            <h1 className="text-5xl font-bold tracking-tight text-[var(--text-primary)] leading-[1.08]">
+              Land for sale
+              <br />
+              in Moldova.
+            </h1>
+            <p className="text-base text-[var(--text-secondary)] max-w-md mx-auto leading-relaxed">
+              Listings from 999.md, Proimobil &amp; CasaMare on one map, with parcel boundaries and
+              price history.
+            </p>
+
+            <div className="max-w-2xl mx-auto relative">
+              <div className="flex flex-row items-center bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-full p-1.5 pill-shadow">
+                <div className="relative flex-1 min-w-0 flex items-center">
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    className="ml-3 shrink-0 text-[var(--text-muted)]"
+                    aria-hidden="true"
+                  >
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="M20 20l-3.5-3.5" />
+                  </svg>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    value={filters.q}
+                    onChange={(e) => {
+                      setFilters((cur) => ({ ...cur, q: e.target.value }));
+                      setAcOpen(true);
+                      setAcIndex(-1);
+                    }}
+                    onFocus={() => {
+                      if (blurTimer.current) window.clearTimeout(blurTimer.current);
+                      setAcOpen(true);
+                      setAreaOpen(false);
+                    }}
+                    onBlur={() => {
+                      blurTimer.current = window.setTimeout(() => setAcOpen(false), 140);
+                    }}
+                    onKeyDown={handleQueryKeyDown}
+                    placeholder="Village, street, or cadastral code"
+                    className="w-full min-w-0 px-2.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] bg-transparent focus:outline-none"
+                  />
+                </div>
+
+                <div className="w-px h-6 bg-[var(--border-default)]" />
+
+                <div className="relative w-[132px] shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAreaOpen((o) => !o);
+                      setAcOpen(false);
+                    }}
+                    className={`w-full px-3 py-2.5 text-sm text-center cursor-pointer truncate ${
+                      areaSummary(filters.minArea, filters.maxArea, filters.areaUnit)
+                        ? 'text-[var(--text-primary)] font-medium'
+                        : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {areaText}
+                  </button>
+                  {areaOpen && renderAreaPopover('left-1/2 -translate-x-1/2')}
+                </div>
+
+                <div className="w-px h-6 bg-[var(--border-default)]" />
+
+                <select
+                  aria-label="Currency"
+                  value={filters.currency}
+                  onChange={(e) =>
+                    setFilters((cur) => ({ ...cur, currency: e.target.value as CurrencyFilter }))
+                  }
+                  className="px-3 py-2.5 text-sm text-[var(--text-secondary)] bg-transparent focus:outline-none cursor-pointer shrink-0"
+                >
+                  <option value="EUR">EUR</option>
+                  <option value="MDL">MDL</option>
+                  <option value="USD">USD</option>
+                </select>
+
+                <button
+                  type="button"
+                  disabled={Boolean(areaError)}
+                  onClick={goSearch}
+                  className="px-6 py-2.5 rounded-full bg-[#FDBB30] hover:bg-[#F3B021] disabled:opacity-50 disabled:cursor-not-allowed text-[#0F172A] text-sm font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  Search
+                </button>
+              </div>
+
+              {acOpen && renderAutocomplete()}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center text-sm pt-1">
+              <Link
+                to="/listings"
+                className="font-semibold text-[var(--text-accent)] hover:text-[var(--text-accent-hover)] hover:underline underline-offset-4 tabular"
+              >
+                Browse all {formattedTotal} listings →
+              </Link>
+            </div>
+          </div>
+
+          <div className="col-span-3 flex flex-col items-center gap-5">
+            {samples.length === 0
+              ? rightRots.map((rot, idx) => (
+                  <div
+                    key={`pl-r-${idx}`}
+                    className={
+                      idx === 1 ? 'self-end -mt-3' : idx === 2 ? 'self-start -mt-3' : 'self-start'
+                    }
+                  >
+                    {renderPlaceholderPolaroid(`pl-r-${idx}`, rot)}
+                  </div>
+                ))
+              : rightItems.map((p, idx) => (
+                  <div
+                    key={p.id}
+                    className={
+                      idx === 1 ? 'self-end -mt-3' : idx === 2 ? 'self-start -mt-3' : 'self-start'
+                    }
+                  >
+                    {renderPolaroid(p, rightRots[idx])}
+                  </div>
+                ))}
+          </div>
+        </div>
+      </section>
+    </>
   );
 }
