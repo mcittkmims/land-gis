@@ -410,25 +410,14 @@ export function HomePage() {
   const renderFanPolaroid = (
     p: ListingSummary | undefined,
     posCls: string,
-    keyFallback: string,
-    side: 'left' | 'center' | 'right'
+    keyFallback: string
   ) => {
-    const isCenter = side === 'center';
-    const alignCls =
-      side === 'left'
-        ? 'text-right pr-2'
-        : side === 'right'
-          ? 'text-left pl-2'
-          : 'text-center px-1';
-    const metaAlignCls =
-      side === 'left' ? 'text-right pr-2.5' : side === 'right' ? 'text-left pl-2.5' : 'text-center';
-
     if (!p) {
       return (
         <div key={keyFallback} aria-hidden="true" className={`polaroid ${posCls} text-left`}>
           <div className="w-full aspect-[11/10] bg-[var(--bg-skeleton)]" />
           <div className="pt-2.5 h-6 flex items-center justify-center">
-            {isCenter && <div className="h-3 w-24 rounded bg-[var(--bg-skeleton)]" />}
+            <div className="h-3 w-24 rounded bg-[var(--bg-skeleton)]" />
           </div>
         </div>
       );
@@ -454,16 +443,14 @@ export function HomePage() {
           />
           {meta && (
             <div
-              className={`pointer-events-none absolute inset-x-0 bottom-0 px-2 py-1.5 bg-gradient-to-t from-black/80 to-transparent text-[10.5px] sm:text-[11px] font-medium text-white/95 leading-tight truncate opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 ${metaAlignCls}`}
+              className="pointer-events-none absolute inset-x-0 bottom-0 px-2 py-1.5 bg-gradient-to-t from-black/80 to-transparent text-center text-[10.5px] sm:text-[11px] font-medium text-white/95 leading-tight truncate opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200"
               aria-hidden="true"
             >
               {meta}
             </div>
           )}
         </div>
-        <div
-          className={`pt-2 h-6 text-[11px] sm:text-xs font-medium text-[var(--text-primary)] truncate ${alignCls}`}
-        >
+        <div className="pt-2 h-6 px-1 text-center text-[11px] sm:text-xs font-medium text-[var(--text-primary)] truncate">
           {cap}
         </div>
       </Link>
@@ -556,20 +543,17 @@ export function HomePage() {
           {renderFanPolaroid(
             samples[1],
             'absolute z-10 top-6 right-[calc(50%+102px)] sm:right-[calc(50%+122px)] w-[192px] sm:w-[224px] -rotate-[7deg] hover:-translate-y-1.5 focus-visible:-translate-y-1.5',
-            'fan-left',
-            'left'
+            'fan-left'
           )}
           {renderFanPolaroid(
             samples[0],
             'relative z-20 w-[218px] sm:w-[258px] hover:-translate-y-1.5 focus-visible:-translate-y-1.5',
-            'fan-center',
-            'center'
+            'fan-center'
           )}
           {renderFanPolaroid(
             samples[2],
             'absolute z-10 top-6 left-[calc(50%+102px)] sm:left-[calc(50%+122px)] w-[192px] sm:w-[224px] rotate-[7deg] hover:-translate-y-1.5 focus-visible:-translate-y-1.5',
-            'fan-right',
-            'right'
+            'fan-right'
           )}
         </div>
       </section>
