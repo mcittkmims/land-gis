@@ -47,7 +47,6 @@ const ALLOWED_QUERY_PARAMS = new Set([
   'minLat',
   'maxLon',
   'maxLat',
-  'activeOnly',
   'zoom',
 ]);
 
@@ -288,15 +287,34 @@ async function handleCachePurge(request: Request, env: Env): Promise<Response> {
   return jsonResponse({ ok: true, cacheVersion: version });
 }
 
-function filterAllowedParams(searchParams: URLSearchParams): string {
+function filterAllowedParams(searchParams: URLSearchParams): { qs: string; error?: string } {
   const clean = new URLSearchParams();
+  const hasIds = searchParams.has('ids') && Boolean(searchParams.get('ids')?.trim());
+  const maxSize = hasIds ? 50 : 36;
+  const maxPage = 25;
+
   for (const [k, v] of searchParams.entries()) {
-    if (ALLOWED_QUERY_PARAMS.has(k)) {
-      clean.append(k, v);
+    if (!ALLOWED_QUERY_PARAMS.has(k)) continue;
+    if (k === 'size') {
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 1) {
+        return { qs: '', error: 'Invalid size' };
+      }
+      clean.set('size', String(Math.min(Math.floor(n), maxSize)));
+      continue;
     }
+    if (k === 'page') {
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 0 || n > maxPage) {
+        return { qs: '', error: 'Pagination limit exceeded' };
+      }
+      clean.set('page', String(Math.floor(n)));
+      continue;
+    }
+    clean.append(k, v);
   }
   clean.sort();
-  return clean.toString();
+  return { qs: clean.toString() };
 }
 
 async function handleApiProxy(
@@ -332,8 +350,11 @@ async function handleApiProxy(
     return jsonResponse({ error: 'Session required' }, 401);
   }
 
-  // 4. Allowlist & sort query params to prevent cache-busting DoS
-  const qs = filterAllowedParams(url.searchParams);
+  // 4. Allowlist, clamp size/page, and sort query params to prevent cache-busting & catalog dumps
+  const { qs, error: paramError } = filterAllowedParams(url.searchParams);
+  if (paramError) {
+    return jsonResponse({ error: paramError }, 400);
+  }
   const cleanPathAndQuery = `${rawPath}${qs ? `?${qs}` : ''}`;
   const isCacheableGet = request.method === 'GET';
   const ttlSec = Math.max(0, Number(env.CACHE_TTL_SECONDS || '86400') || 86400);

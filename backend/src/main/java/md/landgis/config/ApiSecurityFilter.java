@@ -25,6 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class ApiSecurityFilter extends OncePerRequestFilter {
 
     private static final long WINDOW_MS = 60_000L;
+    private static final long HOUR_WINDOW_MS = 3_600_000L;
     private static final int MAX_BUCKETS = 10_000;
 
     private final Set<String> allowedOrigins;
@@ -34,8 +35,12 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
     private final String proxyToken;
     private final boolean rateLimitEnabled;
     private final int rateLimitPerMinute;
+    private final int rateLimitPerHour;
+    private final int detailLimitPerHour;
     private final boolean trustProxyHeaders;
     private final ConcurrentHashMap<String, Bucket> buckets = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Bucket> hourlyBuckets = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Bucket> detailBuckets = new ConcurrentHashMap<>();
 
     public ApiSecurityFilter(
             @Value("${app.cors.allowed-origins:http://localhost:5173,http://localhost:3000}") String allowedOriginsCsv,
@@ -45,6 +50,8 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
             @Value("${app.security.proxy-token:}") String proxyToken,
             @Value("${app.security.rate-limit-enabled:true}") boolean rateLimitEnabled,
             @Value("${app.security.rate-limit-per-minute:60}") int rateLimitPerMinute,
+            @Value("${app.security.rate-limit-per-hour:200}") int rateLimitPerHour,
+            @Value("${app.security.detail-limit-per-hour:45}") int detailLimitPerHour,
             @Value("${app.security.trust-proxy-headers:true}") boolean trustProxyHeaders
     ) {
         this.allowedOrigins = parseAllowedOrigins(allowedOriginsCsv);
@@ -54,6 +61,8 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
         this.proxyToken = proxyToken == null ? "" : proxyToken.trim();
         this.rateLimitEnabled = rateLimitEnabled;
         this.rateLimitPerMinute = rateLimitPerMinute;
+        this.rateLimitPerHour = rateLimitPerHour;
+        this.detailLimitPerHour = detailLimitPerHour;
         this.trustProxyHeaders = trustProxyHeaders;
     }
 
@@ -89,13 +98,20 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
             return;
         }
 
-        if (rateLimitEnabled && !allowRequest(resolveClientIp(request), System.currentTimeMillis())) {
-            response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
-            response.setHeader("Retry-After", "60");
-            response.setHeader("X-RateLimit-Limit", String.valueOf(rateLimitPerMinute));
-            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-            response.getWriter().write("{\"error\":\"Too many requests\"}");
-            return;
+        if (rateLimitEnabled) {
+            String clientIp = resolveClientIp(request);
+            long now = System.currentTimeMillis();
+            boolean isDetail = request.getRequestURI().matches("^/api/listings/\\d+$");
+            if (!allowInBucket(buckets, clientIp, now, WINDOW_MS, rateLimitPerMinute)
+                    || !allowInBucket(hourlyBuckets, clientIp, now, HOUR_WINDOW_MS, rateLimitPerHour)
+                    || (isDetail && !allowInBucket(detailBuckets, clientIp, now, HOUR_WINDOW_MS, detailLimitPerHour))) {
+                response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
+                response.setHeader("Retry-After", "60");
+                response.setHeader("X-RateLimit-Limit", String.valueOf(rateLimitPerMinute));
+                response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                response.getWriter().write("{\"error\":\"Too many requests\"}");
+                return;
+            }
         }
 
         filterChain.doFilter(request, response);
@@ -136,17 +152,23 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
                 && "same-origin".equalsIgnoreCase(request.getHeader("Sec-Fetch-Site"));
     }
 
-    private boolean allowRequest(String clientIp, long now) {
-        if (!buckets.containsKey(clientIp) && buckets.size() >= MAX_BUCKETS) {
-            buckets.entrySet().removeIf(entry -> now - entry.getValue().windowStartMs >= WINDOW_MS);
-            if (buckets.size() >= MAX_BUCKETS) {
+    private boolean allowInBucket(
+            ConcurrentHashMap<String, Bucket> map,
+            String clientIp,
+            long now,
+            long windowMs,
+            int limit
+    ) {
+        if (!map.containsKey(clientIp) && map.size() >= MAX_BUCKETS) {
+            map.entrySet().removeIf(entry -> now - entry.getValue().windowStartMs >= windowMs);
+            if (map.size() >= MAX_BUCKETS) {
                 return false;
             }
         }
 
         int[] countHolder = new int[1];
-        buckets.compute(clientIp, (key, existing) -> {
-            if (existing == null || now - existing.windowStartMs >= WINDOW_MS) {
+        map.compute(clientIp, (key, existing) -> {
+            if (existing == null || now - existing.windowStartMs >= windowMs) {
                 countHolder[0] = 1;
                 return new Bucket(now, 1);
             }
@@ -154,7 +176,7 @@ public class ApiSecurityFilter extends OncePerRequestFilter {
             return existing;
         });
 
-        return countHolder[0] <= rateLimitPerMinute;
+        return countHolder[0] <= limit;
     }
 
     private String resolveClientIp(HttpServletRequest request) {
