@@ -22,11 +22,12 @@ from shapely.strtree import STRtree
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import satmatch, georef, marking, locality  # noqa: E402
 
-SIZE = 1024                              # photo and window size for matching (px)
+SIZE = int(os.environ.get("PF_L_SIZE", "1024"))          # photo and window size for matching (px)
+KPTS = int(os.environ.get("PF_L_KPTS", "2048"))          # DISK keypoints per image/window
 HALVES = (200, 400, 800, 1600)           # window half-widths (m)
 LEVELS = {0.4: 600, 0.8: 1200, 1.6: 2400, 3.2: 4800}   # orthophoto mosaic levels: m/px -> tile half-width (3000 px tiles)
 MIN_INLIERS = int(os.environ.get("PF_L_MIN", "60"))
-GOOD = 250                               # stop searching at this many matched points
+GOOD = min(250, max(120, KPTS // 6))     # stop searching at this many matched points
 MAX_WINDOWS = int(os.environ.get("PF_L_MAXWIN", "250"))
 _m, _tiles, _wfeat = {}, {}, {}
 _WFEAT_MAX = int(os.environ.get("PF_L_WFEAT_CACHE", "1200"))
@@ -89,11 +90,11 @@ def _feats(img):
     t = torch.from_numpy(cv2.cvtColor(src, cv2.COLOR_BGR2RGB)).float().div(255).permute(2, 0, 1)[None].to(m["dev"])
     # Run DISK in native FP32 (5.3x faster than FP16 autocast on non-Tensor-Core GPUs like GTX 1660 Ti)
     with torch.inference_mode():
-        f = m["disk"](t, 2048, pad_if_not_divisible=True)[0]
+        f = m["disk"](t, KPTS, pad_if_not_divisible=True)[0]
     k, d = f.keypoints.float().cpu(), f.descriptors.float().cpu()
     del t, f
-    if m["fixed_shape"] and len(k) < 2048:                # fixed 2048 points only needed for MPS
-        pad = 2048 - len(k)
+    if m["fixed_shape"] and len(k) < KPTS:                # fixed point count only needed for MPS
+        pad = KPTS - len(k)
         k = torch.cat([k, torch.full((pad, 2), SIZE - 1.0)]); d = torch.cat([d, torch.zeros(pad, d.shape[1])])
     valid = ((k[:, 0] < w - 2) & (k[:, 1] < h - 2)).numpy()   # points on the padding are dropped after matching
     return k, d, hw, valid

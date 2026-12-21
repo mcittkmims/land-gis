@@ -8,7 +8,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PF_PROFILE=linux-cuda \
     PF_DEVICE=cuda \
     PF_OCR_BACKEND=rapidocr \
-    PF_USE_FP16=1 \
+    PF_USE_FP16=0 \
     PF_L_PREFETCH=4 \
     OMP_NUM_THREADS=8
 

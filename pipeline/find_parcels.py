@@ -70,6 +70,10 @@ def configure_pf_env() -> None:
         os.environ.setdefault("PF_L_MAXWIN", str(prof["max_windows"]))
     if "wfeat_cache" in prof:
         os.environ.setdefault("PF_L_WFEAT_CACHE", str(prof["wfeat_cache"]))
+    if "lg_size" in prof:
+        os.environ.setdefault("PF_L_SIZE", str(prof["lg_size"]))
+    if "lg_kpts" in prof:
+        os.environ.setdefault("PF_L_KPTS", str(prof["lg_kpts"]))
 
 
 def _load_pf2():
