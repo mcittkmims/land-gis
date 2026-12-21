@@ -51,10 +51,12 @@ HARDWARE_PROFILES: Dict[str, Dict[str, Any]] = {
     "linux-cuda": {
         "device": "cuda",
         "ocr_backend": "rapidocr",
-        "batch_size": 30,
+        "batch_size": 100,
         "prefetch": 4,
         "omp_threads": 8,
         "use_fp16": True,
+        "max_windows": 120,
+        "wfeat_cache": 1200,
     },
 }
 

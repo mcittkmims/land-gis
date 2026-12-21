@@ -66,6 +66,10 @@ def configure_pf_env() -> None:
     os.environ.setdefault("PF_OCR_BACKEND", str(prof["ocr_backend"]))
     os.environ.setdefault("PF_USE_FP16", "1" if prof["use_fp16"] else "0")
     os.environ.setdefault("OMP_NUM_THREADS", str(prof["omp_threads"]))
+    if "max_windows" in prof:
+        os.environ.setdefault("PF_L_MAXWIN", str(prof["max_windows"]))
+    if "wfeat_cache" in prof:
+        os.environ.setdefault("PF_L_WFEAT_CACHE", str(prof["wfeat_cache"]))
 
 
 def _load_pf2():
@@ -565,16 +569,16 @@ def _process_batch(
                     stats["parcels_written"] += written
                 else:
                     stats["unmatched"] += 1
-                if stats["processed"] % 10 == 0 or stats["processed"] == len(rows):
-                    log.info(
-                        "processed=%d/%d matched=%d parcels_written=%d errors=%d elapsed=%.1fs",
-                        stats["processed"],
-                        len(rows),
-                        stats["matched"],
-                        stats["parcels_written"],
-                        stats["errors"],
-                        time.monotonic() - t0,
-                    )
+                log.info(
+                    "processed=%d/%d id=%s matched=%d parcels_written=%d errors=%d elapsed=%.1fs",
+                    stats["processed"],
+                    len(rows),
+                    listing_id,
+                    stats["matched"],
+                    stats["parcels_written"],
+                    stats["errors"],
+                    time.monotonic() - t0,
+                )
             except Exception as exc:  # noqa: BLE001
                 log.exception("Failed processing listing %s: %s", listing_id, exc)
                 stats["errors"] += 1
@@ -615,21 +619,29 @@ def _run_subprocess_batches(
             len(target_ids),
             len(chunk),
         )
-        proc = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
-        if proc.stderr:
-            sys.stderr.write(proc.stderr)
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=None,
+            text=True,
+            env=env,
+            bufsize=1,
+        )
         batch_stats = None
-        for line in proc.stdout.splitlines():
+        assert proc.stdout is not None
+        for line in proc.stdout:
             if line.startswith(BATCH_STATS_PREFIX):
                 try:
                     batch_stats = json.loads(line[len(BATCH_STATS_PREFIX) :])
                 except ValueError:
                     pass
             else:
-                print(line, flush=True)
+                sys.stdout.write(line)
+                sys.stdout.flush()
+        rc = proc.wait()
 
-        if proc.returncode != 0:
-            log.error("Batch starting at index %d failed with exit code %d", idx, proc.returncode)
+        if rc != 0:
+            log.error("Batch starting at index %d failed with exit code %d", idx, rc)
             totals["errors"] += len(chunk) - (batch_stats.get("processed", 0) if batch_stats else 0)
         elif batch_stats:
             for key in totals:

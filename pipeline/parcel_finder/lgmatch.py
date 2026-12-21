@@ -29,6 +29,7 @@ MIN_INLIERS = int(os.environ.get("PF_L_MIN", "60"))
 GOOD = 250                               # stop searching at this many matched points
 MAX_WINDOWS = int(os.environ.get("PF_L_MAXWIN", "250"))
 _m, _tiles, _wfeat = {}, {}, {}
+_WFEAT_MAX = int(os.environ.get("PF_L_WFEAT_CACHE", "1200"))
 PREFETCH = int(os.environ.get("PF_L_PREFETCH", "4"))     # parallel orthophoto downloads (0 = none)
 _pool, _fut = (ThreadPoolExecutor(PREFETCH) if PREFETCH else None), {}
 
@@ -202,7 +203,7 @@ def _window_feats(cx, cy, half):
     if key not in _wfeat:
         w = window(cx, cy, half)
         _wfeat[key] = (w, _feats(w[0])) if w else (None, None)
-        if len(_wfeat) > 200:
+        if len(_wfeat) > _WFEAT_MAX:
             _wfeat.pop(next(iter(_wfeat)))
     return _wfeat[key]
 
