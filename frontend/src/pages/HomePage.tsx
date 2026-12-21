@@ -411,12 +411,22 @@ export function HomePage() {
     p: ListingSummary | undefined,
     posCls: string,
     keyFallback: string,
-    isCenter: boolean
+    side: 'left' | 'center' | 'right'
   ) => {
+    const isCenter = side === 'center';
+    const alignCls =
+      side === 'left'
+        ? 'text-right pr-2'
+        : side === 'right'
+          ? 'text-left pl-2'
+          : 'text-center px-1';
+    const metaAlignCls =
+      side === 'left' ? 'text-right pr-2.5' : side === 'right' ? 'text-left pl-2.5' : 'text-center';
+
     if (!p) {
       return (
         <div key={keyFallback} aria-hidden="true" className={`polaroid ${posCls} text-left`}>
-          <div className="w-full aspect-[6/5] bg-[var(--bg-skeleton)]" />
+          <div className="w-full aspect-[11/10] bg-[var(--bg-skeleton)]" />
           <div className="pt-2.5 h-6 flex items-center justify-center">
             {isCenter && <div className="h-3 w-24 rounded bg-[var(--bg-skeleton)]" />}
           </div>
@@ -425,7 +435,7 @@ export function HomePage() {
     }
 
     const cap = polaroidCaption(p, filters.currency, rates);
-    const meta = isCenter ? polaroidHoverMeta(p) : '';
+    const meta = polaroidHoverMeta(p);
 
     return (
       <Link
@@ -437,22 +447,24 @@ export function HomePage() {
         <div className="relative overflow-hidden">
           <AerialParcelThumb
             listing={p}
-            width={260}
-            height={216}
+            width={240}
+            height={218}
             eager
-            className="w-full aspect-[6/5] transition-transform duration-300 ease-out group-hover:scale-[1.03]"
+            className="w-full aspect-[11/10] transition-transform duration-300 ease-out group-hover:scale-[1.03]"
           />
           {meta && (
             <div
-              className="pointer-events-none absolute inset-x-0 bottom-0 px-2.5 py-1.5 bg-gradient-to-t from-black/75 to-transparent text-[11px] font-medium text-white/95 leading-tight truncate opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200"
+              className={`pointer-events-none absolute inset-x-0 bottom-0 px-2 py-1.5 bg-gradient-to-t from-black/80 to-transparent text-[10.5px] sm:text-[11px] font-medium text-white/95 leading-tight truncate opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 ${metaAlignCls}`}
               aria-hidden="true"
             >
               {meta}
             </div>
           )}
         </div>
-        <div className="pt-2 h-6 text-center text-xs font-medium text-[var(--text-primary)] truncate">
-          {isCenter ? cap : '\u00A0'}
+        <div
+          className={`pt-2 h-6 text-[11px] sm:text-xs font-medium text-[var(--text-primary)] truncate ${alignCls}`}
+        >
+          {cap}
         </div>
       </Link>
     );
@@ -543,21 +555,21 @@ export function HomePage() {
         <div className="relative w-full h-[252px] sm:h-[292px] flex items-start justify-center">
           {renderFanPolaroid(
             samples[1],
-            'absolute z-10 top-6 right-[calc(50%+86px)] sm:right-[calc(50%+104px)] w-[196px] sm:w-[228px] -rotate-[8deg] hover:-translate-y-1.5 focus-visible:-translate-y-1.5',
+            'absolute z-10 top-6 right-[calc(50%+102px)] sm:right-[calc(50%+122px)] w-[192px] sm:w-[224px] -rotate-[7deg] hover:-translate-y-1.5 focus-visible:-translate-y-1.5',
             'fan-left',
-            false
+            'left'
           )}
           {renderFanPolaroid(
             samples[0],
-            'relative z-20 w-[244px] sm:w-[276px] hover:-translate-y-1.5 focus-visible:-translate-y-1.5',
+            'relative z-20 w-[218px] sm:w-[258px] hover:-translate-y-1.5 focus-visible:-translate-y-1.5',
             'fan-center',
-            true
+            'center'
           )}
           {renderFanPolaroid(
             samples[2],
-            'absolute z-10 top-6 left-[calc(50%+86px)] sm:left-[calc(50%+104px)] w-[196px] sm:w-[228px] rotate-[8deg] hover:-translate-y-1.5 focus-visible:-translate-y-1.5',
+            'absolute z-10 top-6 left-[calc(50%+102px)] sm:left-[calc(50%+122px)] w-[192px] sm:w-[224px] rotate-[7deg] hover:-translate-y-1.5 focus-visible:-translate-y-1.5',
             'fan-right',
-            false
+            'right'
           )}
         </div>
       </section>
