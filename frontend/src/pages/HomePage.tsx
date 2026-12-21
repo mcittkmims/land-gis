@@ -7,8 +7,6 @@ import {
   areaSummary,
   convertPrice,
   displayLocality,
-  fmtDisplayPrice,
-  fmtNum,
   fmtShortPrice,
   parseNumericInput,
   sanitizeDecimalInput,
@@ -106,16 +104,6 @@ function polaroidCaption(
       ? `${orig && orig !== displayCurrency ? '~' : ''}${fmtShortPrice(converted, displayCurrency)}`
       : fmtShortPrice(p.price, p.currency);
   return `${loc} · ${priceText}`;
-}
-
-function compactArea(p: ListingSummary): string {
-  const m2 = p.area_m2 ?? (p.location_kind === 'exact_parcel' ? p.parcel_area_m2 : null);
-  if (m2 == null) return '';
-  if (m2 >= 100) {
-    const ari = Math.round((m2 / 100) * 10) / 10;
-    return `${Number.isInteger(ari) ? ari : ari.toFixed(1)} ari`;
-  }
-  return `${fmtNum(m2)} m²`;
 }
 
 export function HomePage() {
@@ -390,56 +378,41 @@ export function HomePage() {
     </div>
   );
 
-  const renderFanCard = (
+  const renderFanPolaroid = (
     p: ListingSummary | undefined,
     posCls: string,
-    keyFallback: string
+    keyFallback: string,
+    showCaption: boolean
   ) => {
     if (!p) {
       return (
-        <div
-          key={keyFallback}
-          aria-hidden="true"
-          className={`${posCls} p-[4px] rounded-[16px] bg-[var(--bg-surface)] border border-[var(--polaroid-border)]`}
-          style={{ boxShadow: 'var(--shadow-polaroid)' }}
-        >
-          <div className="w-full h-full rounded-[12px] bg-[var(--bg-skeleton)]" />
+        <div key={keyFallback} aria-hidden="true" className={`polaroid ${posCls} text-left`}>
+          <div className="w-full aspect-[4/3] bg-[var(--bg-skeleton)]" />
+          <div className="pt-2.5 h-6 flex items-center justify-center">
+            {showCaption && <div className="h-3 w-24 rounded bg-[var(--bg-skeleton)]" />}
+          </div>
         </div>
       );
     }
 
-    const loc = displayLocality(p);
-    const disp = fmtDisplayPrice(p.price, p.currency, filters.currency, rates);
-    const area = compactArea(p);
-    const subline = area ? `${disp.text} · ${area}` : disp.text;
+    const cap = polaroidCaption(p, filters.currency, rates);
 
     return (
       <Link
         key={p.id}
         to={`/plot/${p.id}`}
-        className={`${posCls} block p-[4px] rounded-[16px] bg-[var(--bg-surface)] border border-[var(--polaroid-border)] text-left`}
-        style={{ boxShadow: 'var(--shadow-polaroid)' }}
+        aria-label={cap}
+        className={`polaroid ${posCls} block text-left`}
       >
-        <div className="relative w-full h-full rounded-[12px] overflow-hidden bg-[#2B372F]">
-          <AerialParcelThumb
-            listing={p}
-            width={240}
-            height={300}
-            eager
-            className="w-full h-full"
-          />
-          <div
-            className="pointer-events-none absolute inset-x-0 top-0 h-[44%] bg-gradient-to-b from-black/70 via-black/25 to-transparent"
-            aria-hidden="true"
-          />
-          <div className="absolute inset-x-0 top-0 px-3.5 pt-3">
-            <div className="text-[15px] font-semibold text-white leading-tight truncate drop-shadow-sm">
-              {loc}
-            </div>
-            <div className="text-xs font-medium text-white/90 tabular mt-0.5 truncate drop-shadow-sm">
-              {subline}
-            </div>
-          </div>
+        <AerialParcelThumb
+          listing={p}
+          width={240}
+          height={180}
+          eager
+          className="w-full aspect-[4/3]"
+        />
+        <div className="pt-2 h-6 text-center text-xs font-medium text-[var(--text-primary)] truncate">
+          {showCaption ? cap : '\u00A0'}
         </div>
       </Link>
     );
@@ -454,28 +427,31 @@ export function HomePage() {
 
   return (
     <>
-      {/* Mobile & tablet: Wander-inspired single-screen hero + fanned bottom card deck */}
-      <section className="lg:hidden relative bg-[var(--bg-canvas)] min-h-[calc(100dvh-56px)] sm:min-h-[calc(100dvh-64px)] flex flex-col justify-between overflow-x-clip">
-        <div className="px-5 pt-10 sm:pt-14 text-center max-w-[460px] mx-auto w-full">
-          <h1 className="text-[38px] sm:text-5xl font-bold tracking-[-0.03em] text-[var(--text-primary)] leading-[1.06]">
+      {/* Mobile & tablet: Land GIS Polaroid hero with middle-placed search pill */}
+      <section className="lg:hidden relative bg-[var(--bg-canvas)] min-h-[calc(100dvh-56px)] sm:min-h-[calc(100dvh-64px)] px-5 pb-6 flex flex-col items-center overflow-x-clip">
+        <div className="flex-[1.4] min-h-8" aria-hidden="true" />
+
+        <div className="w-full max-w-[460px] mx-auto text-center">
+          <h1 className="text-[36px] sm:text-5xl font-bold tracking-tight text-[var(--text-primary)] leading-[1.08]">
             Land for sale
             <br />
             in Moldova.
           </h1>
-          <p className="mt-3.5 text-[15px] sm:text-base text-[var(--text-secondary)] max-w-[300px] sm:max-w-sm mx-auto leading-[1.45]">
-            999.md, Proimobil &amp; CasaMare on one map, with parcel boundaries.
+          <p className="mt-3 text-sm sm:text-base text-[var(--text-secondary)] max-w-[344px] sm:max-w-md mx-auto leading-relaxed text-balance">
+            Listings from 999.md, Proimobil &amp; CasaMare on one map, with parcel boundaries and
+            price history.
           </p>
 
           <div className="mt-7 relative">
-            <div className="h-[58px] rounded-full bg-[var(--bg-surface)] border border-[var(--border-default)] pill-shadow pl-4 pr-2 flex items-center gap-2.5">
+            <div className="flex items-center bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-full p-1.5 pill-shadow">
               <svg
-                width="18"
-                height="18"
+                width="16"
+                height="16"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
                 strokeWidth="2"
-                className="shrink-0 text-[var(--text-muted)]"
+                className="ml-3 shrink-0 text-[var(--text-muted)]"
                 aria-hidden="true"
               >
                 <circle cx="11" cy="11" r="7" />
@@ -498,60 +474,53 @@ export function HomePage() {
                   blurTimer.current = window.setTimeout(() => setAcOpen(false), 140);
                 }}
                 onKeyDown={handleQueryKeyDown}
-                placeholder="Try Durlești, Orhei, or code..."
-                className="w-full min-w-0 bg-transparent text-[15px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                placeholder="Village, street, or code"
+                className="w-full min-w-0 px-2.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] bg-transparent focus:outline-none"
               />
               <button
                 type="button"
                 onClick={goSearch}
-                aria-label="Search listings"
-                className="w-11 h-11 rounded-full bg-[#FDBB30] hover:bg-[#F3B021] text-[#0F172A] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                className="px-5 py-2.5 rounded-full bg-[#FDBB30] hover:bg-[#F3B021] text-[#0F172A] text-sm font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
               >
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.4"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M5 12h14" />
-                  <path d="m13 6 6 6-6 6" />
-                </svg>
+                Search
               </button>
             </div>
             {acOpen && renderAutocomplete()}
           </div>
         </div>
 
-        <div className="pt-8 pb-5 flex flex-col items-center">
-          <div className="relative w-full h-[296px] sm:h-[344px] flex items-start justify-center pt-1">
-            {renderFanCard(
+        <div className="flex-[0.9] min-h-8" aria-hidden="true" />
+
+        <div className="w-full flex flex-col items-center">
+          <div className="relative w-full h-[228px] sm:h-[268px] flex items-start justify-center">
+            {renderFanPolaroid(
               samples[1],
-              'absolute z-10 top-7 right-[calc(50%+115px)] sm:right-[calc(50%+135px)] w-[186px] h-[232px] sm:w-[218px] sm:h-[272px] -rotate-[7deg]',
-              'fan-left'
+              'absolute z-10 top-6 right-[calc(50%+82px)] sm:right-[calc(50%+100px)] w-[184px] sm:w-[216px] -rotate-[8deg]',
+              'fan-left',
+              false
             )}
-            {renderFanCard(
+            {renderFanPolaroid(
               samples[0],
-              'relative z-20 w-[218px] h-[272px] sm:w-[254px] sm:h-[316px]',
-              'fan-center'
+              'relative z-20 w-[224px] sm:w-[260px]',
+              'fan-center',
+              true
             )}
-            {renderFanCard(
+            {renderFanPolaroid(
               samples[2],
-              'absolute z-10 top-7 left-[calc(50%+115px)] sm:left-[calc(50%+135px)] w-[186px] h-[232px] sm:w-[218px] sm:h-[272px] rotate-[7deg]',
-              'fan-right'
+              'absolute z-10 top-6 left-[calc(50%+82px)] sm:left-[calc(50%+100px)] w-[184px] sm:w-[216px] rotate-[8deg]',
+              'fan-right',
+              false
             )}
           </div>
 
-          <Link
-            to="/listings"
-            className="mt-4 text-xs sm:text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors tabular"
-          >
-            Browse all {formattedTotal} listings →
-          </Link>
+          <div className="mt-5 text-sm">
+            <Link
+              to="/listings"
+              className="font-semibold text-[var(--text-accent)] hover:text-[var(--text-accent-hover)] hover:underline underline-offset-4 tabular"
+            >
+              Browse all {formattedTotal} listings →
+            </Link>
+          </div>
         </div>
       </section>
 
