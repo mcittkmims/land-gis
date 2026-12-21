@@ -86,7 +86,8 @@ def _feats(img):
         src = img[:SIZE, :SIZE]
         hw = (src.shape[0], src.shape[1])
     t = torch.from_numpy(cv2.cvtColor(src, cv2.COLOR_BGR2RGB)).float().div(255).permute(2, 0, 1)[None].to(m["dev"])
-    with torch.inference_mode(), torch.amp.autocast("cuda", dtype=torch.float16, enabled=m["use_fp16"]):
+    # Run DISK in native FP32 (5.3x faster than FP16 autocast on non-Tensor-Core GPUs like GTX 1660 Ti)
+    with torch.inference_mode():
         f = m["disk"](t, 2048, pad_if_not_divisible=True)[0]
     k, d = f.keypoints.float().cpu(), f.descriptors.float().cpu()
     del t, f
