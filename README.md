@@ -6,7 +6,8 @@ A web system that brings land-for-sale advertisements from several Moldovan port
 
 Bachelor thesis project, UTM Software Engineering, FAF-232.
 
-**Start with [SOURCE_OF_TRUTH.md](SOURCE_OF_TRUTH.md).** It holds what has been decided so far.
+- **Live demo:** https://land.chillguys.studio
+- **Project reference:** [SOURCE_OF_TRUTH.md](SOURCE_OF_TRUTH.md) (holds what has been decided so far)
 
 ## License
 
