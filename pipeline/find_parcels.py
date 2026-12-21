@@ -56,11 +56,16 @@ _LISTING_SELECT_COLS = """
 
 
 def configure_pf_env() -> None:
-    """Set Parcel Finder environment defaults from pipeline.config."""
+    """Set Parcel Finder environment defaults from pipeline.config and active hardware profile."""
+    prof = config.get_hardware_profile()
     os.environ.setdefault("PF_ORTHO_LOCAL", "1")
     os.environ.setdefault("PF_CACHE", str(config.ORTHO_CACHE_DIR))
     os.environ.setdefault("PF_PARCELS_DB", str(config.PARCELS_SQLITE))
-    os.environ.setdefault("PF_L_PREFETCH", "2")
+    os.environ.setdefault("PF_L_PREFETCH", str(prof["prefetch"]))
+    os.environ.setdefault("PF_DEVICE", str(prof["device"]))
+    os.environ.setdefault("PF_OCR_BACKEND", str(prof["ocr_backend"]))
+    os.environ.setdefault("PF_USE_FP16", "1" if prof["use_fp16"] else "0")
+    os.environ.setdefault("OMP_NUM_THREADS", str(prof["omp_threads"]))
 
 
 def _load_pf2():
@@ -237,14 +242,56 @@ def download_photos(
     return saved
 
 
+_RAPID_OCR_ENGINE = None
+
+
+def _run_rapidocr(photo_paths: Sequence[str]) -> Dict[str, List[Dict[str, Any]]]:
+    """Linux/cross-platform OCR fallback using rapidocr-onnxruntime."""
+    global _RAPID_OCR_ENGINE
+    try:
+        from rapidocr_onnxruntime import RapidOCR  # type: ignore[import-not-found]
+    except ImportError:
+        log.warning("rapidocr_onnxruntime not installed and no ocrbox binary found; skipping OCR.")
+        return {}
+
+    if _RAPID_OCR_ENGINE is None:
+        _RAPID_OCR_ENGINE = RapidOCR()
+
+    ocr: Dict[str, List[Dict[str, Any]]] = {}
+    for path in photo_paths:
+        try:
+            result, _ = _RAPID_OCR_ENGINE(path)
+            items: List[Dict[str, Any]] = []
+            for entry in result or []:
+                box, text = entry[0], entry[1]
+                xs = [pt[0] for pt in box]
+                ys = [pt[1] for pt in box]
+                min_x, max_x = float(min(xs)), float(max(xs))
+                min_y, max_y = float(min(ys)), float(max(ys))
+                items.append(
+                    {
+                        "text": str(text),
+                        "x": min_x,
+                        "y": min_y,
+                        "w": max(1.0, max_x - min_x),
+                        "h": max(1.0, max_y - min_y),
+                    }
+                )
+            ocr[os.path.basename(path)] = items
+        except Exception as exc:  # noqa: BLE001
+            log.warning("RapidOCR failed on %s: %s", path, exc)
+    return ocr
+
+
 def run_ocr(photo_paths: Sequence[str], batch_size: int = 40) -> Dict[str, List[Dict[str, Any]]]:
-    """Run ``ocrbox`` on ``photo_paths`` in batches and return ``{basename: items}``."""
+    """Run OCR on ``photo_paths`` using profile backend (ocrbox on mac, RapidOCR on linux-cuda)."""
     if not photo_paths:
         return {}
-    ocrbox = _resolve_ocrbox()
+    configure_pf_env()
+    backend = os.environ.get("PF_OCR_BACKEND", "").strip().lower()
+    ocrbox = _resolve_ocrbox() if backend != "rapidocr" else None
     if not ocrbox:
-        log.warning("No executable ocrbox binary found; skipping OCR.")
-        return {}
+        return _run_rapidocr(photo_paths)
 
     ocr: Dict[str, List[Dict[str, Any]]] = {}
     paths = list(photo_paths)

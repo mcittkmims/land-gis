@@ -187,19 +187,22 @@ def run_nightly(args: argparse.Namespace) -> dict[str, Any]:
         }
 
     # 2. Load listings
-    portals = list(args.portals) if getattr(args, "portals", None) else [args.portal]
-    if snapshot_dir is None:
-        snapshot_dir = find_latest_snapshot(raw_dir, portal=portals[0])
+    if getattr(args, "skip_load", False):
+        log.info("Skipping step: load_listings (--skip-load)")
+    else:
+        portals = list(args.portals) if getattr(args, "portals", None) else [args.portal]
         if snapshot_dir is None:
-            raise FileNotFoundError(
-                f"No complete snapshot found for portal '{portals[0]}' in {raw_dir}"
-            )
-        log.info("Selected latest snapshot: %s", snapshot_dir)
+            snapshot_dir = find_latest_snapshot(raw_dir, portal=portals[0])
+            if snapshot_dir is None:
+                raise FileNotFoundError(
+                    f"No complete snapshot found for portal '{portals[0]}' in {raw_dir}"
+                )
+            log.info("Selected latest snapshot: %s", snapshot_dir)
 
-    summary["load_listings"] = _run_step(
-        "load_listings",
-        lambda: _step_load_listings(snapshot_dir=snapshot_dir, portals=portals),
-    )
+        summary["load_listings"] = _run_step(
+            "load_listings",
+            lambda: _step_load_listings(snapshot_dir=snapshot_dir, portals=portals),
+        )
 
     # 3. Find parcels
     if args.skip_finder:
@@ -231,6 +234,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--skip-collect",
         action="store_true",
         help="Skip downloading a fresh snapshot.",
+    )
+    parser.add_argument(
+        "--skip-load",
+        action="store_true",
+        help="Skip loading raw snapshots into the database (run finder/dedup directly on DB).",
     )
     parser.add_argument(
         "--snapshot",
@@ -270,8 +278,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--batch-size",
         type=int,
-        default=15,
-        help="Batch size passed to find_parcels (default: 15).",
+        default=int(config.get_hardware_profile()["batch_size"]),
+        help="Batch size passed to find_parcels (default from hardware profile).",
     )
     parser.add_argument(
         "--skip-finder",
