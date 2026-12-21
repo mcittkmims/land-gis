@@ -10,6 +10,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any, Optional, Union
 
+from pipeline.clean_data import repair_casamare_tiny_area
 from pipeline.parsers.portal_999 import compute_content_hash
 
 _ALLOWED_CURRENCIES = {"EUR", "MDL", "USD"}
@@ -99,11 +100,17 @@ def _parse_photos(data: dict[str, Any]) -> list[str]:
     return photos
 
 
-def _parse_area(data: dict[str, Any]) -> tuple[Optional[float], Optional[str]]:
+def _parse_area(
+    data: dict[str, Any],
+    title: Optional[str] = None,
+    description: Optional[str] = None,
+) -> tuple[Optional[float], Optional[str]]:
     area_sqm = data.get("areaSqm")
     if not _is_number(area_sqm) or area_sqm <= 0:
         return None, None
     area_m2 = float(area_sqm)
+    if area_m2 < 50.0:
+        return repair_casamare_tiny_area(area_m2, title, description)
     if data.get("areaUnit") == "ar":
         return area_m2, f"{area_sqm / 100.0:g} ari"
     return area_m2, f"{area_sqm:g} m²"
@@ -181,7 +188,7 @@ def parse_detail_file(path: Union[str, Path]) -> Optional[dict[str, Any]]:
     title = _parse_title(data)
     description = _parse_description(data)
     photos = _parse_photos(data)
-    area_m2, area_original = _parse_area(data)
+    area_m2, area_original = _parse_area(data, title, description)
     price, currency = _parse_price(data)
     lat, lon, pin_zoom, approx_radius_m = _parse_coords(data)
     district, commune, locality = _parse_location(data)

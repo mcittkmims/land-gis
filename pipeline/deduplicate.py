@@ -31,7 +31,7 @@ import sys
 import unicodedata
 from typing import Any, Iterable, Optional
 
-from . import config
+from . import clean_data, config
 from .db import get_conn, transaction
 
 log = logging.getLogger(__name__)
@@ -517,10 +517,13 @@ def demote_default_pins(conn: Any) -> dict[str, int]:
         )
         demoted_chisinau_fallback = cur.rowcount
 
+    demoted_out_of_commune = clean_data.demote_out_of_commune_pins(conn)
+
     return {
         "demoted_radius_3000": demoted_radius_3000,
         "demoted_default_centroids": demoted_default_centroids,
         "demoted_chisinau_fallback": demoted_chisinau_fallback,
+        "demoted_out_of_commune": demoted_out_of_commune,
     }
 
 
@@ -591,13 +594,17 @@ def deduplicate(
     """
     if manage_transaction:
         with transaction(conn):
+            pre_stats = clean_data.clean_listing_anomalies(conn) if clean_default_pins else {}
             stats = _run_deduplicate(conn)
             if clean_default_pins:
+                stats.update(pre_stats)
                 stats.update(demote_default_pins(conn))
                 stats["updated_terrain_types"] = refresh_terrain_types(conn)
             return stats
+    pre_stats = clean_data.clean_listing_anomalies(conn) if clean_default_pins else {}
     stats = _run_deduplicate(conn)
     if clean_default_pins:
+        stats.update(pre_stats)
         stats.update(demote_default_pins(conn))
         stats["updated_terrain_types"] = refresh_terrain_types(conn)
     return stats
