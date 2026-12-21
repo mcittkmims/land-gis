@@ -246,7 +246,7 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 
 @media (max-width: 639px) {
-  .explore-map-wrap .maplibregl-ctrl-bottom-left {
+  .maplibregl-ctrl-bottom-left {
     top: 4px;
     bottom: auto;
   }

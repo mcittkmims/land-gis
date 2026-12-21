@@ -41,6 +41,7 @@ export function PlotDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<MediaTab>('aerial');
   const [photoIdx, setPhotoIdx] = useState(0);
+  const [descExpanded, setDescExpanded] = useState(false);
 
   useEffect(() => {
     if (!Number.isInteger(plotId) || plotId <= 0) {
@@ -52,6 +53,7 @@ export function PlotDetailPage() {
     setLoading(true);
     setError(null);
     setPhotoIdx(0);
+    setDescExpanded(false);
     fetchListingDetail(plotId, ctrl.signal)
       .then((d) => {
         setDetail(d);
@@ -259,6 +261,23 @@ export function PlotDetailPage() {
     });
   }
 
+  const availableTabs: { id: MediaTab; label: string }[] = [];
+  if (canMap) availableTabs.push({ id: 'aerial', label: 'Aerial' });
+  if (canPhotos) {
+    availableTabs.push({
+      id: 'photos',
+      label: photos.length > 1 ? `Photos (${photos.length})` : 'Photos',
+    });
+  }
+  if (canOutline) availableTabs.push({ id: 'outline', label: 'Parcel outline' });
+  if (canMap) availableTabs.push({ id: 'map', label: 'Map' });
+
+  const cleanDescription = (detail.description ?? '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  const isLongDesc = cleanDescription.length > 340 || cleanDescription.split('\n').length > 5;
+
   const tabBtn = (id: MediaTab, label: string) => (
     <button
       key={id}
@@ -266,8 +285,8 @@ export function PlotDetailPage() {
       onClick={() => setTab(id)}
       className={`px-3 py-1.5 rounded-lg text-xs cursor-pointer transition-colors whitespace-nowrap ${
         activeTab === id
-          ? 'bg-[var(--bg-muted)] text-[var(--text-primary)] font-medium'
-          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+          ? 'bg-[var(--seg-active-bg)] text-[var(--seg-active-text)] font-medium'
+          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
       }`}
     >
       {label}
@@ -292,14 +311,14 @@ export function PlotDetailPage() {
   const detailDisp = fmtDisplayPrice(detail.price, detail.currency, filters.currency, rates);
 
   const priceBlock = (
-    <div className="tabular">
-      <div className="text-2xl font-mono font-semibold text-[var(--text-primary)] leading-none whitespace-nowrap">
+    <div className="tabular min-w-0">
+      <div className="text-2xl sm:text-[26px] font-mono font-semibold text-[var(--text-primary)] leading-none whitespace-nowrap">
         {detailDisp.text}
       </div>
       <div className="text-xs font-mono text-[var(--text-muted)] mt-1.5 whitespace-nowrap">
         {fmtPerM2(detailDisp.value, detail.area_m2, filters.currency)}
         {delta != null && delta < 0 && (
-          <span className="text-[var(--text-positive)] font-semibold ml-1">{fmtDelta(delta)}</span>
+          <span className="text-[var(--text-positive)] font-semibold ml-1.5">{fmtDelta(delta)}</span>
         )}
       </div>
       {detailDisp.originalText && (
@@ -311,8 +330,8 @@ export function PlotDetailPage() {
   );
 
   return (
-    <div className="max-w-[1180px] mx-auto px-4 sm:px-8 pt-4 pb-12 sm:pt-6 sm:pb-16">
-      <div className="pb-4 sm:pb-6">
+    <div className="max-w-[1160px] mx-auto px-4 sm:px-8 pt-4 pb-12 sm:pt-6 sm:pb-16">
+      <div className="pb-4 sm:pb-5">
         <button
           type="button"
           onClick={() => navigate(prevBrowsePath || '/listings')}
@@ -322,10 +341,19 @@ export function PlotDetailPage() {
         </button>
       </div>
 
-      {hasStage ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
-          <div className="lg:col-span-7">
-            <div className="w-full aspect-[4/3] rounded-xl overflow-hidden bg-[var(--bg-thumb)] relative">
+      <header className="pb-5 sm:pb-6 space-y-1">
+        <div className="text-xs sm:text-sm text-[var(--text-muted)]">
+          {sub ? `${loc} · ${sub}` : loc}
+        </div>
+        <h1 className="text-2xl sm:text-[30px] font-semibold tracking-tight text-[var(--text-primary)] leading-tight">
+          {detail.title || loc}
+        </h1>
+      </header>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-x-10 lg:gap-y-8 items-start">
+        {hasStage && (
+          <div className="lg:col-span-7 lg:col-start-1 lg:row-start-1">
+            <div className="w-full aspect-[4/3] rounded-xl overflow-hidden bg-[var(--bg-thumb)] relative border border-[var(--border-subtle)]">
               {activeTab === 'outline' && (
                 <ParcelOutlineSvg geojsonList={parcelGeoJsons} kind={detail.location_kind} />
               )}
@@ -370,76 +398,135 @@ export function PlotDetailPage() {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 pt-3 text-xs">
-              {canMap && tabBtn('aerial', 'Aerial')}
-              {canPhotos && tabBtn('photos', 'Photos')}
-              {canOutline && tabBtn('outline', 'Parcel outline')}
-              {canMap && tabBtn('map', 'Map')}
-            </div>
+            {availableTabs.length > 1 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-3 text-xs">
+                {availableTabs.map((t) => tabBtn(t.id, t.label))}
+              </div>
+            )}
           </div>
+        )}
 
-          <div className="lg:col-span-5">
-            <div className="text-sm text-[var(--text-muted)]">{sub ? `${loc} · ${sub}` : loc}</div>
-            <h1 className="text-2xl sm:text-[28px] font-semibold tracking-tight text-[var(--text-primary)] leading-tight mt-1">
-              {detail.title || loc}
-            </h1>
-            <div className="mt-5 flex items-center justify-between gap-4">
+        <aside
+          className={`lg:col-span-5 lg:col-start-8 lg:row-start-1 ${
+            hasStage ? 'lg:row-span-2' : ''
+          } lg:sticky lg:top-20 space-y-4`}
+        >
+          <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-default)] p-5 space-y-5">
+            <div className="flex items-start justify-between gap-4">
               {priceBlock}
               {saveBtn}
             </div>
-            <div className="mt-7 grid grid-cols-2 gap-x-6 gap-y-4">
+
+            <dl className="space-y-2.5 pt-4 border-t border-[var(--border-subtle)] text-sm">
               {specItems.map((item) => (
-                <div key={item.label} className="min-w-0">
-                  <div className="text-xs text-[var(--text-muted)]">{item.label}</div>
-                  <div
-                    className={`text-sm mt-0.5 tabular break-words ${
+                <div key={item.label} className="flex items-baseline justify-between gap-4">
+                  <dt className="text-xs text-[var(--text-muted)] shrink-0">{item.label}</dt>
+                  <dd
+                    className={`text-right tabular break-words min-w-0 ${
                       item.mono
-                        ? 'font-mono text-[var(--text-primary)]'
-                        : 'font-medium text-[var(--text-primary)]'
+                        ? 'font-mono text-[13px] text-[var(--text-primary)]'
+                        : 'font-medium text-[13px] text-[var(--text-primary)]'
                     }`}
                   >
                     {item.node}
-                  </div>
+                  </dd>
                 </div>
               ))}
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div>
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-5">
-            <div className="min-w-0">
-              <div className="text-sm text-[var(--text-muted)]">{sub ? `${loc} · ${sub}` : loc}</div>
-              <h1 className="text-2xl sm:text-[28px] font-semibold tracking-tight text-[var(--text-primary)] leading-tight mt-1">
-                {detail.title || loc}
-              </h1>
-            </div>
-            <div className="flex items-end justify-between md:justify-end gap-5 shrink-0">
-              {priceBlock}
-              {saveBtn}
-            </div>
-          </div>
-          <div className="mt-7 grid grid-cols-2 sm:grid-cols-3 gap-x-8 gap-y-4">
-            {specItems.map((item) => (
-              <div key={item.label} className="min-w-0">
-                <div className="text-xs text-[var(--text-muted)]">{item.label}</div>
-                <div
-                  className={`text-sm mt-0.5 tabular break-words ${
-                    item.mono
-                      ? 'font-mono text-[var(--text-primary)]'
-                      : 'font-medium text-[var(--text-primary)]'
-                  }`}
-                >
-                  {item.node}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+            </dl>
 
-      <div className="mt-10 sm:mt-14 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-14">
-        <div className="lg:col-span-8">
+            <div className="pt-4 border-t border-[var(--border-subtle)] space-y-2.5">
+              <div className="flex items-baseline justify-between gap-2">
+                <h2 className="text-xs font-semibold text-[var(--text-secondary)]">
+                  {portalOffers.length === 1
+                    ? 'Original listing'
+                    : `${portalOffers.length} active listings`}
+                </h2>
+                {spreadLabel && (
+                  <span className="text-xs font-mono font-semibold text-[var(--text-positive)] tabular whitespace-nowrap">
+                    {spreadLabel}
+                  </span>
+                )}
+              </div>
+              <div className="space-y-2">
+                {portalOffers.map((offer) => (
+                  <a
+                    key={offer.id}
+                    href={offer.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group px-3.5 py-2.5 rounded-lg bg-[var(--bg-subtle)] hover:bg-[var(--bg-accent-soft)] border border-[var(--border-subtle)] hover:border-[var(--border-accent)] flex items-center justify-between gap-3 transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium text-[var(--text-primary)] group-hover:text-[var(--text-accent)] truncate">
+                        {portalLabel(offer.portal)}
+                      </div>
+                      <div className="text-xs text-[var(--text-muted)]">
+                        Updated {fmtShortDate(offer.date)}
+                      </div>
+                    </div>
+                    <div className="text-right font-mono font-semibold text-sm text-[var(--text-primary)] tabular whitespace-nowrap">
+                      {fmtPrice(offer.price, offer.currency)}{' '}
+                      <span className="text-[var(--text-muted)] group-hover:text-[var(--text-accent)] ml-0.5">
+                        ↗
+                      </span>
+                    </div>
+                  </a>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {savedFlag && (
+            <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-default)] p-4 space-y-2.5">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-semibold text-[var(--text-secondary)]">Personal note</span>
+                <input
+                  type="text"
+                  value={getNote(detail.id)}
+                  onChange={(e) => updateNote(detail.id, e.target.value)}
+                  placeholder="Add a note for this plot..."
+                  className="w-full px-3 py-2 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-default)] focus:bg-[var(--bg-surface)] focus:border-[var(--accent-solid)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+                />
+              </label>
+              {saved.length >= 2 && (
+                <Link
+                  to="/saved?mode=compare"
+                  className="inline-block text-xs font-semibold text-[var(--text-accent)] hover:underline"
+                >
+                  Compare saved plots →
+                </Link>
+              )}
+            </div>
+          )}
+        </aside>
+
+        <div
+          className={`lg:col-span-7 lg:col-start-1 ${
+            hasStage ? 'lg:row-start-2' : 'lg:row-start-1'
+          } space-y-8`}
+        >
+          {cleanDescription && (
+            <section className="space-y-2.5">
+              <h2 className="text-base font-semibold text-[var(--text-primary)]">Description</h2>
+              <p
+                className={`text-sm text-[var(--text-body)] leading-relaxed whitespace-pre-line break-words ${
+                  !descExpanded && isLongDesc ? 'line-clamp-5' : ''
+                }`}
+              >
+                {cleanDescription}
+              </p>
+              {isLongDesc && (
+                <button
+                  type="button"
+                  onClick={() => setDescExpanded((v) => !v)}
+                  className="text-xs font-medium text-[var(--text-accent)] hover:underline cursor-pointer"
+                >
+                  {descExpanded ? 'Show less' : 'Show full description'}
+                </button>
+              )}
+            </section>
+          )}
+
           <PriceHistoryChart
             history={history}
             currency={detail.currency}
@@ -448,72 +535,10 @@ export function PlotDetailPage() {
             lastSeenAt={detail.last_seen_at}
           />
         </div>
-
-        <aside className="lg:col-span-4 space-y-8">
-          <div>
-            <div className="flex items-baseline justify-between gap-2 mb-3">
-              <h2 className="text-base font-semibold text-[var(--text-primary)]">
-                {portalOffers.length === 1
-                  ? 'Listed on'
-                  : `${portalOffers.length} active listings`}
-              </h2>
-              {spreadLabel && (
-                <span className="text-xs font-mono font-semibold text-[var(--text-positive)] tabular whitespace-nowrap">
-                  {spreadLabel}
-                </span>
-              )}
-            </div>
-            <div className="space-y-2">
-              {portalOffers.map((offer) => (
-                <a
-                  key={offer.id}
-                  href={offer.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="group px-3.5 py-2.5 rounded-lg bg-[var(--bg-subtle)] hover:bg-[var(--bg-accent-soft)] flex items-center justify-between gap-3 transition-colors"
-                >
-                  <div className="min-w-0">
-                    <div className="text-sm font-medium text-[var(--text-primary)] group-hover:text-[var(--text-accent)] group-hover:underline truncate">
-                      {portalLabel(offer.portal)}
-                    </div>
-                    <div className="text-xs text-[var(--text-muted)]">{fmtShortDate(offer.date)}</div>
-                  </div>
-                  <div className="text-right font-mono font-semibold text-sm text-[var(--text-primary)] tabular whitespace-nowrap">
-                    {fmtPrice(offer.price, offer.currency)}{' '}
-                    <span className="text-[var(--text-muted)] group-hover:text-[var(--text-accent)] ml-0.5">↗</span>
-                  </div>
-                </a>
-              ))}
-            </div>
-          </div>
-
-          {savedFlag && (
-            <div className="space-y-2.5">
-              <label className="block space-y-1.5">
-                <span className="text-sm font-semibold text-[var(--text-primary)]">Personal note</span>
-                <input
-                  type="text"
-                  value={getNote(detail.id)}
-                  onChange={(e) => updateNote(detail.id, e.target.value)}
-                  placeholder="Add a note..."
-                  className="w-full px-3.5 py-2.5 rounded-lg bg-[var(--bg-subtle)] border border-transparent focus:bg-[var(--bg-surface)] focus:border-[var(--border-hover)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
-                />
-              </label>
-              {saved.length >= 2 && (
-                <Link
-                  to="/saved?mode=compare"
-                  className="inline-block text-xs font-semibold text-[var(--text-accent)] hover:underline"
-                >
-                  Compare saved plots
-                </Link>
-              )}
-            </div>
-          )}
-        </aside>
       </div>
 
       {detail.nearby.length > 0 && (
-        <section className="mt-12 sm:mt-16 space-y-5">
+        <section className="mt-12 sm:mt-16 pt-8 border-t border-[var(--border-subtle)] space-y-5">
           <h2 className="text-base font-semibold text-[var(--text-primary)]">Nearby listings</h2>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-7 gap-y-8">
             {detail.nearby.map((n) => {
