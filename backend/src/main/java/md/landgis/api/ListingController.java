@@ -263,8 +263,9 @@ public class ListingController {
             return ResponseEntity.ok().cacheControl(CACHE).body(Map.of("items", results));
         }
 
-        p.addValue("qLike", "%" + trimmed + "%");
-        p.addValue("qPrefix", trimmed + "%");
+        String escaped = escapeLike(trimmed);
+        p.addValue("qLike", "%" + escaped + "%");
+        p.addValue("qPrefix", escaped + "%");
 
         List<Map<String, Object>> places = jdbc.queryForList("""
                 SELECT l.commune AS query,
@@ -273,9 +274,9 @@ public class ListingController {
                 FROM listing l
                 WHERE l.active = TRUE
                   AND l.commune IS NOT NULL AND l.commune <> ''
-                  AND (l.commune ILIKE :qLike OR COALESCE(l.district, '') ILIKE :qLike)
+                  AND (l.commune ILIKE :qLike ESCAPE '\\' OR COALESCE(l.district, '') ILIKE :qLike ESCAPE '\\')
                 GROUP BY l.commune, l.district
-                ORDER BY (CASE WHEN l.commune ILIKE :qPrefix THEN 0 ELSE 1 END), COUNT(*) DESC
+                ORDER BY (CASE WHEN l.commune ILIKE :qPrefix ESCAPE '\\' THEN 0 ELSE 1 END), COUNT(*) DESC
                 LIMIT 4
                 """, p);
         for (Map<String, Object> row : places) {
@@ -541,19 +542,20 @@ public class ListingController {
             if (trimmed.length() > MAX_Q_LENGTH) {
                 trimmed = trimmed.substring(0, MAX_Q_LENGTH);
             }
+            String escaped = escapeLike(trimmed);
             where.append("""
                      AND (
-                         l.locality ILIKE :qLike
-                         OR COALESCE(l.district, '') ILIKE :qLike
-                         OR COALESCE(l.commune, '') ILIKE :qLike
-                         OR COALESCE(l.title, '') ILIKE :qLike
+                         l.locality ILIKE :qLike ESCAPE '\\'
+                         OR COALESCE(l.district, '') ILIKE :qLike ESCAPE '\\'
+                         OR COALESCE(l.commune, '') ILIKE :qLike ESCAPE '\\'
+                         OR COALESCE(l.title, '') ILIKE :qLike ESCAPE '\\'
                          OR EXISTS (
                              SELECT 1 FROM listing_parcel lp2
-                             WHERE lp2.listing_id = l.id AND lp2.cadastral_code ILIKE :qLike
+                             WHERE lp2.listing_id = l.id AND lp2.cadastral_code ILIKE :qLike ESCAPE '\\'
                          )
                      )
                     """);
-            params.addValue("qLike", "%" + trimmed + "%");
+            params.addValue("qLike", "%" + escaped + "%");
         }
 
         if (district != null && !district.isBlank()) {
@@ -591,8 +593,13 @@ public class ListingController {
                 params.addValue("portals", validPortals);
             }
         } else if (portal != null && !portal.isBlank()) {
-            where.append(" AND l.portal = :portal ");
-            params.addValue("portal", portal);
+            String normalizedPortal = portal.trim().toLowerCase();
+            if (!ALLOWED_PORTALS.contains(normalizedPortal)) {
+                where.append(" AND 1=0 ");
+            } else {
+                where.append(" AND l.portal = :portal ");
+                params.addValue("portal", normalizedPortal);
+            }
         }
 
         if (minPrice != null) {
@@ -621,8 +628,13 @@ public class ListingController {
                 params.addValue("locationKinds", validKinds);
             }
         } else if (locationKind != null && !locationKind.isBlank()) {
-            where.append(" AND l.location_kind = :locationKind ");
-            params.addValue("locationKind", locationKind);
+            String normalizedKind = locationKind.trim().toLowerCase();
+            if (!ALLOWED_KINDS.contains(normalizedKind)) {
+                where.append(" AND 1=0 ");
+            } else {
+                where.append(" AND l.location_kind = :locationKind ");
+                params.addValue("locationKind", normalizedKind);
+            }
         }
 
         if (dropsOnly) {
@@ -702,5 +714,9 @@ public class ListingController {
             }
         }
         return out;
+    }
+
+    private static String escapeLike(String raw) {
+        return raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 }

@@ -23,13 +23,11 @@ public class HealthController {
 
     @GetMapping("/api/health")
     public Map<String, Object> health() {
-        String postgis = jdbc.queryForObject("SELECT PostGIS_Version()", String.class);
         Long listings = jdbc.queryForObject("SELECT COUNT(*) FROM listing", Long.class);
         Long activeListings = jdbc.queryForObject("SELECT COUNT(*) FROM listing WHERE active = TRUE", Long.class);
         Long parcels = jdbc.queryForObject("SELECT COUNT(*) FROM parcel", Long.class);
         return Map.of(
                 "status", "ok",
-                "postgis", postgis != null ? postgis : "unknown",
                 "listings", listings != null ? listings : 0L,
                 "active_listings", activeListings != null ? activeListings : 0L,
                 "parcels", parcels != null ? parcels : 0L

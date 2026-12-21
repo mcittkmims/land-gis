@@ -20,8 +20,73 @@ interface Env {
 const COOKIE_NAME = '__Host-landgis';
 const SESSION_TTL_SEC = 7200; // 2 hours (IP-bound)
 const VERSION_CACHE_PATH = '/__internal/cache-version';
+const SESSION_RATE_WINDOW_MS = 60_000;
+const SESSION_RATE_LIMIT = 20;
 
+const ALLOWED_QUERY_PARAMS = new Set([
+  'q',
+  'district',
+  'commune',
+  'terrainTypes',
+  'currency',
+  'minPrice',
+  'maxPrice',
+  'minArea',
+  'maxArea',
+  'locationKinds',
+  'locationKind',
+  'portals',
+  'portal',
+  'dropsOnly',
+  'dupsOnly',
+  'ids',
+  'sort',
+  'page',
+  'size',
+  'bbox',
+  'limit',
+  'cluster',
+  'zoom',
+]);
+
+const SECURITY_HEADERS: Record<string, string> = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'geolocation=(), microphone=(), camera=()',
+};
+
+const sessionBuckets = new Map<string, { start: number; count: number }>();
 const textEncoder = new TextEncoder();
+
+function allowSessionAttempt(clientIp: string): boolean {
+  const now = Date.now();
+  const key = clientIp || 'unknown';
+  if (sessionBuckets.size > 5000) {
+    for (const [k, v] of sessionBuckets) {
+      if (now - v.start >= SESSION_RATE_WINDOW_MS) sessionBuckets.delete(k);
+    }
+  }
+  const existing = sessionBuckets.get(key);
+  if (!existing || now - existing.start >= SESSION_RATE_WINDOW_MS) {
+    sessionBuckets.set(key, { start: now, count: 1 });
+    return true;
+  }
+  existing.count += 1;
+  return existing.count <= SESSION_RATE_LIMIT;
+}
+
+function applySecurityHeaders(resp: Response): Response {
+  const headers = new Headers(resp.headers);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
+    if (!headers.has(k)) headers.set(k, v);
+  }
+  return new Response(resp.body, {
+    status: resp.status,
+    statusText: resp.statusText,
+    headers,
+  });
+}
 
 function constantTimeEqual(a: string, b: string): boolean {
   const ab = textEncoder.encode(a);
@@ -96,7 +161,7 @@ function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
+      ...SECURITY_HEADERS,
       ...extraHeaders,
     },
   });
@@ -131,6 +196,11 @@ async function handleSession(request: Request, env: Env): Promise<Response> {
     return jsonResponse({ error: 'Method not allowed' }, 405);
   }
 
+  const clientIp = request.headers.get('CF-Connecting-IP') || '';
+  if (!allowSessionAttempt(clientIp)) {
+    return jsonResponse({ error: 'Too many requests' }, 429, { 'Retry-After': '60' });
+  }
+
   let body: { 'cf-turnstile-response'?: unknown };
   try {
     body = (await request.json()) as { 'cf-turnstile-response'?: unknown };
@@ -158,7 +228,6 @@ async function handleSession(request: Request, env: Env): Promise<Response> {
 
   let verifyResult: { success?: boolean; action?: string; hostname?: string };
   try {
-    const clientIp = request.headers.get('CF-Connecting-IP') || '';
     const form = new URLSearchParams({
       secret: env.TURNSTILE_SECRET,
       response: token,
@@ -193,7 +262,6 @@ async function handleSession(request: Request, env: Env): Promise<Response> {
     return jsonResponse({ error: 'Forbidden' }, 403);
   }
 
-  const clientIp = request.headers.get('CF-Connecting-IP') || '';
   const sessionToken = await createSessionToken(env.SESSION_SIGNING_KEY, clientIp);
   return jsonResponse({ ok: true, expiresIn: SESSION_TTL_SEC }, 200, {
     'Set-Cookie': `${COOKIE_NAME}=${sessionToken}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_TTL_SEC}`,
@@ -212,38 +280,62 @@ async function handleCachePurge(request: Request, env: Env): Promise<Response> {
   return jsonResponse({ ok: true, cacheVersion: version });
 }
 
+function filterAllowedParams(searchParams: URLSearchParams): string {
+  const clean = new URLSearchParams();
+  for (const [k, v] of searchParams.entries()) {
+    if (ALLOWED_QUERY_PARAMS.has(k)) {
+      clean.append(k, v);
+    }
+  }
+  clean.sort();
+  return clean.toString();
+}
+
 async function handleApiProxy(
   request: Request,
   env: Env,
   ctx: ExecutionContext
 ): Promise<Response> {
-  // 1. Always verify IP-bound Turnstile-backed session cookie BEFORE any cache lookup
+  // 1. Read-only API: allow only GET and HEAD
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return jsonResponse({ error: 'Method not allowed' }, 405, { Allow: 'GET, HEAD' });
+  }
+
+  // 2. Reject path traversal or encoded dots/slashes
+  const url = new URL(request.url);
+  const rawPath = url.pathname;
+  if (rawPath.includes('..') || /%2e|%2f|%5c/i.test(rawPath)) {
+    return jsonResponse({ error: 'Bad request' }, 400);
+  }
+
+  // 3. Always verify IP-bound Turnstile-backed session cookie BEFORE any cache lookup
   const clientIp = request.headers.get('CF-Connecting-IP') || '';
   const cookieToken = readCookie(request.headers.get('Cookie'), COOKIE_NAME);
   if (!cookieToken || !(await verifySessionToken(env.SESSION_SIGNING_KEY, cookieToken, clientIp))) {
     return jsonResponse({ error: 'Session required' }, 401);
   }
 
-  const url = new URL(request.url);
+  // 4. Allowlist & sort query params to prevent cache-busting DoS
+  const qs = filterAllowedParams(url.searchParams);
+  const cleanPathAndQuery = `${rawPath}${qs ? `?${qs}` : ''}`;
   const isCacheableGet = request.method === 'GET';
   const ttlSec = Math.max(0, Number(env.CACHE_TTL_SECONDS || '86400') || 86400);
-  const browserTtlSec = 300; // 5 min private browser cache for instant back/forward
+  const browserTtlSec = 300;
   let cacheKey: Request | null = null;
 
   if (isCacheableGet && ttlSec > 0) {
-    const sortedParams = new URLSearchParams(url.searchParams);
-    sortedParams.sort();
-    const qs = sortedParams.toString();
     const version = await getCacheVersion(env.PUBLIC_ORIGIN);
-    cacheKey = new Request(
-      `${env.PUBLIC_ORIGIN}/__cache/v${version}${url.pathname}${qs ? `?${qs}` : ''}`,
-      { method: 'GET' }
-    );
+    cacheKey = new Request(`${env.PUBLIC_ORIGIN}/__cache/v${version}${cleanPathAndQuery}`, {
+      method: 'GET',
+    });
     const cached = await caches.default.match(cacheKey);
     if (cached) {
       const hitHeaders = new Headers(cached.headers);
       hitHeaders.set('X-Cache', 'HIT');
       hitHeaders.set('Cache-Control', `private, max-age=${browserTtlSec}`);
+      for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
+        hitHeaders.set(k, v);
+      }
       return new Response(cached.body, {
         status: cached.status,
         headers: hitHeaders,
@@ -251,8 +343,8 @@ async function handleApiProxy(
     }
   }
 
-  // 2. Forward privately over Cloudflare Workers VPC Service to Spring Boot on bazzite
-  const upstreamUrl = new URL(`${url.pathname}${url.search}`, 'http://landgis-backend:8080');
+  // 5. Forward privately over Cloudflare Workers VPC Service to Spring Boot on bazzite
+  const upstreamUrl = new URL(cleanPathAndQuery, 'http://landgis-backend:8080');
   const upstreamHeaders = new Headers();
   upstreamHeaders.set('Accept', request.headers.get('Accept') || 'application/json');
   upstreamHeaders.set('X-Proxy-Token', env.PROXY_TOKEN);
@@ -265,10 +357,20 @@ async function handleApiProxy(
   const upstreamReq = new Request(upstreamUrl.toString(), {
     method: request.method,
     headers: upstreamHeaders,
-    body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body,
+    signal: AbortSignal.timeout(15_000),
   });
 
-  const upstreamResp = await env.BACKEND_API.fetch(upstreamReq);
+  let upstreamResp: Response;
+  try {
+    upstreamResp = await env.BACKEND_API.fetch(upstreamReq);
+  } catch (err) {
+    const isTimeout = err instanceof Error && err.name === 'TimeoutError';
+    return jsonResponse(
+      { error: isTimeout ? 'Upstream timeout' : 'Upstream unavailable' },
+      isTimeout ? 504 : 502
+    );
+  }
+
   const respHeaders = new Headers(upstreamResp.headers);
   respHeaders.set('X-Cache', 'MISS');
   respHeaders.set(
@@ -277,6 +379,9 @@ async function handleApiProxy(
       ? `private, max-age=${browserTtlSec}`
       : 'private, no-store'
   );
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
+    respHeaders.set(k, v);
+  }
 
   if (isCacheableGet && ttlSec > 0 && cacheKey && upstreamResp.status === 200) {
     const toCache = upstreamResp.clone();
@@ -309,6 +414,7 @@ export default {
       return handleApiProxy(request, env, ctx);
     }
 
-    return env.ASSETS.fetch(request);
+    const assetResp = await env.ASSETS.fetch(request);
+    return applySecurityHeaders(assetResp);
   },
 };
