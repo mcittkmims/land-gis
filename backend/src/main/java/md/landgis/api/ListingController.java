@@ -65,6 +65,10 @@ public class ListingController {
             @RequestParam(defaultValue = "false") boolean dropsOnly,
             @RequestParam(defaultValue = "false") boolean dupsOnly,
             @RequestParam(required = false) String ids,
+            @RequestParam(required = false) Double minLon,
+            @RequestParam(required = false) Double minLat,
+            @RequestParam(required = false) Double maxLon,
+            @RequestParam(required = false) Double maxLat,
             @RequestParam(defaultValue = "newest") String sort,
             @RequestParam(defaultValue = "true") boolean activeOnly,
             @RequestParam(defaultValue = "0") int page,
@@ -86,6 +90,37 @@ public class ListingController {
         appendCommonFilters(where, params, q, district, commune, terrainTypes, portal, portals, currency,
                 minPrice, maxPrice, minArea, maxArea, locationKind, locationKinds, dropsOnly, dupsOnly, ids,
                 exchangeRateService);
+
+        if (minLon != null || minLat != null || maxLon != null || maxLat != null) {
+            if (minLon == null || minLat == null || maxLon == null || maxLat == null
+                    || !Double.isFinite(minLon) || !Double.isFinite(minLat)
+                    || !Double.isFinite(maxLon) || !Double.isFinite(maxLat)
+                    || minLon >= maxLon || minLat >= maxLat
+                    || minLon < -180 || maxLon > 180 || minLat < -90 || maxLat > 90) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid bounding box");
+            }
+            params.addValue("minLon", minLon);
+            params.addValue("minLat", minLat);
+            params.addValue("maxLon", maxLon);
+            params.addValue("maxLat", maxLat);
+            where.append("""
+                     AND (
+                         EXISTS (
+                             SELECT 1
+                             FROM listing_parcel lp_b
+                             JOIN parcel pr_b ON pr_b.cadastral_code = lp_b.cadastral_code
+                             WHERE lp_b.listing_id = l.id
+                               AND pr_b.geom && ST_MakeEnvelope(:minLon, :minLat, :maxLon, :maxLat, 4326)
+                         )
+                         OR (
+                             NOT EXISTS (SELECT 1 FROM listing_parcel lp_b2 WHERE lp_b2.listing_id = l.id)
+                             AND l.location_kind <> 'village'
+                             AND l.pin_geom IS NOT NULL
+                             AND l.pin_geom && ST_MakeEnvelope(:minLon, :minLat, :maxLon, :maxLat, 4326)
+                         )
+                     )
+                    """);
+        }
 
         String countSql = """
                 SELECT COUNT(*)

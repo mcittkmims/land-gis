@@ -139,4 +139,70 @@ public class MapController {
                 .cacheControl(CACHE)
                 .body(Map.of("mode", "features", "features", features));
     }
+
+    @GetMapping("/bounds")
+    public ResponseEntity<Map<String, Object>> mapBounds(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String district,
+            @RequestParam(required = false) String commune,
+            @RequestParam(required = false) String terrainTypes,
+            @RequestParam(required = false) String portal,
+            @RequestParam(required = false) String portals,
+            @RequestParam(required = false) String currency,
+            @RequestParam(required = false) BigDecimal minPrice,
+            @RequestParam(required = false) BigDecimal maxPrice,
+            @RequestParam(required = false) Double minArea,
+            @RequestParam(required = false) Double maxArea,
+            @RequestParam(required = false) String locationKind,
+            @RequestParam(required = false) String locationKinds,
+            @RequestParam(defaultValue = "false") boolean dropsOnly,
+            @RequestParam(defaultValue = "false") boolean dupsOnly,
+            @RequestParam(required = false) String ids
+    ) {
+        MapSqlParameterSource p = new MapSqlParameterSource();
+        StringBuilder filters = new StringBuilder();
+        ListingController.appendCommonFilters(filters, p, q, district, commune, terrainTypes, portal, portals,
+                currency, minPrice, maxPrice, minArea, maxArea, locationKind, locationKinds, dropsOnly, dupsOnly,
+                ids, exchangeRateService);
+
+        String sql = """
+                SELECT COUNT(*) AS count,
+                       ST_XMin(ST_Extent(pt)) AS min_lon,
+                       ST_YMin(ST_Extent(pt)) AS min_lat,
+                       ST_XMax(ST_Extent(pt)) AS max_lon,
+                       ST_YMax(ST_Extent(pt)) AS max_lat
+                FROM (
+                    SELECT COALESCE(
+                        (SELECT ST_Centroid(pr.geom)
+                         FROM listing_parcel lp
+                         JOIN parcel pr ON pr.cadastral_code = lp.cadastral_code
+                         WHERE lp.listing_id = l.id
+                         LIMIT 1),
+                        CASE WHEN l.location_kind <> 'village' THEN l.pin_geom ELSE NULL END
+                    ) AS pt
+                    FROM listing l
+                    LEFT JOIN duplicate_group_member dgm ON dgm.listing_id = l.id
+                    WHERE l.active = TRUE
+                """ + filters + """
+                ) sub
+                WHERE pt IS NOT NULL
+                """;
+        List<Map<String, Object>> rows = jdbc.queryForList(sql, p);
+        Map<String, Object> body = new LinkedHashMap<>();
+        if (rows.isEmpty() || rows.get(0).get("min_lon") == null) {
+            body.put("count", 0);
+            body.put("minLon", null);
+            body.put("minLat", null);
+            body.put("maxLon", null);
+            body.put("maxLat", null);
+        } else {
+            Map<String, Object> row = rows.get(0);
+            body.put("count", row.get("count"));
+            body.put("minLon", row.get("min_lon"));
+            body.put("minLat", row.get("min_lat"));
+            body.put("maxLon", row.get("max_lon"));
+            body.put("maxLat", row.get("max_lat"));
+        }
+        return ResponseEntity.ok().cacheControl(CACHE).body(body);
+    }
 }

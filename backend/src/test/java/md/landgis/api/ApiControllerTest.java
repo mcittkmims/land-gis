@@ -380,4 +380,71 @@ class ApiControllerTest {
         assertThat(paramsCaptor.getValue().getValue("commune")).isEqualTo("Durlești");
         assertThat(paramsCaptor.getValue().getValue("terrainTypes")).isEqualTo(List.of("agricultural", "garden"));
     }
+
+    @Test
+    void listingsSupportsViewportBoundingBox() throws Exception {
+        when(namedParameterJdbcTemplate.queryForObject(anyString(), any(MapSqlParameterSource.class), eq(Long.class)))
+                .thenReturn(4L);
+        when(namedParameterJdbcTemplate.queryForList(anyString(), any(MapSqlParameterSource.class)))
+                .thenReturn(List.of(Map.of("id", 1712L, "commune", "Durlești")));
+
+        mockMvc.perform(get("/api/listings")
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-Requested-With", "land-gis-web")
+                        .param("minLon", "28.70")
+                        .param("minLat", "46.95")
+                        .param("maxLon", "28.95")
+                        .param("maxLat", "47.08"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(4));
+
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<MapSqlParameterSource> paramsCaptor = ArgumentCaptor.forClass(MapSqlParameterSource.class);
+        verify(namedParameterJdbcTemplate).queryForList(sqlCaptor.capture(), paramsCaptor.capture());
+
+        assertThat(sqlCaptor.getValue()).contains("ST_MakeEnvelope(:minLon, :minLat, :maxLon, :maxLat, 4326)");
+        assertThat(sqlCaptor.getValue()).contains("l.location_kind <> 'village'");
+        assertThat(paramsCaptor.getValue().getValue("minLon")).isEqualTo(28.70);
+        assertThat(paramsCaptor.getValue().getValue("maxLat")).isEqualTo(47.08);
+    }
+
+    @Test
+    void listingsRejectsPartialOrInvertedBoundingBox() throws Exception {
+        mockMvc.perform(get("/api/listings")
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-Requested-With", "land-gis-web")
+                        .param("minLon", "28.70")
+                        .param("minLat", "46.95"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(get("/api/listings")
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-Requested-With", "land-gis-web")
+                        .param("minLon", "28.95")
+                        .param("minLat", "46.95")
+                        .param("maxLon", "28.70")
+                        .param("maxLat", "47.08"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void mapBoundsReturnsExtentForFilteredPlots() throws Exception {
+        when(namedParameterJdbcTemplate.queryForList(anyString(), any(MapSqlParameterSource.class)))
+                .thenReturn(List.of(Map.of(
+                        "count", 18,
+                        "min_lon", 28.75,
+                        "min_lat", 46.90,
+                        "max_lon", 28.85,
+                        "max_lat", 46.98
+                )));
+
+        mockMvc.perform(get("/api/map/bounds")
+                        .header("Origin", "http://localhost:5173")
+                        .header("X-Requested-With", "land-gis-web")
+                        .param("commune", "Ialoveni"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.count").value(18))
+                .andExpect(jsonPath("$.minLon").value(28.75))
+                .andExpect(jsonPath("$.maxLat").value(46.98));
+    }
 }
