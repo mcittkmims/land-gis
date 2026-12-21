@@ -7,7 +7,9 @@ import {
   areaSummary,
   convertPrice,
   displayLocality,
+  fmtNum,
   fmtShortPrice,
+  kindShort,
   parseNumericInput,
   sanitizeDecimalInput,
   validateRange,
@@ -104,6 +106,18 @@ function polaroidCaption(
       ? `${orig && orig !== displayCurrency ? '~' : ''}${fmtShortPrice(converted, displayCurrency)}`
       : fmtShortPrice(p.price, p.currency);
   return `${loc} · ${priceText}`;
+}
+
+function polaroidHoverMeta(p: ListingSummary): string {
+  const m2 = p.area_m2 ?? (p.location_kind === 'exact_parcel' ? p.parcel_area_m2 : null);
+  const area =
+    m2 == null
+      ? ''
+      : m2 >= 100
+        ? `${Number.isInteger(Math.round((m2 / 100) * 10) / 10) ? Math.round(m2 / 100) : (Math.round((m2 / 100) * 10) / 10).toFixed(1)} ari`
+        : `${fmtNum(m2)} m²`;
+  const kind = kindShort(p.location_kind, p.approx_radius_m);
+  return [area, kind].filter(Boolean).join(' · ');
 }
 
 export function HomePage() {
@@ -351,13 +365,28 @@ export function HomePage() {
 
   const renderPolaroid = (p: ListingSummary, rotCls: string) => {
     const cap = polaroidCaption(p, filters.currency, rates);
+    const meta = polaroidHoverMeta(p);
     return (
       <Link
         key={p.id}
         to={`/plot/${p.id}`}
-        className={`polaroid ${rotCls} block w-[198px] max-w-[198px] mx-auto text-left`}
+        className={`polaroid group ${rotCls} relative block w-[198px] max-w-[198px] mx-auto text-left`}
       >
-        <AerialParcelThumb listing={p} eager className="w-full aspect-[15/11]" />
+        <div className="relative overflow-hidden">
+          <AerialParcelThumb
+            listing={p}
+            eager
+            className="w-full aspect-[15/11] transition-transform duration-300 ease-out group-hover:scale-[1.03]"
+          />
+          {meta && (
+            <div
+              className="pointer-events-none absolute inset-x-0 bottom-0 px-2 py-1.5 bg-gradient-to-t from-black/75 to-transparent text-[11px] font-medium text-white/95 leading-tight truncate opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200"
+              aria-hidden="true"
+            >
+              {meta}
+            </div>
+          )}
+        </div>
         <div className="pt-2 text-center text-xs font-medium text-[var(--text-primary)] truncate">
           {cap}
         </div>
@@ -382,37 +411,48 @@ export function HomePage() {
     p: ListingSummary | undefined,
     posCls: string,
     keyFallback: string,
-    showCaption: boolean
+    isCenter: boolean
   ) => {
     if (!p) {
       return (
         <div key={keyFallback} aria-hidden="true" className={`polaroid ${posCls} text-left`}>
-          <div className="w-full aspect-[4/3] bg-[var(--bg-skeleton)]" />
+          <div className="w-full aspect-[6/5] bg-[var(--bg-skeleton)]" />
           <div className="pt-2.5 h-6 flex items-center justify-center">
-            {showCaption && <div className="h-3 w-24 rounded bg-[var(--bg-skeleton)]" />}
+            {isCenter && <div className="h-3 w-24 rounded bg-[var(--bg-skeleton)]" />}
           </div>
         </div>
       );
     }
 
     const cap = polaroidCaption(p, filters.currency, rates);
+    const meta = isCenter ? polaroidHoverMeta(p) : '';
 
     return (
       <Link
         key={p.id}
         to={`/plot/${p.id}`}
         aria-label={cap}
-        className={`polaroid ${posCls} block text-left`}
+        className={`polaroid group ${posCls} block text-left`}
       >
-        <AerialParcelThumb
-          listing={p}
-          width={240}
-          height={180}
-          eager
-          className="w-full aspect-[4/3]"
-        />
+        <div className="relative overflow-hidden">
+          <AerialParcelThumb
+            listing={p}
+            width={260}
+            height={216}
+            eager
+            className="w-full aspect-[6/5] transition-transform duration-300 ease-out group-hover:scale-[1.03]"
+          />
+          {meta && (
+            <div
+              className="pointer-events-none absolute inset-x-0 bottom-0 px-2.5 py-1.5 bg-gradient-to-t from-black/75 to-transparent text-[11px] font-medium text-white/95 leading-tight truncate opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200"
+              aria-hidden="true"
+            >
+              {meta}
+            </div>
+          )}
+        </div>
         <div className="pt-2 h-6 text-center text-xs font-medium text-[var(--text-primary)] truncate">
-          {showCaption ? cap : '\u00A0'}
+          {isCenter ? cap : '\u00A0'}
         </div>
       </Link>
     );
@@ -428,8 +468,8 @@ export function HomePage() {
   return (
     <>
       {/* Mobile & tablet: Land GIS Polaroid hero with middle-placed search pill */}
-      <section className="lg:hidden relative bg-[var(--bg-canvas)] min-h-[calc(100dvh-56px)] sm:min-h-[calc(100dvh-64px)] px-5 pb-4 flex flex-col items-center overflow-x-clip">
-        <div className="flex-[1.2] min-h-7" aria-hidden="true" />
+      <section className="lg:hidden relative bg-[var(--bg-canvas)] min-h-[calc(100dvh-56px)] sm:min-h-[calc(100dvh-64px)] px-5 pb-5 flex flex-col items-center overflow-x-clip">
+        <div className="flex-[1.55] min-h-8" aria-hidden="true" />
 
         <div className="w-full max-w-[460px] mx-auto text-center">
           <h1 className="text-[36px] sm:text-5xl font-bold tracking-tight text-[var(--text-primary)] leading-[1.08]">
@@ -488,7 +528,7 @@ export function HomePage() {
             {acOpen && renderAutocomplete()}
           </div>
 
-          <div className="mt-4 text-sm">
+          <div className="mt-3.5 text-sm">
             <Link
               to="/listings"
               className="font-semibold text-[var(--text-accent)] hover:text-[var(--text-accent-hover)] hover:underline underline-offset-4 tabular"
@@ -498,30 +538,28 @@ export function HomePage() {
           </div>
         </div>
 
-        <div className="flex-[0.85] min-h-8" aria-hidden="true" />
+        <div className="flex-[0.75] min-h-7" aria-hidden="true" />
 
-        <div className="relative w-full h-[228px] sm:h-[268px] flex items-start justify-center">
+        <div className="relative w-full h-[252px] sm:h-[292px] flex items-start justify-center">
           {renderFanPolaroid(
             samples[1],
-            'absolute z-10 top-6 right-[calc(50%+82px)] sm:right-[calc(50%+100px)] w-[184px] sm:w-[216px] -rotate-[8deg]',
+            'absolute z-10 top-6 right-[calc(50%+86px)] sm:right-[calc(50%+104px)] w-[196px] sm:w-[228px] -rotate-[8deg] hover:-translate-y-1.5 focus-visible:-translate-y-1.5',
             'fan-left',
             false
           )}
           {renderFanPolaroid(
             samples[0],
-            'relative z-20 w-[224px] sm:w-[260px]',
+            'relative z-20 w-[244px] sm:w-[276px] hover:-translate-y-1.5 focus-visible:-translate-y-1.5',
             'fan-center',
             true
           )}
           {renderFanPolaroid(
             samples[2],
-            'absolute z-10 top-6 left-[calc(50%+82px)] sm:left-[calc(50%+100px)] w-[184px] sm:w-[216px] rotate-[8deg]',
+            'absolute z-10 top-6 left-[calc(50%+86px)] sm:left-[calc(50%+104px)] w-[196px] sm:w-[228px] rotate-[8deg] hover:-translate-y-1.5 focus-visible:-translate-y-1.5',
             'fan-right',
             false
           )}
         </div>
-
-        <div className="flex-[0.35] min-h-4" aria-hidden="true" />
       </section>
 
       {/* Desktop: Polaroid Daylight hero */}

@@ -164,12 +164,12 @@ select option {
   border-radius: 4px;
   box-shadow: var(--shadow-polaroid);
   border: 1px solid var(--polaroid-border);
-  transition: transform 180ms ease, box-shadow 180ms ease;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease;
 }
 
-.polaroid:hover {
+.polaroid:hover,
+.polaroid:focus-visible {
   box-shadow: var(--shadow-polaroid-hover);
-  z-index: 20;
 }
 
 .rot-l1 {
@@ -192,12 +192,28 @@ select option {
 }
 
 .rot-l1:hover,
+.rot-l1:focus-visible {
+  transform: rotate(-4.2deg) translateY(-4px);
+}
 .rot-l2:hover,
+.rot-l2:focus-visible {
+  transform: rotate(2.6deg) translateY(-4px);
+}
 .rot-l3:hover,
+.rot-l3:focus-visible {
+  transform: rotate(-2.4deg) translateY(-4px);
+}
 .rot-r1:hover,
+.rot-r1:focus-visible {
+  transform: rotate(3.8deg) translateY(-4px);
+}
 .rot-r2:hover,
-.rot-r3:hover {
-  transform: rotate(0deg) scale(1.03);
+.rot-r2:focus-visible {
+  transform: rotate(-3deg) translateY(-4px);
+}
+.rot-r3:hover,
+.rot-r3:focus-visible {
+  transform: rotate(2.5deg) translateY(-4px);
 }
 
 .nav-link {
