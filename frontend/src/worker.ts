@@ -54,16 +54,20 @@ async function hmacSign(secret: string, payload: string): Promise<string> {
   return toBase64Url(new Uint8Array(sig));
 }
 
-async function createSessionToken(secret: string): Promise<string> {
+async function createSessionToken(secret: string, clientIp: string): Promise<string> {
   const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_SEC;
   const nonceBytes = new Uint8Array(12);
   crypto.getRandomValues(nonceBytes);
   const payload = `${exp}.${toBase64Url(nonceBytes)}`;
-  const sig = await hmacSign(secret, payload);
+  const sig = await hmacSign(secret, `${payload}.${clientIp}`);
   return `${payload}.${sig}`;
 }
 
-async function verifySessionToken(secret: string, token: string): Promise<boolean> {
+async function verifySessionToken(
+  secret: string,
+  token: string,
+  clientIp: string
+): Promise<boolean> {
   const parts = token.split('.');
   if (parts.length !== 3) return false;
   const [expStr, nonce, sig] = parts;
@@ -71,7 +75,7 @@ async function verifySessionToken(secret: string, token: string): Promise<boolea
   if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) {
     return false;
   }
-  const expected = await hmacSign(secret, `${expStr}.${nonce}`);
+  const expected = await hmacSign(secret, `${expStr}.${nonce}.${clientIp}`);
   return constantTimeEqual(sig, expected);
 }
 
@@ -189,7 +193,8 @@ async function handleSession(request: Request, env: Env): Promise<Response> {
     return jsonResponse({ error: 'Forbidden' }, 403);
   }
 
-  const sessionToken = await createSessionToken(env.SESSION_SIGNING_KEY);
+  const clientIp = request.headers.get('CF-Connecting-IP') || '';
+  const sessionToken = await createSessionToken(env.SESSION_SIGNING_KEY, clientIp);
   return jsonResponse({ ok: true, expiresIn: SESSION_TTL_SEC }, 200, {
     'Set-Cookie': `${COOKIE_NAME}=${sessionToken}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_TTL_SEC}`,
   });
@@ -212,9 +217,10 @@ async function handleApiProxy(
   env: Env,
   ctx: ExecutionContext
 ): Promise<Response> {
-  // 1. Always verify Turnstile-backed session cookie BEFORE any cache lookup
+  // 1. Always verify IP-bound Turnstile-backed session cookie BEFORE any cache lookup
+  const clientIp = request.headers.get('CF-Connecting-IP') || '';
   const cookieToken = readCookie(request.headers.get('Cookie'), COOKIE_NAME);
-  if (!cookieToken || !(await verifySessionToken(env.SESSION_SIGNING_KEY, cookieToken))) {
+  if (!cookieToken || !(await verifySessionToken(env.SESSION_SIGNING_KEY, cookieToken, clientIp))) {
     return jsonResponse({ error: 'Session required' }, 401);
   }
 
@@ -248,7 +254,6 @@ async function handleApiProxy(
   upstreamHeaders.set('X-Proxy-Token', env.PROXY_TOKEN);
   upstreamHeaders.set('X-Requested-With', 'land-gis-web');
   upstreamHeaders.set('Origin', env.PUBLIC_ORIGIN);
-  const clientIp = request.headers.get('CF-Connecting-IP');
   if (clientIp) {
     upstreamHeaders.set('CF-Connecting-IP', clientIp);
   }

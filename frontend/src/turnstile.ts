@@ -29,12 +29,42 @@ declare global {
 
 const SITE_KEY = (import.meta.env.VITE_TURNSTILE_SITE_KEY ?? '').trim();
 const TURNSTILE_ACTION = 'api_session';
+const SESSION_HINT_KEY = 'landgis_session_exp';
 
 export const IS_TURNSTILE_ENABLED = SITE_KEY.length > 0;
 
 let scriptPromise: Promise<TurnstileApi> | null = null;
 let sessionPromise: Promise<void> | null = null;
-let sessionEstablished = false;
+let sessionEstablished = hasFreshSessionHint();
+
+function hasFreshSessionHint(): boolean {
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_HINT_KEY);
+    if (!raw) return false;
+    return Number(raw) > Date.now() + 30_000;
+  } catch {
+    return false;
+  }
+}
+
+function saveSessionHint(expiresInSec: number): void {
+  try {
+    window.sessionStorage.setItem(
+      SESSION_HINT_KEY,
+      String(Date.now() + expiresInSec * 1000)
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearSessionHint(): void {
+  try {
+    window.sessionStorage.removeItem(SESSION_HINT_KEY);
+  } catch {
+    // ignore
+  }
+}
 
 function loadTurnstileScript(): Promise<TurnstileApi> {
   if (window.turnstile) return Promise.resolve(window.turnstile);
@@ -112,6 +142,10 @@ async function obtainTurnstileToken(): Promise<string> {
 
 export function ensureSession(force = false): Promise<void> {
   if (!IS_TURNSTILE_ENABLED) return Promise.resolve();
+  if (force) {
+    sessionEstablished = false;
+    clearSessionHint();
+  }
   if (sessionEstablished && !force) return Promise.resolve();
   if (sessionPromise && !force) return sessionPromise;
 
@@ -129,7 +163,9 @@ export function ensureSession(force = false): Promise<void> {
     if (!res.ok) {
       throw new Error(`Session verification failed (${res.status})`);
     }
+    const data = (await res.json().catch(() => ({}))) as { expiresIn?: number };
     sessionEstablished = true;
+    saveSessionHint(data.expiresIn ?? 1800);
   })().finally(() => {
     sessionPromise = null;
   });

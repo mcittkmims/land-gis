@@ -1,12 +1,30 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { FilterModal } from './components/FilterModal';
 import { Navbar } from './components/Navbar';
 import { FilterProvider } from './filterContext';
-import { ExplorePage } from './pages/ExplorePage';
 import { HomePage } from './pages/HomePage';
-import { ListingsPage } from './pages/ListingsPage';
-import { PlotDetailPage } from './pages/PlotDetailPage';
-import { SavedPage } from './pages/SavedPage';
+
+const ExplorePage = lazy(() =>
+  import('./pages/ExplorePage').then((m) => ({ default: m.ExplorePage }))
+);
+const ListingsPage = lazy(() =>
+  import('./pages/ListingsPage').then((m) => ({ default: m.ListingsPage }))
+);
+const PlotDetailPage = lazy(() =>
+  import('./pages/PlotDetailPage').then((m) => ({ default: m.PlotDetailPage }))
+);
+const SavedPage = lazy(() =>
+  import('./pages/SavedPage').then((m) => ({ default: m.SavedPage }))
+);
+
+function RouteFallback() {
+  return (
+    <div className="min-h-[60vh] flex items-center justify-center text-sm text-[var(--text-muted)]">
+      Loading…
+    </div>
+  );
+}
 
 export default function App() {
   return (
@@ -15,14 +33,16 @@ export default function App() {
         <div className="bg-[var(--bg-page)] text-[var(--text-primary)] min-h-screen flex flex-col">
           <Navbar />
           <main className="flex-1 min-w-0">
-            <Routes>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/explore" element={<ExplorePage />} />
-              <Route path="/listings" element={<ListingsPage />} />
-              <Route path="/plot/:id" element={<PlotDetailPage />} />
-              <Route path="/saved" element={<SavedPage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
+            <Suspense fallback={<RouteFallback />}>
+              <Routes>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/explore" element={<ExplorePage />} />
+                <Route path="/listings" element={<ListingsPage />} />
+                <Route path="/plot/:id" element={<PlotDetailPage />} />
+                <Route path="/saved" element={<SavedPage />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </Suspense>
           </main>
           <FilterModal />
         </div>
