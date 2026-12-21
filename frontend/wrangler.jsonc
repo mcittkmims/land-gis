@@ -1,6 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "land-gis",
+  "main": "./src/worker.ts",
   "compatibility_date": "2026-12-21",
   "routes": [
     {
@@ -10,7 +11,22 @@
   ],
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
+    "not_found_handling": "single-page-application",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "vpc_services": [
+    {
+      "binding": "BACKEND_API",
+      "service_id": "01a299db-f56f-7b60-86e3-9374ae121847",
+      "remote": true
+    }
+  ],
+  "vars": {
+    "PUBLIC_ORIGIN": "https://land.chillguys.studio",
+    "TURNSTILE_HOSTNAMES": "land.chillguys.studio",
+    "TURNSTILE_ACTION": "api_session",
+    "CACHE_TTL_SECONDS": "600"
   },
   "observability": {
     "enabled": true,

@@ -26,15 +26,33 @@ import {
   mockFetchSuggestions,
 } from './mockApi';
 
+import { ensureSession, IS_TURNSTILE_ENABLED } from './turnstile';
+
 export const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '';
 export const IS_DEMO_MODE = import.meta.env.VITE_DEMO_MODE === 'true';
 
-export function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  if (IS_TURNSTILE_ENABLED) {
+    await ensureSession();
+  }
   const headers = new Headers(init.headers);
   if (!headers.has('X-Requested-With')) {
     headers.set('X-Requested-With', 'land-gis-web');
   }
-  return fetch(`${API_BASE}${path}`, { ...init, headers });
+  const resp = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    credentials: 'same-origin',
+    headers,
+  });
+  if (resp.status === 401 && IS_TURNSTILE_ENABLED) {
+    await ensureSession(true);
+    return fetch(`${API_BASE}${path}`, {
+      ...init,
+      credentials: 'same-origin',
+      headers,
+    });
+  }
+  return resp;
 }
 
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {

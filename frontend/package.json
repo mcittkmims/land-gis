@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "build:cf": "VITE_DEMO_MODE=true tsc && VITE_DEMO_MODE=true vite build",
+    "build:cf": "VITE_DEMO_MODE=false VITE_TURNSTILE_SITE_KEY=${VITE_TURNSTILE_SITE_KEY:-0x4AAAAAAG69oFmDKlMsyd-w} tsc && VITE_DEMO_MODE=false VITE_TURNSTILE_SITE_KEY=${VITE_TURNSTILE_SITE_KEY:-0x4AAAAAAG69oFmDKlMsyd-w} vite build",
+    "build:demo": "VITE_DEMO_MODE=true tsc && VITE_DEMO_MODE=true vite build",
     "preview": "vite preview",
     "deploy:cf": "npm run build:cf && wrangler deploy"
   },

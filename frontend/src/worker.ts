@@ -1,0 +1,300 @@
+interface ExecutionContext {
+  waitUntil(promise: Promise<unknown>): void;
+}
+
+declare const caches: { default: Cache };
+
+interface Env {
+  ASSETS: { fetch(req: Request): Promise<Response> };
+  BACKEND_API: { fetch(req: Request): Promise<Response> };
+  PROXY_TOKEN: string;
+  TURNSTILE_SECRET: string;
+  SESSION_SIGNING_KEY: string;
+  CACHE_PURGE_TOKEN: string;
+  PUBLIC_ORIGIN: string;
+  TURNSTILE_HOSTNAMES: string;
+  TURNSTILE_ACTION?: string;
+  CACHE_TTL_SECONDS?: string;
+}
+
+const COOKIE_NAME = '__Host-landgis';
+const SESSION_TTL_SEC = 1800; // 30 minutes
+const VERSION_CACHE_PATH = '/__internal/cache-version';
+
+const textEncoder = new TextEncoder();
+
+function constantTimeEqual(a: string, b: string): boolean {
+  const ab = textEncoder.encode(a);
+  const bb = textEncoder.encode(b);
+  if (ab.length !== bb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < ab.length; i++) {
+    diff |= ab[i] ^ bb[i];
+  }
+  return diff === 0;
+}
+
+function toBase64Url(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function hmacSign(secret: string, payload: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    textEncoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, textEncoder.encode(payload));
+  return toBase64Url(new Uint8Array(sig));
+}
+
+async function createSessionToken(secret: string): Promise<string> {
+  const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_SEC;
+  const nonceBytes = new Uint8Array(12);
+  crypto.getRandomValues(nonceBytes);
+  const payload = `${exp}.${toBase64Url(nonceBytes)}`;
+  const sig = await hmacSign(secret, payload);
+  return `${payload}.${sig}`;
+}
+
+async function verifySessionToken(secret: string, token: string): Promise<boolean> {
+  const parts = token.split('.');
+  if (parts.length !== 3) return false;
+  const [expStr, nonce, sig] = parts;
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) {
+    return false;
+  }
+  const expected = await hmacSign(secret, `${expStr}.${nonce}`);
+  return constantTimeEqual(sig, expected);
+}
+
+function readCookie(cookieHeader: string | null, name: string): string | null {
+  if (!cookieHeader) return null;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    if (k === name) return part.slice(idx + 1).trim();
+  }
+  return null;
+}
+
+function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      ...extraHeaders,
+    },
+  });
+}
+
+async function getCacheVersion(origin: string): Promise<string> {
+  const cache = caches.default;
+  const key = new Request(`${origin}${VERSION_CACHE_PATH}`, { method: 'GET' });
+  const hit = await cache.match(key);
+  if (hit) {
+    const v = (await hit.text()).trim();
+    if (v) return v;
+  }
+  return '1';
+}
+
+async function bumpCacheVersion(origin: string): Promise<string> {
+  const cache = caches.default;
+  const version = String(Date.now());
+  const key = new Request(`${origin}${VERSION_CACHE_PATH}`, { method: 'GET' });
+  await cache.put(
+    key,
+    new Response(version, {
+      headers: { 'Cache-Control': 'public, max-age=86400' },
+    })
+  );
+  return version;
+}
+
+async function handleSession(request: Request, env: Env): Promise<Response> {
+  if (request.method !== 'POST') {
+    return jsonResponse({ error: 'Method not allowed' }, 405);
+  }
+
+  let body: { 'cf-turnstile-response'?: unknown };
+  try {
+    body = (await request.json()) as { 'cf-turnstile-response'?: unknown };
+  } catch {
+    return jsonResponse({ error: 'Invalid JSON' }, 400);
+  }
+
+  const token = body['cf-turnstile-response'];
+  const expectedAction = env.TURNSTILE_ACTION || 'api_session';
+  const expectedHostnames = new Set(
+    (env.TURNSTILE_HOSTNAMES || '')
+      .split(',')
+      .map((h) => h.trim())
+      .filter(Boolean)
+  );
+
+  if (
+    typeof token !== 'string' ||
+    token.length === 0 ||
+    token.length > 2048 ||
+    expectedHostnames.size === 0
+  ) {
+    return jsonResponse({ error: 'Forbidden' }, 403);
+  }
+
+  let verifyResult: { success?: boolean; action?: string; hostname?: string };
+  try {
+    const clientIp = request.headers.get('CF-Connecting-IP') || '';
+    const form = new URLSearchParams({
+      secret: env.TURNSTILE_SECRET,
+      response: token,
+    });
+    if (clientIp) form.set('remoteip', clientIp);
+
+    const verifyResp = await fetch(
+      'https://challenges.cloudflare.com/turnstile/v0/siteverify',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        signal: AbortSignal.timeout(10_000),
+        body: form,
+      }
+    );
+    if (!verifyResp.ok) throw new Error(`siteverify ${verifyResp.status}`);
+    verifyResult = (await verifyResp.json()) as {
+      success?: boolean;
+      action?: string;
+      hostname?: string;
+    };
+  } catch {
+    return jsonResponse({ error: 'Forbidden' }, 403);
+  }
+
+  if (
+    !verifyResult.success ||
+    verifyResult.action !== expectedAction ||
+    !verifyResult.hostname ||
+    !expectedHostnames.has(verifyResult.hostname)
+  ) {
+    return jsonResponse({ error: 'Forbidden' }, 403);
+  }
+
+  const sessionToken = await createSessionToken(env.SESSION_SIGNING_KEY);
+  return jsonResponse({ ok: true, expiresIn: SESSION_TTL_SEC }, 200, {
+    'Set-Cookie': `${COOKIE_NAME}=${sessionToken}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${SESSION_TTL_SEC}`,
+  });
+}
+
+async function handleCachePurge(request: Request, env: Env): Promise<Response> {
+  if (request.method !== 'POST') {
+    return jsonResponse({ error: 'Method not allowed' }, 405);
+  }
+  const supplied = request.headers.get('X-Purge-Token') || '';
+  if (!env.CACHE_PURGE_TOKEN || !constantTimeEqual(supplied, env.CACHE_PURGE_TOKEN)) {
+    return jsonResponse({ error: 'Forbidden' }, 403);
+  }
+  const version = await bumpCacheVersion(env.PUBLIC_ORIGIN);
+  return jsonResponse({ ok: true, cacheVersion: version });
+}
+
+async function handleApiProxy(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext
+): Promise<Response> {
+  // 1. Always verify Turnstile-backed session cookie BEFORE any cache lookup
+  const cookieToken = readCookie(request.headers.get('Cookie'), COOKIE_NAME);
+  if (!cookieToken || !(await verifySessionToken(env.SESSION_SIGNING_KEY, cookieToken))) {
+    return jsonResponse({ error: 'Session required' }, 401);
+  }
+
+  const url = new URL(request.url);
+  const isCacheableGet = request.method === 'GET';
+  const ttlSec = Math.max(0, Number(env.CACHE_TTL_SECONDS || '600') || 600);
+  let cacheKey: Request | null = null;
+
+  if (isCacheableGet && ttlSec > 0) {
+    const version = await getCacheVersion(env.PUBLIC_ORIGIN);
+    cacheKey = new Request(
+      `${env.PUBLIC_ORIGIN}/__cache/v${version}${url.pathname}${url.search}`,
+      { method: 'GET' }
+    );
+    const cached = await caches.default.match(cacheKey);
+    if (cached) {
+      const hitHeaders = new Headers(cached.headers);
+      hitHeaders.set('X-Cache', 'HIT');
+      hitHeaders.set('Cache-Control', 'private, no-store');
+      return new Response(cached.body, {
+        status: cached.status,
+        headers: hitHeaders,
+      });
+    }
+  }
+
+  // 2. Forward privately over Cloudflare Workers VPC Service to Spring Boot on bazzite
+  const upstreamUrl = new URL(`${url.pathname}${url.search}`, 'http://landgis-backend:8080');
+  const upstreamHeaders = new Headers();
+  upstreamHeaders.set('Accept', request.headers.get('Accept') || 'application/json');
+  upstreamHeaders.set('X-Proxy-Token', env.PROXY_TOKEN);
+  upstreamHeaders.set('X-Requested-With', 'land-gis-web');
+  upstreamHeaders.set('Origin', env.PUBLIC_ORIGIN);
+  const clientIp = request.headers.get('CF-Connecting-IP');
+  if (clientIp) {
+    upstreamHeaders.set('CF-Connecting-IP', clientIp);
+  }
+
+  const upstreamReq = new Request(upstreamUrl.toString(), {
+    method: request.method,
+    headers: upstreamHeaders,
+    body: request.method === 'GET' || request.method === 'HEAD' ? undefined : request.body,
+  });
+
+  const upstreamResp = await env.BACKEND_API.fetch(upstreamReq);
+  const respHeaders = new Headers(upstreamResp.headers);
+  respHeaders.set('X-Cache', 'MISS');
+  respHeaders.set('Cache-Control', 'private, no-store');
+
+  if (isCacheableGet && ttlSec > 0 && cacheKey && upstreamResp.status === 200) {
+    const toCache = upstreamResp.clone();
+    const cacheHeaders = new Headers(toCache.headers);
+    cacheHeaders.set('Cache-Control', `public, max-age=${ttlSec}`);
+    const cacheEntry = new Response(toCache.body, {
+      status: toCache.status,
+      headers: cacheHeaders,
+    });
+    ctx.waitUntil(caches.default.put(cacheKey, cacheEntry));
+  }
+
+  return new Response(upstreamResp.body, {
+    status: upstreamResp.status,
+    headers: respHeaders,
+  });
+}
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const url = new URL(request.url);
+
+    if (url.pathname === '/api/session') {
+      return handleSession(request, env);
+    }
+    if (url.pathname === '/api/internal/purge-cache') {
+      return handleCachePurge(request, env);
+    }
+    if (url.pathname.startsWith('/api/')) {
+      return handleApiProxy(request, env, ctx);
+    }
+
+    return env.ASSETS.fetch(request);
+  },
+};
