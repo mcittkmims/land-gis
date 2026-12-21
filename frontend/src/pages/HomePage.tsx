@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { fetchHealth, fetchListings, fetchSuggestions } from '../api';
 import { AerialParcelThumb } from '../components/AerialParcelThumb';
-import { KindDot } from '../components/BrandLogo';
 import { useFilters, defaultFilters } from '../filterContext';
 import {
   areaSummary,
@@ -11,7 +10,6 @@ import {
   fmtDisplayPrice,
   fmtNum,
   fmtShortPrice,
-  kindShort,
   parseNumericInput,
   sanitizeDecimalInput,
   validateRange,
@@ -21,7 +19,6 @@ import type {
   CurrencyFilter,
   ExchangeRates,
   ListingSummary,
-  LocationKind,
   SuggestionItem,
 } from '../types';
 
@@ -113,7 +110,7 @@ function polaroidCaption(
 
 function compactArea(p: ListingSummary): string {
   const m2 = p.area_m2 ?? (p.location_kind === 'exact_parcel' ? p.parcel_area_m2 : null);
-  if (m2 == null) return '—';
+  if (m2 == null) return '';
   if (m2 >= 100) {
     const ari = Math.round((m2 / 100) * 10) / 10;
     return `${Number.isInteger(ari) ? ari : ari.toFixed(1)} ari`;
@@ -121,15 +118,8 @@ function compactArea(p: ListingSummary): string {
   return `${fmtNum(m2)} m²`;
 }
 
-function compactKind(kind: LocationKind, approxRadiusM?: number | null): string {
-  if (kind === 'exact_parcel') return 'Exact';
-  if (kind === 'portion') return 'Portion';
-  if (kind === 'approximate') return `~${approxRadiusM ?? 300} m`;
-  return 'Locality';
-}
-
 export function HomePage() {
-  const { filters, setFilters, setPrevBrowsePath, rates, facets } = useFilters();
+  const { filters, setFilters, setPrevBrowsePath, rates } = useFilters();
   const navigate = useNavigate();
   const [samples, setSamples] = useState<ListingSummary[]>([]);
   const [totalCount, setTotalCount] = useState<number>(6600);
@@ -179,17 +169,6 @@ export function HomePage() {
     };
   }, [acOpen, filters.q]);
 
-  const popularCommunes = useMemo(() => {
-    const merged = new Map<string, number>();
-    for (const c of facets.communes) {
-      merged.set(c.name, (merged.get(c.name) ?? 0) + Number(c.count));
-    }
-    return [...merged.entries()]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .slice(0, 8)
-      .map(([name]) => name);
-  }, [facets.communes]);
-
   const switchUnit = (nextUnit: AreaUnit) => {
     if (nextUnit === filters.areaUnit) return;
     const factor = nextUnit === 'm2' ? 100 : 0.01;
@@ -214,18 +193,6 @@ export function HomePage() {
       return;
     }
     setFilters((cur) => ({ ...cur, q: s.query, commune: '', district: '' }));
-    navigate('/explore');
-  };
-
-  const pickCommune = (name: string) => {
-    setAcOpen(false);
-    setAreaOpen(false);
-    setFilters((cur) => ({
-      ...defaultFilters(),
-      currency: cur.currency,
-      areaUnit: cur.areaUnit,
-      commune: name,
-    }));
     navigate('/explore');
   };
 
@@ -260,10 +227,8 @@ export function HomePage() {
     areaSummary(filters.minArea, filters.maxArea, filters.areaUnit) ||
     `Min–max ${filters.areaUnit === 'ari' ? 'ari' : 'm²'}`;
 
-  const renderAreaPopover = (alignClass: string) => (
-    <div
-      className={`absolute ${alignClass} top-full mt-2 z-50 w-64 max-w-[calc(100vw-2rem)] bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-xl map-card-shadow p-3.5 text-left space-y-3`}
-    >
+  const renderAreaPopover = () => (
+    <div className="absolute left-1/2 -translate-x-1/2 top-full mt-2 z-50 w-64 max-w-[calc(100vw-2rem)] bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-xl map-card-shadow p-3.5 text-left space-y-3">
       <div className="flex items-center justify-between">
         <span className="text-xs font-semibold text-[var(--text-primary)]">Area range</span>
         <div className="inline-flex rounded-lg bg-[var(--pill-track-bg)] p-0.5 border border-[var(--border-default)] text-xs">
@@ -364,11 +329,11 @@ export function HomePage() {
 
   const renderAutocomplete = () => (
     <div
-      className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-xl map-card-shadow overflow-hidden py-1.5 text-left"
+      className="absolute left-0 right-0 top-full mt-2 z-50 bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-2xl map-card-shadow overflow-hidden py-1.5 text-left"
       role="listbox"
     >
       {acItems.length === 0 ? (
-        <div className="px-3.5 py-2 text-xs text-[var(--text-muted)]">
+        <div className="px-4 py-2.5 text-xs text-[var(--text-muted)]">
           Press Enter to search &ldquo;{filters.q.trim()}&rdquo;
         </div>
       ) : (
@@ -380,13 +345,13 @@ export function HomePage() {
               e.preventDefault();
               pickSuggestion(s);
             }}
-            className={`w-full px-3.5 py-2 text-left flex items-center justify-between gap-3 cursor-pointer ${
+            className={`w-full px-4 py-2.5 text-left flex items-center justify-between gap-3 cursor-pointer ${
               idx === acIndex
                 ? 'bg-[var(--bg-accent-soft)] text-[var(--text-accent)]'
                 : 'hover:bg-[var(--bg-canvas)] text-[var(--text-primary)]'
             }`}
           >
-            <span className="text-xs sm:text-sm font-medium truncate">{s.label}</span>
+            <span className="text-sm font-medium truncate">{s.label}</span>
             <span className="text-xs text-[var(--text-muted)] whitespace-nowrap shrink-0 tabular">
               {s.meta}
             </span>
@@ -425,275 +390,173 @@ export function HomePage() {
     </div>
   );
 
+  const renderFanCard = (
+    p: ListingSummary | undefined,
+    posCls: string,
+    keyFallback: string
+  ) => {
+    if (!p) {
+      return (
+        <div
+          key={keyFallback}
+          aria-hidden="true"
+          className={`${posCls} p-[4px] rounded-[16px] bg-[var(--bg-surface)] border border-[var(--polaroid-border)]`}
+          style={{ boxShadow: 'var(--shadow-polaroid)' }}
+        >
+          <div className="w-full h-full rounded-[12px] bg-[var(--bg-skeleton)]" />
+        </div>
+      );
+    }
+
+    const loc = displayLocality(p);
+    const disp = fmtDisplayPrice(p.price, p.currency, filters.currency, rates);
+    const area = compactArea(p);
+    const subline = area ? `${disp.text} · ${area}` : disp.text;
+
+    return (
+      <Link
+        key={p.id}
+        to={`/plot/${p.id}`}
+        className={`${posCls} block p-[4px] rounded-[16px] bg-[var(--bg-surface)] border border-[var(--polaroid-border)] text-left`}
+        style={{ boxShadow: 'var(--shadow-polaroid)' }}
+      >
+        <div className="relative w-full h-full rounded-[12px] overflow-hidden bg-[#2B372F]">
+          <AerialParcelThumb
+            listing={p}
+            width={240}
+            height={300}
+            eager
+            className="w-full h-full"
+          />
+          <div
+            className="pointer-events-none absolute inset-x-0 top-0 h-[44%] bg-gradient-to-b from-black/70 via-black/25 to-transparent"
+            aria-hidden="true"
+          />
+          <div className="absolute inset-x-0 top-0 px-3.5 pt-3">
+            <div className="text-[15px] font-semibold text-white leading-tight truncate drop-shadow-sm">
+              {loc}
+            </div>
+            <div className="text-xs font-medium text-white/90 tabular mt-0.5 truncate drop-shadow-sm">
+              {subline}
+            </div>
+          </div>
+        </div>
+      </Link>
+    );
+  };
+
   const leftItems = [samples[0], samples[2], samples[3]].filter(Boolean) as ListingSummary[];
   const rightItems = [samples[1], samples[4], samples[5]].filter(Boolean) as ListingSummary[];
   const leftRots = ['rot-l1', 'rot-l2', 'rot-l3'];
   const rightRots = ['rot-r1', 'rot-r2', 'rot-r3'];
 
-  const leadSample = samples[0] ?? null;
-  const gridSamples = samples.slice(1, 5);
   const formattedTotal = totalCount.toLocaleString('en-US').replace(/,/g, ' ');
 
   return (
     <>
-      {/* Mobile & tablet: scrollable search-first discovery layout */}
-      <div className="lg:hidden bg-[var(--bg-page)] min-h-[calc(100dvh-56px)] sm:min-h-[calc(100dvh-64px)]">
-        <section className="bg-[var(--bg-canvas)] border-b border-[var(--border-default)] px-4 sm:px-8 pt-6 pb-5">
-          <div className="max-w-2xl mx-auto">
-            <h1 className="text-[26px] sm:text-4xl font-bold tracking-tight text-[var(--text-primary)] leading-[1.15]">
-              Land for sale in Moldova.
-            </h1>
-            <p className="mt-1.5 text-[13.5px] sm:text-sm text-[var(--text-secondary)] leading-snug">
-              999.md, Proimobil &amp; CasaMare on one map, with parcel boundaries and price history.
-            </p>
+      {/* Mobile & tablet: Wander-inspired single-screen hero + fanned bottom card deck */}
+      <section className="lg:hidden relative bg-[var(--bg-canvas)] min-h-[calc(100dvh-56px)] sm:min-h-[calc(100dvh-64px)] flex flex-col justify-between overflow-x-clip">
+        <div className="px-5 pt-10 sm:pt-14 text-center max-w-[460px] mx-auto w-full">
+          <h1 className="text-[38px] sm:text-5xl font-bold tracking-[-0.03em] text-[var(--text-primary)] leading-[1.06]">
+            Land for sale
+            <br />
+            in Moldova.
+          </h1>
+          <p className="mt-3.5 text-[15px] sm:text-base text-[var(--text-secondary)] max-w-[300px] sm:max-w-sm mx-auto leading-[1.45]">
+            999.md, Proimobil &amp; CasaMare on one map, with parcel boundaries.
+          </p>
 
-            <div className="mt-4 space-y-2.5">
-              <div className="relative">
-                <div className="flex items-center h-12 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] px-1">
-                  <svg
-                    width="15"
-                    height="15"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    className="ml-2.5 shrink-0 text-[var(--text-muted)]"
-                    aria-hidden="true"
-                  >
-                    <circle cx="11" cy="11" r="7" />
-                    <path d="M20 20l-3.5-3.5" />
-                  </svg>
-                  <input
-                    type="text"
-                    autoComplete="off"
-                    value={filters.q}
-                    onChange={(e) => {
-                      setFilters((cur) => ({ ...cur, q: e.target.value }));
-                      setAcOpen(true);
-                      setAcIndex(-1);
-                    }}
-                    onFocus={() => {
-                      if (blurTimer.current) window.clearTimeout(blurTimer.current);
-                      setAcOpen(true);
-                      setAreaOpen(false);
-                    }}
-                    onBlur={() => {
-                      blurTimer.current = window.setTimeout(() => setAcOpen(false), 140);
-                    }}
-                    onKeyDown={handleQueryKeyDown}
-                    placeholder="Village, street, or cadastral code"
-                    className="w-full min-w-0 px-2.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] bg-transparent focus:outline-none"
-                  />
-                </div>
-                {acOpen && renderAutocomplete()}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1 min-w-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAreaOpen((o) => !o);
-                      setAcOpen(false);
-                    }}
-                    className={`w-full h-11 px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs text-center cursor-pointer truncate inline-flex items-center justify-center gap-1.5 ${
-                      areaSummary(filters.minArea, filters.maxArea, filters.areaUnit)
-                        ? 'text-[var(--text-primary)] font-medium'
-                        : 'text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    <span className="truncate">{areaText}</span>
-                    <svg
-                      width="12"
-                      height="12"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.2"
-                      className="shrink-0 opacity-65"
-                      aria-hidden="true"
-                    >
-                      <path d="M6 9l6 6 6-6" />
-                    </svg>
-                  </button>
-                  {areaOpen && renderAreaPopover('left-0')}
-                </div>
-
-                <div className="flex items-center justify-center h-11 px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] shrink-0">
-                  <select
-                    aria-label="Currency"
-                    value={filters.currency}
-                    onChange={(e) =>
-                      setFilters((cur) => ({ ...cur, currency: e.target.value as CurrencyFilter }))
-                    }
-                    className="text-xs font-medium text-[var(--text-primary)] bg-transparent focus:outline-none cursor-pointer"
-                  >
-                    <option value="EUR">EUR</option>
-                    <option value="MDL">MDL</option>
-                    <option value="USD">USD</option>
-                  </select>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={Boolean(areaError)}
-                  onClick={goSearch}
-                  className="px-5 h-11 rounded-xl bg-[#FDBB30] hover:bg-[#F3B021] disabled:opacity-50 disabled:cursor-not-allowed text-[#0F172A] text-sm font-semibold cursor-pointer whitespace-nowrap shrink-0"
+          <div className="mt-7 relative">
+            <div className="h-[58px] rounded-full bg-[var(--bg-surface)] border border-[var(--border-default)] pill-shadow pl-4 pr-2 flex items-center gap-2.5">
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                className="shrink-0 text-[var(--text-muted)]"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="7" />
+                <path d="M20 20l-3.5-3.5" />
+              </svg>
+              <input
+                type="text"
+                autoComplete="off"
+                value={filters.q}
+                onChange={(e) => {
+                  setFilters((cur) => ({ ...cur, q: e.target.value }));
+                  setAcOpen(true);
+                  setAcIndex(-1);
+                }}
+                onFocus={() => {
+                  if (blurTimer.current) window.clearTimeout(blurTimer.current);
+                  setAcOpen(true);
+                }}
+                onBlur={() => {
+                  blurTimer.current = window.setTimeout(() => setAcOpen(false), 140);
+                }}
+                onKeyDown={handleQueryKeyDown}
+                placeholder="Try Durlești, Orhei, or code..."
+                className="w-full min-w-0 bg-transparent text-[15px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={goSearch}
+                aria-label="Search listings"
+                className="w-11 h-11 rounded-full bg-[#FDBB30] hover:bg-[#F3B021] text-[#0F172A] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
                 >
-                  Search
-                </button>
-              </div>
+                  <path d="M5 12h14" />
+                  <path d="m13 6 6 6-6 6" />
+                </svg>
+              </button>
             </div>
+            {acOpen && renderAutocomplete()}
+          </div>
+        </div>
 
-            {popularCommunes.length > 0 && (
-              <div className="-mx-4 sm:-mx-8 px-4 sm:px-8 mt-3.5 overflow-x-auto no-scrollbar">
-                <div className="flex items-center gap-1.5 w-max">
-                  {popularCommunes.map((name) => (
-                    <button
-                      key={name}
-                      type="button"
-                      onClick={() => pickCommune(name)}
-                      className="px-3 py-1.5 rounded-full text-xs font-medium bg-[var(--bg-surface)] border border-[var(--border-default)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-hover)] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
-                    >
-                      {name}
-                    </button>
-                  ))}
-                </div>
-              </div>
+        <div className="pt-8 pb-5 flex flex-col items-center">
+          <div className="relative w-full h-[296px] sm:h-[344px] flex items-start justify-center pt-1">
+            {renderFanCard(
+              samples[1],
+              'absolute z-10 top-7 right-[calc(50%+115px)] sm:right-[calc(50%+135px)] w-[186px] h-[232px] sm:w-[218px] sm:h-[272px] -rotate-[7deg]',
+              'fan-left'
+            )}
+            {renderFanCard(
+              samples[0],
+              'relative z-20 w-[218px] h-[272px] sm:w-[254px] sm:h-[316px]',
+              'fan-center'
+            )}
+            {renderFanCard(
+              samples[2],
+              'absolute z-10 top-7 left-[calc(50%+115px)] sm:left-[calc(50%+135px)] w-[186px] h-[232px] sm:w-[218px] sm:h-[272px] rotate-[7deg]',
+              'fan-right'
             )}
           </div>
-        </section>
 
-        <section className="px-4 sm:px-8 pt-5 pb-10">
-          <div className="max-w-2xl mx-auto">
-            <h2 className="text-[15px] font-semibold tracking-tight text-[var(--text-primary)] mb-3.5">
-              Mapped plots
-            </h2>
-
-            {!leadSample ? (
-              <div className="space-y-5" aria-hidden="true">
-                <div>
-                  <div className="w-full aspect-[16/10] rounded-xl bg-[var(--bg-skeleton)]" />
-                  <div className="pt-2.5 flex justify-between gap-4">
-                    <div className="space-y-1.5 flex-1">
-                      <div className="h-4 w-28 rounded bg-[var(--bg-skeleton)]" />
-                      <div className="h-3 w-40 rounded bg-[var(--bg-skeleton)]" />
-                    </div>
-                    <div className="h-4 w-20 rounded bg-[var(--bg-skeleton)]" />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-x-3.5 gap-y-5">
-                  {[0, 1, 2, 3].map((i) => (
-                    <div key={`m-sk-${i}`}>
-                      <div className="w-full aspect-[4/3] rounded-lg bg-[var(--bg-skeleton)]" />
-                      <div className="pt-2 space-y-1.5">
-                        <div className="h-3.5 w-24 rounded bg-[var(--bg-skeleton)]" />
-                        <div className="h-3 w-16 rounded bg-[var(--bg-skeleton)]" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-5">
-                {(() => {
-                  const disp = fmtDisplayPrice(
-                    leadSample.price,
-                    leadSample.currency,
-                    filters.currency,
-                    rates
-                  );
-                  return (
-                    <Link to={`/plot/${leadSample.id}`} className="group block">
-                      <div className="rounded-xl overflow-hidden bg-[var(--bg-thumb)]">
-                        <AerialParcelThumb
-                          listing={leadSample}
-                          width={440}
-                          height={275}
-                          eager
-                          className="w-full aspect-[16/10]"
-                        />
-                      </div>
-                      <div className="pt-2.5 flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="text-[15px] font-semibold text-[var(--text-primary)] group-hover:text-[var(--text-accent)] truncate leading-snug">
-                            {displayLocality(leadSample)}
-                          </div>
-                          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-[var(--text-secondary)] tabular">
-                            <span>
-                              {leadSample.area_m2 != null
-                                ? `${fmtNum(leadSample.area_m2)} m²`
-                                : '—'}
-                              {leadSample.area_m2 != null && leadSample.area_m2 >= 100
-                                ? ` · ${compactArea(leadSample)}`
-                                : ''}
-                            </span>
-                            <span className="text-[var(--border-hover)]">·</span>
-                            <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                              <KindDot kind={leadSample.location_kind} />
-                              <span>
-                                {kindShort(leadSample.location_kind, leadSample.approx_radius_m)}
-                              </span>
-                            </span>
-                          </div>
-                        </div>
-                        <div className="text-[15px] font-semibold font-mono text-[var(--text-primary)] whitespace-nowrap tabular">
-                          {disp.text}
-                        </div>
-                      </div>
-                    </Link>
-                  );
-                })()}
-
-                <div className="grid grid-cols-2 gap-x-3.5 gap-y-5">
-                  {gridSamples.map((p) => {
-                    const disp = fmtDisplayPrice(p.price, p.currency, filters.currency, rates);
-                    return (
-                      <Link key={p.id} to={`/plot/${p.id}`} className="group block min-w-0">
-                        <div className="rounded-lg overflow-hidden bg-[var(--bg-thumb)]">
-                          <AerialParcelThumb
-                            listing={p}
-                            width={220}
-                            height={165}
-                            eager
-                            className="w-full aspect-[4/3]"
-                          />
-                        </div>
-                        <div className="pt-2 space-y-0.5 min-w-0">
-                          <div className="text-[13.5px] font-semibold text-[var(--text-primary)] group-hover:text-[var(--text-accent)] truncate leading-snug">
-                            {displayLocality(p)}
-                          </div>
-                          <div className="text-[13px] font-semibold font-mono text-[var(--text-primary)] tabular truncate">
-                            {disp.text}
-                          </div>
-                          <div className="flex items-center gap-1.5 text-[11.5px] text-[var(--text-secondary)] tabular min-w-0">
-                            <span className="truncate">{compactArea(p)}</span>
-                            <span className="text-[var(--border-hover)]">·</span>
-                            <span className="inline-flex items-center gap-1 whitespace-nowrap shrink-0">
-                              <KindDot kind={p.location_kind} />
-                              <span>{compactKind(p.location_kind, p.approx_radius_m)}</span>
-                            </span>
-                          </div>
-                        </div>
-                      </Link>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            <Link
-              to="/listings"
-              className="mt-7 block w-full py-3 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-center text-sm font-semibold text-[var(--text-primary)] tabular transition-colors"
-            >
-              Browse all {formattedTotal} listings →
-            </Link>
-          </div>
-        </section>
-      </div>
+          <Link
+            to="/listings"
+            className="mt-4 text-xs sm:text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors tabular"
+          >
+            Browse all {formattedTotal} listings →
+          </Link>
+        </div>
+      </section>
 
       {/* Desktop: Polaroid Daylight hero */}
-      <section className="hidden lg:flex relative bg-[var(--bg-canvas)] px-8 py-12 min-h-[calc(100dvh-64px)] flex-col justify-center overflow-x-clip">
+      <section className="hidden lg:flex relative bg-[var(--bg-canvas)] px-8 py-14 min-h-[calc(100dvh-64px)] flex-col justify-center overflow-x-clip">
         <div className="w-full max-w-[1360px] mx-auto grid grid-cols-12 gap-6 items-center">
           <div className="col-span-3 flex flex-col items-center gap-5">
             {samples.length === 0
@@ -786,7 +649,7 @@ export function HomePage() {
                   >
                     {areaText}
                   </button>
-                  {areaOpen && renderAreaPopover('left-1/2 -translate-x-1/2')}
+                  {areaOpen && renderAreaPopover()}
                 </div>
 
                 <div className="w-px h-6 bg-[var(--border-default)]" />
