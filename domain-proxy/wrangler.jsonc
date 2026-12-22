@@ -1,0 +1,14 @@
+{
+  "name": "land-gis-domain",
+  "account_id": "23a42522df00728d9a9d546fb745fb7e",
+  "main": "index.js",
+  "compatibility_date": "2026-12-21",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    {
+      "pattern": "land.chillguys.studio",
+      "custom_domain": true
+    }
+  ]
+}

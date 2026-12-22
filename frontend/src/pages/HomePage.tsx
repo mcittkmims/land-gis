@@ -614,6 +614,9 @@ export function HomePage() {
           </div>
         </div>
       </section>
+      <footer className="py-4 text-center text-xs text-[var(--text-muted)]">
+        <Link to="/privacy" className="hover:underline">Privacy policy</Link>
+      </footer>
     </>
   );
 }

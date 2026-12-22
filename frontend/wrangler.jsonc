@@ -3,24 +3,18 @@
   "name": "land-gis",
   "main": "./src/worker.ts",
   "compatibility_date": "2026-12-21",
-  "workers_dev": false,
+  "workers_dev": true,
   "preview_urls": false,
-  "routes": [
-    {
-      "pattern": "land.chillguys.studio",
-      "custom_domain": true
-    }
-  ],
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": true
   },
   "vpc_services": [
     {
       "binding": "BACKEND_API",
-      "service_id": "01a299db-f56f-7b60-86e3-9374ae121847",
+      "service_id": "01a29df1-b405-7ce1-9eba-cdbe339cd877",
       "remote": true
     }
   ],
@@ -35,5 +29,6 @@
     "traces": {
       "enabled": true
     }
-  }
+  },
+  "account_id": "e7263041b070aa91de44878b6f3d3934"
 }

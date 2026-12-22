@@ -120,7 +120,6 @@ async function obtainTurnstileToken(): Promise<string> {
     widgetId = api.render(host, {
       sitekey: SITE_KEY,
       action: TURNSTILE_ACTION,
-      appearance: 'interaction-only',
       callback: (token: string) => {
         window.clearTimeout(timer);
         cleanup();

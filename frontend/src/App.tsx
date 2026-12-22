@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { FilterModal } from './components/FilterModal';
 import { Navbar } from './components/Navbar';
 import { FilterProvider } from './filterContext';
+import { PrivacyPage } from './pages/PrivacyPage';
 import { HomePage } from './pages/HomePage';
 
 const ExplorePage = lazy(() =>
@@ -36,6 +37,7 @@ export default function App() {
             <Suspense fallback={<RouteFallback />}>
               <Routes>
                 <Route path="/" element={<HomePage />} />
+                <Route path="/privacy" element={<PrivacyPage />} />
                 <Route path="/explore" element={<ExplorePage />} />
                 <Route path="/listings" element={<ListingsPage />} />
                 <Route path="/plot/:id" element={<PlotDetailPage />} />

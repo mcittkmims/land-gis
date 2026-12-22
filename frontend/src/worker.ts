@@ -7,6 +7,7 @@ declare const caches: { default: Cache };
 interface Env {
   ASSETS: { fetch(req: Request): Promise<Response> };
   BACKEND_API: { fetch(req: Request): Promise<Response> };
+  DOMAIN_TOKEN: string;
   PROXY_TOKEN: string;
   TURNSTILE_SECRET: string;
   SESSION_SIGNING_KEY: string;
@@ -202,7 +203,7 @@ async function handleSession(request: Request, env: Env): Promise<Response> {
     return jsonResponse({ error: 'Method not allowed' }, 405);
   }
 
-  const clientIp = request.headers.get('CF-Connecting-IP') || '';
+  const clientIp = request.headers.get('X-Land-Client-IP') || '';
   if (!allowSessionAttempt(clientIp)) {
     return jsonResponse({ error: 'Too many requests' }, 429, { 'Retry-After': '60' });
   }
@@ -283,7 +284,7 @@ async function handleCachePurge(request: Request, env: Env): Promise<Response> {
   if (!env.CACHE_PURGE_TOKEN || !constantTimeEqual(supplied, env.CACHE_PURGE_TOKEN)) {
     return jsonResponse({ error: 'Forbidden' }, 403);
   }
-  const version = await bumpCacheVersion(env.PUBLIC_ORIGIN);
+  const version = await bumpCacheVersion(new URL(request.url).origin);
   return jsonResponse({ ok: true, cacheVersion: version });
 }
 
@@ -340,7 +341,7 @@ async function handleApiProxy(
   if (reqWith !== 'land-gis-web' || (fetchSite && fetchSite !== 'same-origin')) {
     return jsonResponse({ error: 'Forbidden' }, 403);
   }
-  const clientIp = request.headers.get('CF-Connecting-IP') || '';
+  const clientIp = request.headers.get('X-Land-Client-IP') || '';
   const userAgent = request.headers.get('User-Agent') || '';
   const cookieToken = readCookie(request.headers.get('Cookie'), COOKIE_NAME);
   if (
@@ -362,8 +363,8 @@ async function handleApiProxy(
   let cacheKey: Request | null = null;
 
   if (isCacheableGet && ttlSec > 0) {
-    const version = await getCacheVersion(env.PUBLIC_ORIGIN);
-    cacheKey = new Request(`${env.PUBLIC_ORIGIN}/__cache/v${version}${cleanPathAndQuery}`, {
+    const version = await getCacheVersion(url.origin);
+    cacheKey = new Request(`${url.origin}/__cache/v${version}${cleanPathAndQuery}`, {
       method: 'GET',
     });
     const cached = await caches.default.match(cacheKey);
@@ -441,6 +442,15 @@ async function handleApiProxy(
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+
+    // Only the domain Worker can attest to the visitor IP across Cloudflare zones.
+    const supplied = request.headers.get('X-Land-Domain-Token') || '';
+    if (!env.DOMAIN_TOKEN || !constantTimeEqual(supplied, env.DOMAIN_TOKEN) ||
+        !request.headers.get('X-Land-Client-IP')) {
+      return new Response('Forbidden', { status: 403, headers: { 'Cache-Control': 'no-store' } });
+    }
+    request = new Request(request);
+    request.headers.delete('X-Land-Domain-Token');
 
     if (url.pathname === '/api/session') {
       return handleSession(request, env);
