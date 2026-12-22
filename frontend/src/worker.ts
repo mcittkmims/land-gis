@@ -78,8 +78,17 @@ function allowSessionAttempt(clientIp: string): boolean {
   return existing.count <= SESSION_RATE_LIMIT;
 }
 
-function applySecurityHeaders(resp: Response): Response {
+function withAssetHeaders(resp: Response, pathname: string): Response {
   const headers = new Headers(resp.headers);
+  // A missing Vite chunk can return the SPA's HTML fallback with status 200.
+  const extension = /^\/assets\/[^/]+-[\w-]{8}\.(js|css)$/.exec(pathname)?.[1];
+  const mime = headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
+  if (resp.status === 200 && (
+    (extension === 'js' && (mime === 'text/javascript' || mime === 'application/javascript')) ||
+    (extension === 'css' && mime === 'text/css')
+  )) {
+    headers.set('Cache-Control', 'private, max-age=31536000, immutable');
+  }
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
     if (!headers.has(k)) headers.set(k, v);
   }
@@ -463,6 +472,6 @@ export default {
     }
 
     const assetResp = await env.ASSETS.fetch(request);
-    return applySecurityHeaders(assetResp);
+    return withAssetHeaders(assetResp, url.pathname);
   },
 };
