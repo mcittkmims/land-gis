@@ -1,15 +1,17 @@
 # Frontend deployments
 
-Cloudflare Workers Builds watches `frontend/*` on `main` in `mcittkmims/land-gis`.
-It runs `npm run build:cf` followed by `npx wrangler deploy` from this directory.
-Branch previews are disabled. Check the GitHub commit checks and the personal
-`land-gis` Worker’s build history for the deployed revision.
+On pushes to main affecting `frontend/**`, the [GitHub workflow](../.github/workflows/frontend.yml)
+requests a Cloudflare Workers Build using the main-branch deploy hook stored in
+`CLOUDFLARE_LAND_GIS_HOOK`. The action confirms Cloudflare accepted the request.
+Check the personal land-gis Worker's build history for the final deployment result.
 
-Verify the public site at https://land.chillguys.studio/listings after deployment.
-The direct workers.dev address must return 403. Keep the domain forwarding
-Worker separate. See [domain forwarding](../domain-proxy/README.md) for details.
+Cloudflare builds the latest main branch from the frontend directory using
+`npm run build:cf` and `npx wrangler deploy`. Native Git events are excluded
+with `*` to avoid duplicate builds. Branch previews are disabled.
 
-If a build stops during initialization because the deploy token was rotated,
-select a new API token under the Worker's Settings → Builds and save.
-Verify the next push appears in build history with the expected commit SHA.
-A manually started build alone does not confirm that the GitHub trigger works.
+Verify https://land.chillguys.studio/listings after deployment. Direct access
+through workers.dev must return 403. The [domain Worker](../domain-proxy/README.md)
+is deployed separately.
+
+If the build token expires, replace it under Worker Settings → Builds.
+If the deploy hook changes, update the repository secret in GitHub Actions.
