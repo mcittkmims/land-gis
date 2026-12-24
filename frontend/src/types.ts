@@ -1,4 +1,11 @@
-export type PortalKey = '999' | 'proimobil' | 'casamare';
+export type PortalKey =
+  | '999'
+  | 'proimobil'
+  | 'casamare'
+  | 'carpatics'
+  | 'accesimobil'
+  | 'realist'
+  | 'okeyimobil';
 export type LocationKind = 'exact_parcel' | 'portion' | 'approximate' | 'village';
 export type TerrainType = 'construction' | 'agricultural' | 'garden' | 'commercial' | 'forest_water';
 export type CurrencyFilter = 'EUR' | 'MDL' | 'USD';
@@ -25,7 +32,15 @@ export interface ExchangeRates {
 export type AreaUnit = 'm2' | 'ari';
 export type SortKey = 'newest' | 'price_asc' | 'price_desc' | 'area_desc' | 'ppm_asc';
 
-export const ALL_PORTALS: PortalKey[] = ['999', 'proimobil', 'casamare'];
+export const ALL_PORTALS: PortalKey[] = [
+  '999',
+  'proimobil',
+  'casamare',
+  'carpatics',
+  'accesimobil',
+  'realist',
+  'okeyimobil',
+];
 export const ALL_KINDS: LocationKind[] = ['exact_parcel', 'portion', 'approximate', 'village'];
 
 export interface FilterState {

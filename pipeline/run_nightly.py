@@ -259,14 +259,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--portals",
         nargs="+",
-        default=["999", "proimobil", "casamare"],
-        help="Portals to load from the snapshot (default: 999 proimobil casamare).",
+        default=["999", "proimobil", "casamare", "carpatics", "accesimobil", "realist", "okeyimobil"],
+        help="Portals to load from the snapshot.",
     )
     parser.add_argument(
         "--sources",
         nargs="+",
-        default=["999", "proimobil", "casamare"],
-        help="Sources passed to collect (default: 999 proimobil casamare).",
+        default=["999", "proimobil", "casamare", "carpatics", "accesimobil", "realist", "okeyimobil"],
+        help="Sources passed to collect.",
     )
     parser.add_argument(
         "--text-only",

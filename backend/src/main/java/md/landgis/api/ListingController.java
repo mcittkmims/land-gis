@@ -19,7 +19,9 @@ public class ListingController {
 
     private static final CacheControl CACHE = CacheControl.maxAge(Duration.ofMinutes(5)).cachePublic();
     private static final CacheControl FACETS_CACHE = CacheControl.maxAge(Duration.ofMinutes(10)).cachePublic();
-    static final Set<String> ALLOWED_PORTALS = Set.of("999", "proimobil", "casamare");
+    static final Set<String> ALLOWED_PORTALS = Set.of(
+            "999", "proimobil", "casamare", "carpatics", "accesimobil", "realist", "okeyimobil"
+    );
     static final Set<String> ALLOWED_KINDS = Set.of("exact_parcel", "portion", "approximate", "village");
     static final Set<String> ALLOWED_CURRENCIES = Set.of("EUR", "MDL", "USD");
     static final Set<String> ALLOWED_TERRAIN_TYPES = Set.of(

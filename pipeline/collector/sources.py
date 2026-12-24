@@ -1,5 +1,6 @@
 """Site-specific read-only searches. Keep raw bodies untouched in the archive."""
 
+import html as htmllib
 import json
 import re
 from dataclasses import dataclass
@@ -139,12 +140,14 @@ class Source:
             return Request("https://primeimobil.md/frontend/ajax/ro/1/" + str(cursor),
                            {"order": "id DESC", "view": "grid", "page_num": cursor,
                             "v_search_option_2": "Teren"}, form=True)
+        if self.name == "accesimobil":
+            return Request(url("https://accesimobil.md/terenuri-vanzare", page=cursor), kind="html")
         raise ValueError(self.name)
 
     def parse(self, body, headers, cursor):
         text = body.decode("utf-8-sig")
         name = self.name
-        if name in ("realist", "romanescu"):
+        if name in ("realist", "romanescu", "accesimobil"):
             return self.parse_html(text, cursor)
         d = json.loads(text)
         if name == "999":
@@ -216,6 +219,29 @@ class Source:
         return Page(listings, nxt, total)
 
     def parse_html(self, text, cursor):
+        if self.name == "accesimobil":
+            m = re.search(r'data-page="([^"]+)"', text)
+            if not m:
+                raise ValueError("AccesImobil Inertia data-page missing")
+            dp = json.loads(htmllib.unescape(m.group(1)))
+            re_obj = dp.get("props", {}).get("real_estates") or {}
+            rows = re_obj.get("data") or []
+            meta = re_obj.get("meta") or {}
+            total = int(meta.get("total", len(rows)))
+            last_page = int(meta.get("last_page", cursor))
+            listings = []
+            for r in rows:
+                cid = str(r.get("crm_id") or r.get("id") or "").strip()
+                rel = str(r.get("url") or "").lstrip("/")
+                if not cid or not rel:
+                    continue
+                full = "https://accesimobil.md/" + rel
+                listings.append(Listing(cid, full, Request(full, kind="html")))
+            if not listings and total > 0:
+                raise ValueError("AccesImobil returned empty page before end")
+            nxt = cursor + 1 if cursor < last_page else None
+            return Page(listings, nxt, total)
+
         h = HTML(text)
         if self.name == "romanescu":
             listings = unique([html_listing(a["href"], "https://romanescu.md", r"-(\d+)$")
@@ -258,7 +284,12 @@ class Source:
             if not isinstance(d, dict) or str(d.get("id")) != listing.id:
                 raise ValueError("Detail response does not match requested listing " + listing.id)
         else:
-            h = HTML(body.decode("utf-8-sig"))
+            raw = body.decode("utf-8-sig")
+            if self.name == "accesimobil":
+                if 'data-page="' not in raw or "realEstate" not in raw:
+                    raise ValueError("AccesImobil detail Inertia payload missing for " + listing.id)
+                return
+            h = HTML(raw)
             canonical = [a["href"] for a in h.links if a.get("rel") == "canonical"]
             if not canonical or urlparse(canonical[0]).path.rstrip("/") != urlparse(listing.url).path.rstrip("/"):
                 raise ValueError("Detail canonical missing or different; possible removed listing/challenge")
@@ -273,4 +304,5 @@ SOURCES = {s.name: s for s in [
     Source("okeyimobil", "property_type=land_plots; sale and rent"),
     Source("realist", "/terenuri/; all land (sale and rent)"),
     Source("primeimobil", "v_search_option_2=Teren; sale and rent", 0),
+    Source("accesimobil", "/terenuri-vanzare; land for sale"),
 ]}

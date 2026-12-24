@@ -166,6 +166,10 @@ export function portalLabel(portal: string): string {
   if (p === '999' || p === '999.md') return '999.md';
   if (p === 'proimobil') return 'Proimobil';
   if (p === 'casamare') return 'CasaMare';
+  if (p === 'carpatics') return 'Carpatics';
+  if (p === 'accesimobil') return 'Acces Imobil';
+  if (p === 'realist') return 'Realist';
+  if (p === 'okeyimobil') return 'Okey Imobil';
   return portal;
 }
 
