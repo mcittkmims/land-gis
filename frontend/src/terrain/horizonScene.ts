@@ -103,13 +103,22 @@ export function mountHorizon(
   const projected=new T.Vector3();
   let width=0, height=0, pitch=.266, x=0, y=0, selected=-1;
   let dprScale=1;
-  function applyPixelRatio() {
+  function applyPixelRatio(resizeCanvas=true) {
     if (!width || !height) return;
     const ratio = Math.max(0.75, Math.min(devicePixelRatio, q.maxDpr, Math.sqrt(q.maxPixels/(width*height))) * dprScale);
     if (Math.abs(renderer.getPixelRatio() - ratio) > 0.02) {
       renderer.setPixelRatio(ratio);
-      renderer.setSize(width,height,false);
+      if (resizeCanvas) renderer.setSize(width,height,false);
     }
+  }
+  function poseCamera(still:boolean) {
+    const drift = plan.compact ? .25 : .84;
+    // Limit vertical travel to keep the near edge of the terrain offscreen.
+    const vertical=plan.compact ? y*.32 : y;
+    const baseY=closePhone ? 22.8 : plan.compact ? 20.75 : 26;
+    camera.position.set(x*drift,baseY+vertical,still ? 0 : Math.sin(travel*.19)*1.45*drift);
+    camera.rotation.set(-pitch-vertical*.009,-x*.007*drift,0);
+    camera.updateMatrixWorld();
   }
   function frameLandscape(w:number,h:number) {
     width=w;
@@ -194,7 +203,7 @@ export function mountHorizon(
     });
   }
   let travel=0;
-  let active=true, lost=false, frame=0, prev=0, elapsed=0, tx=0, ty=0;
+  let active=true, lost=false, drawn=false, frame=0, prev=0, elapsed=0, tx=0, ty=0;
   let perfStep=0, sampleFrames=0, sampleDt=0, lastRender=0;
   function request() {
     if (active && !lost && !document.hidden && width && !frame && !host.hidden)
@@ -235,14 +244,9 @@ export function mountHorizon(
     if(selected<0 && !still) travel+=dt;
     x += ((still ? 0 : tx*2.3 + Math.sin(travel*.14)*1.66)-x)*ease;
     y += ((still ? 0 : ty*1.6 + Math.sin(travel*.22)*.54)-y)*ease;
-    const drift = plan.compact ? .25 : .84;
-    // Limit vertical travel to keep the near edge of the terrain offscreen.
-    const vertical=plan.compact ? y*.32 : y;
-    const baseY=closePhone ? 22.8 : plan.compact ? 20.75 : 26;
-    camera.position.set(x*drift,baseY+vertical,still ? 0 : Math.sin(travel*.19)*1.45*drift);
-    camera.rotation.set(-pitch-vertical*.009,-x*.007*drift,0);
-    camera.updateMatrixWorld();
+    poseCamera(still);
     land.animate(t,selected,dt,still);
+    drawn=true;
     placePlots();
     renderer.render(scene,camera);
     if (!still) request();
@@ -251,11 +255,21 @@ export function mountHorizon(
     const w=host.clientWidth, h=host.clientHeight;
     if (!w || !h || (w===width && h===height)) return;
     frameLandscape(w,h);
-    applyPixelRatio();
+    applyPixelRatio(false);
     renderer.setSize(w,h,false);
     measureOverlay();
     prevKeys.fill('');
     prevLabel='';
+    if (active && !lost && !document.hidden && !host.hidden) {
+      const still=reduced.matches;
+      poseCamera(still);
+      if (!drawn) {
+        land.animate(0,selected,0,true);
+        drawn=true;
+      }
+      placePlots();
+      renderer.render(scene,camera);
+    }
     request();
   });
   const visibility=new IntersectionObserver(([entry])=>{
