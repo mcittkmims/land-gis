@@ -255,7 +255,15 @@ export function SearchToolbar({
   const controls = (
     <div className="browse-toolbar">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4">
-        <div className="browse-search flex w-full sm:flex-1 sm:min-w-0 items-center relative">
+        <form
+          role="search"
+          autoComplete="off"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setAcOpen(false);
+          }}
+          className="browse-search flex w-full sm:flex-1 sm:min-w-0 items-center relative"
+        >
           <div className="relative flex-1 min-w-0">
             <svg
               width="15"
@@ -271,8 +279,18 @@ export function SearchToolbar({
               <path d="M20 20l-3.5-3.5" />
             </svg>
             <input
-              type="text"
+              type="search"
+              name="search"
+              inputMode="search"
+              enterKeyHint="search"
               autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              data-1p-ignore="true"
+              data-lpignore="true"
+              data-bwignore="true"
+              data-form-type="search"
               value={filters.q}
               onChange={(e) => {
                 setFilters((cur) => ({ ...cur, q: e.target.value }));
@@ -299,14 +317,15 @@ export function SearchToolbar({
                   setAcIndex(-1);
                 } else if (e.key === 'Enter') {
                   if (acIndex >= 0 && acItems[acIndex]) {
+                    e.preventDefault();
                     pickSuggestion(acItems[acIndex]);
                   } else {
                     setAcOpen(false);
                   }
                 }
               }}
-              aria-label="Village, street, or cadastral code"
-              placeholder="Location or code"
+              aria-label="Search plots by locality or parcel"
+              placeholder="Location or parcel"
               className="toolbar-query w-full pl-9 pr-7 py-2 text-base sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
             />
             {filters.q && (
@@ -353,7 +372,7 @@ export function SearchToolbar({
               </span>
             )}
           </button>
-        </div>
+        </form>
         <div className="browse-views flex w-full sm:w-auto items-center justify-between sm:justify-end gap-1.5 sm:gap-2.5 text-xs">
           {!toolbarHost && sortMenu}
           {isExplore ? (

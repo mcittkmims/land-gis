@@ -333,9 +333,6 @@ select option {
 
 .filter-backdrop {
   background: var(--backdrop-bg);
-  --accent-solid: #dc9411;
-  --bg-accent-soft: color-mix(in srgb, #fdbb30 14%, var(--bg-surface));
-  --text-accent: var(--text-primary);
 }
 
 .pill-shadow {

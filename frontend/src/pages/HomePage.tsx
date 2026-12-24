@@ -247,7 +247,15 @@ export function HomePage() {
           </h1>
 
           <div className="mt-7 relative">
-            <div className="flex items-center bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-full p-1.5 pill-shadow">
+            <form
+              role="search"
+              autoComplete="off"
+              onSubmit={(e) => {
+                e.preventDefault();
+                goSearch();
+              }}
+              className="flex items-center bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-full p-1.5 pill-shadow"
+            >
               <svg
                 width="16"
                 height="16"
@@ -262,8 +270,18 @@ export function HomePage() {
                 <path d="M20 20l-3.5-3.5" />
               </svg>
               <input
-                type="text"
+                type="search"
+                name="search"
+                inputMode="search"
+                enterKeyHint="search"
                 autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                data-1p-ignore="true"
+                data-lpignore="true"
+                data-bwignore="true"
+                data-form-type="search"
                 value={filters.q}
                 onChange={(e) => {
                   setFilters((cur) => ({ ...cur, q: e.target.value }));
@@ -278,22 +296,21 @@ export function HomePage() {
                   blurTimer.current = window.setTimeout(() => setAcOpen(false), 140);
                 }}
                 onKeyDown={handleQueryKeyDown}
-                aria-label="Village, street, or cadastral code"
-                placeholder="Location or code"
+                aria-label="Search plots by locality or parcel"
+                placeholder="Location or parcel"
                 className="w-full min-w-0 px-2.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] bg-transparent focus:outline-none"
               />
               <button
-                type="button"
-                onClick={goSearch}
+                type="submit"
                 className="action-gold"
               >
                 Search
               </button>
-            </div>
+            </form>
             {acOpen && <SearchSuggestions items={acItems} activeIndex={acIndex} onPick={pickSuggestion} />}
           </div>
 
-          <div className="mt-2.5 text-sm">
+          <div className={`mt-2.5 text-sm transition-opacity duration-150 ${acOpen && acItems.length > 0 ? 'opacity-0 pointer-events-none' : ''}`}>
             <PageLink
               to="/listings"
               className="font-semibold text-[var(--text-accent)] hover:text-[var(--text-accent-hover)] hover:underline underline-offset-4 tabular"
@@ -318,7 +335,15 @@ export function HomePage() {
             </h1>
 
             <div className="max-w-2xl mx-auto relative">
-              <div className="flex flex-row items-center bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-full p-1.5 pill-shadow">
+              <form
+                role="search"
+                autoComplete="off"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  goSearch();
+                }}
+                className="flex flex-row items-center bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-full p-1.5 pill-shadow"
+              >
                 <div className="relative flex-1 min-w-0 flex items-center">
                   <svg
                     width="15"
@@ -334,8 +359,18 @@ export function HomePage() {
                     <path d="M20 20l-3.5-3.5" />
                   </svg>
                   <input
-                    type="text"
+                    type="search"
+                    name="search"
+                    inputMode="search"
+                    enterKeyHint="search"
                     autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    data-1p-ignore="true"
+                    data-lpignore="true"
+                    data-bwignore="true"
+                    data-form-type="search"
                     value={filters.q}
                     onChange={(e) => {
                       setFilters((cur) => ({ ...cur, q: e.target.value }));
@@ -352,8 +387,8 @@ export function HomePage() {
                       blurTimer.current = window.setTimeout(() => setAcOpen(false), 140);
                     }}
                     onKeyDown={handleQueryKeyDown}
-                    aria-label="Village, street, or cadastral code"
-                    placeholder="Location or code"
+                    aria-label="Search plots by locality or parcel"
+                    placeholder="Location or parcel"
                     className="w-full min-w-0 px-2.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] bg-transparent focus:outline-none"
                   />
                 </div>
@@ -470,19 +505,18 @@ export function HomePage() {
                 </div>
 
                 <button
-                  type="button"
+                  type="submit"
                   disabled={Boolean(areaError)}
-                  onClick={goSearch}
                   className="action-gold"
                 >
                   Search
                 </button>
-              </div>
+              </form>
 
               {acOpen && <SearchSuggestions items={acItems} activeIndex={acIndex} onPick={pickSuggestion} />}
             </div>
 
-            <div className="flex flex-wrap items-center justify-center text-sm">
+            <div className={`flex flex-wrap items-center justify-center text-sm transition-opacity duration-150 ${acOpen && acItems.length > 0 ? 'opacity-0 pointer-events-none' : ''}`}>
               <PageLink
                 to="/listings"
                 className="font-semibold text-[var(--text-accent)] hover:text-[var(--text-accent-hover)] hover:underline underline-offset-4 tabular"

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchListings } from '../api';
+import { KindDot } from './BrandLogo';
 import { useFilters } from '../filterContext';
 import {
   convertPrice,
@@ -14,6 +15,7 @@ import {
 } from '../format';
 import { useSavedStore } from '../savedStore';
 import {
+  ALL_KINDS,
   ALL_PORTALS,
   ALL_TERRAIN_TYPES,
   type AreaUnit,
@@ -22,6 +24,172 @@ import {
   type PortalKey,
   type TerrainType,
 } from '../types';
+
+interface SelectOption {
+  value: string;
+  label: string;
+  count?: number;
+}
+
+function FilterSelect({
+  label,
+  value,
+  placeholder,
+  options,
+  searchable,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  placeholder: string;
+  options: SelectOption[];
+  searchable?: boolean;
+  onChange: (next: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setQuery('');
+      return;
+    }
+    const onDown = (e: PointerEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey, true);
+    };
+  }, [open]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter((o) => o.label.toLowerCase().includes(q));
+  }, [options, query]);
+
+  const currentLabel = options.find((o) => o.value === value)?.label ?? '';
+
+  return (
+    <div ref={wrapRef} className="relative space-y-1.5">
+      <span className="block text-xs font-medium text-[var(--text-secondary)]">{label}</span>
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className={`hero-input w-full px-3.5 py-2.5 rounded-full text-sm flex items-center justify-between gap-2 text-left cursor-pointer ${
+          currentLabel ? 'text-[var(--text-primary)] font-medium' : 'text-[var(--text-muted)]'
+        }`}
+      >
+        <span className="truncate">{currentLabel || placeholder}</span>
+        <svg
+          width="13"
+          height="13"
+          viewBox="0 0 12 12"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          className={`shrink-0 text-[var(--text-secondary)] transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
+        >
+          <path d="m2.5 4.25 3.5 3.5 3.5-3.5" />
+        </svg>
+      </button>
+
+      {open && (
+        <div
+          role="listbox"
+          aria-label={label}
+          className="hero-popover absolute left-0 right-0 top-full mt-1.5 z-30 rounded-2xl overflow-hidden"
+        >
+          {searchable && options.length > 10 && (
+            <div className="p-2 border-b border-[var(--border-subtle)]">
+              <input
+                type="search"
+                inputMode="search"
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                data-1p-ignore="true"
+                data-lpignore="true"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={`Filter ${label.toLowerCase()}…`}
+                className="hero-input w-full px-3 py-1.5 rounded-full text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+              />
+            </div>
+          )}
+          <div className="thin-scrollbar overflow-y-auto max-h-56 p-1.5 space-y-0.5">
+            {!query.trim() && (
+              <button
+                type="button"
+                role="option"
+                aria-selected={!value}
+                onClick={() => {
+                  onChange('');
+                  setOpen(false);
+                }}
+                className={`hero-option w-full px-3 py-2 rounded-xl text-xs flex items-center justify-between gap-2 cursor-pointer ${
+                  !value ? 'is-active font-semibold' : ''
+                }`}
+              >
+                <span>{placeholder}</span>
+              </button>
+            )}
+            {filtered.map((opt) => {
+              const active = opt.value === value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  onClick={() => {
+                    onChange(opt.value);
+                    setOpen(false);
+                  }}
+                  className={`hero-option w-full px-3 py-2 rounded-xl text-xs flex items-center justify-between gap-2 cursor-pointer ${
+                    active ? 'is-active font-semibold' : ''
+                  }`}
+                >
+                  <span className="truncate">{opt.label}</span>
+                  {opt.count != null && (
+                    <span className="text-[11px] text-[var(--text-muted)] tabular shrink-0">
+                      {fmtNum(opt.count)}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+            {filtered.length === 0 && (
+              <div className="px-3 py-2.5 text-xs text-[var(--text-muted)]">No matches</div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const KIND_OPTIONS: { key: LocationKind; label: string }[] = [
+  { key: 'exact_parcel', label: 'Exact parcel' },
+  { key: 'portion', label: 'Portion' },
+  { key: 'approximate', label: 'Approximate' },
+  { key: 'village', label: 'Locality only' },
+];
 
 export function FilterModal() {
   const { filters, setFilters, resetFilters, filtersOpen, setFiltersOpen, rates, facets } =
@@ -57,9 +225,7 @@ export function FilterModal() {
         signal: ctrl.signal,
       })
         .then((res) => setMatchCount(res.total))
-        .catch(() => {
-          // ignore aborted requests
-        });
+        .catch(() => {});
     }, 180);
     return () => {
       window.clearTimeout(timer);
@@ -67,19 +233,29 @@ export function FilterModal() {
     };
   }, [filtersOpen, filters, saved, hasError]);
 
-  const availableCommunes = useMemo(() => {
+  const districtOptions = useMemo<SelectOption[]>(
+    () =>
+      facets.districts.map((d) => ({
+        value: d.name,
+        label: d.name,
+        count: Number(d.count),
+      })),
+    [facets.districts]
+  );
+
+  const communeOptions = useMemo<SelectOption[]>(() => {
     if (filters.district) {
       return facets.communes
         .filter((c) => c.district.toLowerCase() === filters.district.toLowerCase())
-        .map((c) => ({ name: c.name, count: c.count }));
+        .map((c) => ({ value: c.name, label: c.name, count: Number(c.count) }));
     }
     const merged = new Map<string, number>();
     for (const c of facets.communes) {
       merged.set(c.name, (merged.get(c.name) ?? 0) + Number(c.count));
     }
     return [...merged.entries()]
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+      .map(([name, count]) => ({ value: name, label: name, count }))
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
   }, [facets.communes, filters.district]);
 
   const terrainCounts = useMemo(() => {
@@ -94,6 +270,22 @@ export function FilterModal() {
 
   const unitLbl = filters.areaUnit === 'ari' ? 'ari' : 'm²';
   const curSym = currencySymbol(filters.currency) || filters.currency;
+
+  const hasActiveFilters = Boolean(
+    filters.district ||
+      filters.commune ||
+      filters.terrainTypes.length > 0 ||
+      filters.minPrice ||
+      filters.maxPrice ||
+      filters.minArea ||
+      filters.maxArea ||
+      filters.currency !== 'EUR' ||
+      filters.kinds.length !== ALL_KINDS.length ||
+      filters.portals.length !== ALL_PORTALS.length ||
+      filters.dropsOnly ||
+      filters.dupsOnly ||
+      filters.savedOnly
+  );
 
   const switchCurrency = (nextCur: CurrencyFilter) => {
     if (nextCur === filters.currency) return;
@@ -169,24 +361,6 @@ export function FilterModal() {
     });
   };
 
-  const curBtn = (val: CurrencyFilter, label: string) => (
-    <button
-      key={val}
-      type="button"
-      onClick={() => switchCurrency(val)}
-      aria-pressed={filters.currency === val}
-    >
-      {label}
-    </button>
-  );
-
-  const kindOptions: { key: LocationKind; label: string; desc: string }[] = [
-    { key: 'exact_parcel', label: 'Exact parcel', desc: 'Confirmed cadastral outline' },
-    { key: 'portion', label: 'Portion', desc: 'Part of a larger parcel' },
-    { key: 'approximate', label: 'Approximate', desc: 'Radius around ad pin' },
-    { key: 'village', label: 'Locality only', desc: 'No map pin provided' },
-  ];
-
   return (
     <div
       className="fixed inset-0 z-50 filter-backdrop flex items-end sm:items-center justify-center p-0 sm:p-4"
@@ -198,66 +372,46 @@ export function FilterModal() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="filters-title"
-        className="w-full max-w-xl bg-[var(--bg-surface)] border-t sm:border border-[var(--border-strong)] rounded-t-3xl sm:rounded-3xl flex flex-col max-h-[92dvh] sm:max-h-[90vh] overflow-hidden"
+        className="filter-dialog w-full max-w-lg rounded-t-3xl sm:rounded-3xl flex flex-col max-h-[90dvh] overflow-hidden"
       >
-        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[var(--border-default)] flex items-center justify-between">
-          <h2 id="filters-title" className="text-xl tracking-tight font-bold text-[var(--text-primary)]">
+        <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-3">
+          <h2 id="filters-title" className="text-lg tracking-tight font-bold text-[var(--text-primary)]">
             Filters
           </h2>
           <button
             type="button"
             aria-label="Close filters"
             onClick={() => setFiltersOpen(false)}
-            className="w-8 h-8 rounded-full hover:bg-[var(--bg-muted)] text-[var(--text-secondary)] text-lg cursor-pointer flex items-center justify-center"
+            className="w-8 h-8 rounded-full hover:bg-[var(--bg-muted)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer flex items-center justify-center transition-colors"
           >
-            ×
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
           </button>
         </div>
 
-        <div className="p-4 sm:p-5 overflow-y-auto space-y-5">
-          <section className="space-y-2.5">
-            <h3 className="text-sm font-semibold text-[var(--text-primary)]">Location</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="text-xs text-[var(--text-secondary)] space-y-1">
-                <span>District</span>
-                <select
-                  value={filters.district}
-                  onChange={(e) => handleDistrictChange(e.target.value)}
-                  className="hero-input w-full px-3.5 py-2 rounded-full text-sm text-[var(--text-primary)] focus:outline-none cursor-pointer"
-                >
-                  <option value="">All districts</option>
-                  {facets.districts.map((d) => (
-                    <option key={d.name} value={d.name}>
-                      {d.name} ({fmtNum(Number(d.count))})
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="text-xs text-[var(--text-secondary)] space-y-1">
-                <span>City / village</span>
-                <select
-                  value={filters.commune}
-                  onChange={(e) => setFilters((cur) => ({ ...cur, commune: e.target.value }))}
-                  className="hero-input w-full px-3.5 py-2 rounded-full text-sm text-[var(--text-primary)] focus:outline-none cursor-pointer"
-                >
-                  <option value="">All cities &amp; villages</option>
-                  {availableCommunes.map((c) => (
-                    <option key={c.name} value={c.name}>
-                      {c.name} ({fmtNum(c.count)})
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
+        <div className="thin-scrollbar p-5 overflow-y-auto overscroll-contain space-y-5">
+          <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <FilterSelect
+              label="District"
+              value={filters.district}
+              placeholder="All districts"
+              options={districtOptions}
+              searchable
+              onChange={handleDistrictChange}
+            />
+            <FilterSelect
+              label="City or village"
+              value={filters.commune}
+              placeholder="All localities"
+              options={communeOptions}
+              searchable
+              onChange={(next) => setFilters((cur) => ({ ...cur, commune: next }))}
+            />
           </section>
 
           <section className="space-y-2.5 pt-4 border-t border-[var(--border-subtle)]">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">Land use</h3>
-              <span className="text-xs text-[var(--text-muted)]">
-                {filters.terrainTypes.length === 0 ? 'All types' : `${filters.terrainTypes.length} selected`}
-              </span>
-            </div>
+            <h3 className="text-xs font-semibold text-[var(--text-secondary)]">Land use</h3>
             <div className="flex flex-wrap gap-2">
               {ALL_TERRAIN_TYPES.map((t) => {
                 const active = filters.terrainTypes.includes(t);
@@ -268,17 +422,11 @@ export function FilterModal() {
                     type="button"
                     aria-pressed={active}
                     onClick={() => toggleTerrain(t)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-medium cursor-pointer transition-colors ${
-                      active
-                        ? 'border-[var(--accent-solid)] bg-[var(--bg-accent-soft)] text-[var(--text-accent)]'
-                        : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-body)] hover:bg-[var(--bg-subtle)]'
-                    }`}
+                    className="filter-pill"
                   >
                     <span>{terrainLabel(t)}</span>
                     {count != null && (
-                      <span className="text-[11px] font-mono text-[var(--text-muted)] tabular">
-                        {fmtNum(count)}
-                      </span>
+                      <span className="text-[11px] opacity-65 tabular">{fmtNum(count)}</span>
                     )}
                   </button>
                 );
@@ -287,51 +435,63 @@ export function FilterModal() {
           </section>
 
           <section className="space-y-2.5 pt-4 border-t border-[var(--border-subtle)]">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">Price</h3>
-              <span className="text-xs text-[var(--text-muted)] tabular">
-                1 € = {rates.mdl_per_unit.EUR.toFixed(2)} MDL
-              </span>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold text-[var(--text-secondary)]">Price</h3>
+              <div className="view-switch inline-flex">
+                {(['EUR', 'MDL', 'USD'] as CurrencyFilter[]).map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => switchCurrency(code)}
+                    aria-pressed={filters.currency === code}
+                  >
+                    {code}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="view-switch inline-flex">
-              {curBtn('EUR', 'EUR')}
-              {curBtn('MDL', 'MDL')}
-              {curBtn('USD', 'USD')}
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="text-xs text-[var(--text-secondary)] space-y-1">
-                <span>Min price ({curSym})</span>
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="relative block">
+                <span className="sr-only">Min price ({curSym})</span>
                 <input
                   type="text"
                   inputMode="numeric"
                   autoComplete="off"
+                  data-1p-ignore="true"
                   value={filters.minPrice}
                   onChange={(e) =>
                     setFilters((cur) => ({ ...cur, minPrice: sanitizeIntInput(e.target.value) }))
                   }
-                  placeholder="Any"
+                  placeholder="Min"
                   aria-invalid={Boolean(priceError)}
-                  className={`hero-input w-full px-3.5 py-2 rounded-full text-sm tabular text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
+                  className={`hero-input w-full pl-3.5 pr-8 py-2.5 rounded-full text-sm tabular text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
                     priceError ? 'hero-input-error' : ''
                   }`}
                 />
+                <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-[var(--text-muted)]">
+                  {curSym}
+                </span>
               </label>
-              <label className="text-xs text-[var(--text-secondary)] space-y-1">
-                <span>Max price ({curSym})</span>
+              <label className="relative block">
+                <span className="sr-only">Max price ({curSym})</span>
                 <input
                   type="text"
                   inputMode="numeric"
                   autoComplete="off"
+                  data-1p-ignore="true"
                   value={filters.maxPrice}
                   onChange={(e) =>
                     setFilters((cur) => ({ ...cur, maxPrice: sanitizeIntInput(e.target.value) }))
                   }
-                  placeholder="Any"
+                  placeholder="Max"
                   aria-invalid={Boolean(priceError)}
-                  className={`hero-input w-full px-3.5 py-2 rounded-full text-sm tabular text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
+                  className={`hero-input w-full pl-3.5 pr-8 py-2.5 rounded-full text-sm tabular text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
                     priceError ? 'hero-input-error' : ''
                   }`}
                 />
+                <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-[var(--text-muted)]">
+                  {curSym}
+                </span>
               </label>
             </div>
             {priceError && (
@@ -343,7 +503,7 @@ export function FilterModal() {
 
           <section className="space-y-2.5 pt-4 border-t border-[var(--border-subtle)]">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">Area</h3>
+              <h3 className="text-xs font-semibold text-[var(--text-secondary)]">Area</h3>
               <div className="view-switch inline-flex">
                 <button
                   type="button"
@@ -361,40 +521,48 @@ export function FilterModal() {
                 </button>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="text-xs text-[var(--text-secondary)] space-y-1">
-                <span>Min {unitLbl}</span>
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="relative block">
+                <span className="sr-only">Min area ({unitLbl})</span>
                 <input
                   type="text"
                   inputMode="decimal"
                   autoComplete="off"
+                  data-1p-ignore="true"
                   value={filters.minArea}
                   onChange={(e) =>
                     setFilters((cur) => ({ ...cur, minArea: sanitizeDecimalInput(e.target.value) }))
                   }
-                  placeholder="Any"
+                  placeholder="Min"
                   aria-invalid={Boolean(areaError)}
-                  className={`hero-input w-full px-3.5 py-2 rounded-full text-sm tabular text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
+                  className={`hero-input w-full pl-3.5 pr-10 py-2.5 rounded-full text-sm tabular text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
                     areaError ? 'hero-input-error' : ''
                   }`}
                 />
+                <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-[var(--text-muted)]">
+                  {unitLbl}
+                </span>
               </label>
-              <label className="text-xs text-[var(--text-secondary)] space-y-1">
-                <span>Max {unitLbl}</span>
+              <label className="relative block">
+                <span className="sr-only">Max area ({unitLbl})</span>
                 <input
                   type="text"
                   inputMode="decimal"
                   autoComplete="off"
+                  data-1p-ignore="true"
                   value={filters.maxArea}
                   onChange={(e) =>
                     setFilters((cur) => ({ ...cur, maxArea: sanitizeDecimalInput(e.target.value) }))
                   }
-                  placeholder="Any"
+                  placeholder="Max"
                   aria-invalid={Boolean(areaError)}
-                  className={`hero-input w-full px-3.5 py-2 rounded-full text-sm tabular text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
+                  className={`hero-input w-full pl-3.5 pr-10 py-2.5 rounded-full text-sm tabular text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
                     areaError ? 'hero-input-error' : ''
                   }`}
                 />
+                <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-[var(--text-muted)]">
+                  {unitLbl}
+                </span>
               </label>
             </div>
             {areaError && (
@@ -405,101 +573,86 @@ export function FilterModal() {
           </section>
 
           <section className="space-y-2.5 pt-4 border-t border-[var(--border-subtle)]">
-            <h3 className="text-sm font-semibold text-[var(--text-primary)]">Map accuracy</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {kindOptions.map((opt) => {
-                const checked = filters.kinds.includes(opt.key);
+            <h3 className="text-xs font-semibold text-[var(--text-secondary)]">Map accuracy</h3>
+            <div className="flex flex-wrap gap-2">
+              {KIND_OPTIONS.map((opt) => {
+                const active = filters.kinds.includes(opt.key);
                 return (
-                  <label
+                  <button
                     key={opt.key}
-                    className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer ${
-                      checked
-                        ? 'border-[var(--accent-solid)] bg-[var(--bg-accent-soft)]'
-                        : 'border-[var(--border-default)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)]'
-                    }`}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => toggleKind(opt.key)}
+                    className="filter-pill"
                   >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleKind(opt.key)}
-                      className="mt-0.5 accent-[var(--accent-solid)]"
-                    />
-                    <span className="min-w-0">
-                      <span className="block text-xs font-semibold text-[var(--text-primary)]">{opt.label}</span>
-                      <span className="block text-xs text-[var(--text-muted)]">{opt.desc}</span>
-                    </span>
-                  </label>
+                    <KindDot kind={opt.key} />
+                    <span>{opt.label}</span>
+                  </button>
                 );
               })}
             </div>
           </section>
 
           <section className="space-y-2.5 pt-4 border-t border-[var(--border-subtle)]">
-            <h3 className="text-sm font-semibold text-[var(--text-primary)]">Listed on</h3>
+            <h3 className="text-xs font-semibold text-[var(--text-secondary)]">Sources</h3>
             <div className="flex flex-wrap gap-2">
               {ALL_PORTALS.map((portal) => {
-                const checked = filters.portals.includes(portal);
+                const active = filters.portals.includes(portal);
                 return (
-                  <label
+                  <button
                     key={portal}
-                    className={`inline-flex items-center gap-2 px-3 py-2 rounded-full border text-xs font-medium cursor-pointer ${
-                      checked
-                        ? 'border-[var(--accent-solid)] bg-[var(--bg-accent-soft)] text-[var(--text-accent)]'
-                        : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-body)] hover:bg-[var(--bg-subtle)]'
-                    }`}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => togglePortal(portal)}
+                    className="filter-pill"
                   >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => togglePortal(portal)}
-                      className="accent-[var(--accent-solid)]"
-                    />
                     <span>{portalLabel(portal)}</span>
-                  </label>
+                  </button>
                 );
               })}
             </div>
           </section>
 
           <section className="space-y-2.5 pt-4 border-t border-[var(--border-subtle)]">
-            <h3 className="text-sm font-semibold text-[var(--text-primary)]">Only show</h3>
-            <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-[var(--text-body)]">
-              <label className="inline-flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={filters.dropsOnly}
-                  onChange={(e) => setFilters((cur) => ({ ...cur, dropsOnly: e.target.checked }))}
-                  className="accent-[var(--accent-solid)]"
-                />
-                <span>Price drops</span>
-              </label>
-              <label className="inline-flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={filters.dupsOnly}
-                  onChange={(e) => setFilters((cur) => ({ ...cur, dupsOnly: e.target.checked }))}
-                  className="accent-[var(--accent-solid)]"
-                />
-                <span>Multiple sites</span>
-              </label>
-              <label className="inline-flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={filters.savedOnly}
-                  onChange={(e) => setFilters((cur) => ({ ...cur, savedOnly: e.target.checked }))}
-                  className="accent-[var(--accent-solid)]"
-                />
-                <span>Saved ({saved.length})</span>
-              </label>
+            <h3 className="text-xs font-semibold text-[var(--text-secondary)]">Options</h3>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                aria-pressed={filters.dropsOnly}
+                onClick={() => setFilters((cur) => ({ ...cur, dropsOnly: !cur.dropsOnly }))}
+                className="filter-pill"
+              >
+                Price drops
+              </button>
+              <button
+                type="button"
+                aria-pressed={filters.dupsOnly}
+                onClick={() => setFilters((cur) => ({ ...cur, dupsOnly: !cur.dupsOnly }))}
+                className="filter-pill"
+              >
+                Multiple sites
+              </button>
+              <button
+                type="button"
+                aria-pressed={filters.savedOnly}
+                onClick={() => setFilters((cur) => ({ ...cur, savedOnly: !cur.savedOnly }))}
+                className="filter-pill"
+              >
+                <span>Saved</span>
+                {saved.length > 0 && (
+                  <span className="text-[11px] opacity-65 tabular">{saved.length}</span>
+                )}
+              </button>
             </div>
           </section>
         </div>
 
-        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-t border-[var(--border-default)] flex items-center justify-between gap-3">
+        <div className="px-5 py-3.5 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3">
           <button
             type="button"
+            disabled={!hasActiveFilters}
             onClick={() => resetFilters(true)}
-            className="text-xs sm:text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-2 cursor-pointer"
+            className="text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-35 disabled:cursor-default cursor-pointer transition-colors"
           >
             Reset
           </button>
