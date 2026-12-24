@@ -68,6 +68,8 @@ def configure_pf_env() -> None:
     os.environ.setdefault("OMP_NUM_THREADS", str(prof["omp_threads"]))
     if "max_windows" in prof:
         os.environ.setdefault("PF_L_MAXWIN", str(prof["max_windows"]))
+    if "fallback_max_windows" in prof:
+        os.environ.setdefault("PF_L_FALLBACK_MAXWIN", str(prof["fallback_max_windows"]))
     if "wfeat_cache" in prof:
         os.environ.setdefault("PF_L_WFEAT_CACHE", str(prof["wfeat_cache"]))
     if "lg_size" in prof:
@@ -647,13 +649,88 @@ def _run_subprocess_batches(
     batch_size: int,
     force: bool,
 ) -> Dict[str, int]:
-    """Run full v9 in fresh subprocesses so PyTorch MPS memory resets each batch."""
+    """Run full v9 in fresh subprocesses (optionally N parallel workers on CUDA)."""
+    import re
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
     configure_pf_env()
+    prof = config.get_hardware_profile()
+    workers = max(1, int(os.environ.get("PF_WORKERS", str(prof.get("workers", 1)))))
     totals = {"processed": 0, "matched": 0, "unmatched": 0, "parcels_written": 0, "errors": 0}
     env = os.environ.copy()
+    chunks = [list(target_ids[idx : idx + batch_size]) for idx in range(0, len(target_ids), batch_size)]
 
-    for idx in range(0, len(target_ids), batch_size):
-        chunk = list(target_ids[idx : idx + batch_size])
+    if workers == 1 or len(chunks) <= 1:
+        for idx, chunk in enumerate(chunks):
+            start_i = idx * batch_size
+            cmd = [
+                sys.executable,
+                "-m",
+                "pipeline.find_parcels",
+                "--worker-batch",
+                "--ids",
+                ",".join(str(i) for i in chunk),
+            ]
+            if force:
+                cmd.append("--force")
+
+            log.info(
+                "Running parcel finder batch %d-%d of %d (%d listings)",
+                start_i + 1,
+                start_i + len(chunk),
+                len(target_ids),
+                len(chunk),
+            )
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=None,
+                text=True,
+                env=env,
+                bufsize=1,
+            )
+            batch_stats = None
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                if line.startswith(BATCH_STATS_PREFIX):
+                    try:
+                        batch_stats = json.loads(line[len(BATCH_STATS_PREFIX) :])
+                    except ValueError:
+                        pass
+                else:
+                    sys.stdout.write(line)
+                    sys.stdout.flush()
+            rc = proc.wait()
+
+            if rc != 0:
+                log.error("Batch starting at index %d failed with exit code %d", start_i, rc)
+                totals["errors"] += len(chunk) - (batch_stats.get("processed", 0) if batch_stats else 0)
+            elif batch_stats:
+                for key in totals:
+                    totals[key] += int(batch_stats.get(key, 0))
+            else:
+                totals["errors"] += len(chunk)
+        return totals
+
+    # Parallel multi-worker execution: aggregate monotonic progress for the live UI.
+    total_n = len(target_ids)
+    t0 = time.monotonic()
+    lock = threading.Lock()
+    prog = {"done": 0, "matched": 0, "parcels_written": 0, "errors": 0}
+    proc_re = re.compile(
+        r"processed=(\d+)/(\d+)\s+id=(\d+)\s+matched=(\d+)\s+parcels_written=(\d+)\s+errors=(\d+)"
+    )
+
+    log.info(
+        "Running parcel finder batch 1-%d of %d (%d listings, %d parallel workers)",
+        total_n,
+        total_n,
+        total_n,
+        workers,
+    )
+
+    def run_chunk(chunk_idx: int, chunk: List[int]) -> None:
         cmd = [
             sys.executable,
             "-m",
@@ -665,22 +742,16 @@ def _run_subprocess_batches(
         if force:
             cmd.append("--force")
 
-        log.info(
-            "Running parcel finder batch %d-%d of %d (%d listings)",
-            idx + 1,
-            idx + len(chunk),
-            len(target_ids),
-            len(chunk),
-        )
         proc = subprocess.Popen(
             cmd,
             stdout=subprocess.PIPE,
-            stderr=None,
+            stderr=subprocess.STDOUT,
             text=True,
             env=env,
             bufsize=1,
         )
         batch_stats = None
+        prev_m = prev_p = prev_e = 0
         assert proc.stdout is not None
         for line in proc.stdout:
             if line.startswith(BATCH_STATS_PREFIX):
@@ -688,20 +759,50 @@ def _run_subprocess_batches(
                     batch_stats = json.loads(line[len(BATCH_STATS_PREFIX) :])
                 except ValueError:
                     pass
+                continue
+            m = proc_re.search(line)
+            if m:
+                cur_id = m.group(3)
+                cur_m = int(m.group(4))
+                cur_p = int(m.group(5))
+                cur_e = int(m.group(6))
+                dm, dp, de = cur_m - prev_m, cur_p - prev_p, cur_e - prev_e
+                prev_m, prev_p, prev_e = cur_m, cur_p, cur_e
+                with lock:
+                    prog["done"] += 1
+                    prog["matched"] += max(0, dm)
+                    prog["parcels_written"] += max(0, dp)
+                    prog["errors"] += max(0, de)
+                    log.info(
+                        "processed=%d/%d id=%s matched=%d parcels_written=%d errors=%d elapsed=%.1fs",
+                        prog["done"],
+                        total_n,
+                        cur_id,
+                        prog["matched"],
+                        prog["parcels_written"],
+                        prog["errors"],
+                        time.monotonic() - t0,
+                    )
             else:
-                sys.stdout.write(line)
-                sys.stdout.flush()
+                with lock:
+                    sys.stdout.write(line)
+                    sys.stdout.flush()
+
         rc = proc.wait()
+        with lock:
+            if rc != 0:
+                log.error("Parallel batch %d failed with exit code %d", chunk_idx + 1, rc)
+                totals["errors"] += len(chunk) - (batch_stats.get("processed", 0) if batch_stats else 0)
+            elif batch_stats:
+                for key in totals:
+                    totals[key] += int(batch_stats.get(key, 0))
+            else:
+                totals["errors"] += len(chunk)
 
-        if rc != 0:
-            log.error("Batch starting at index %d failed with exit code %d", idx, rc)
-            totals["errors"] += len(chunk) - (batch_stats.get("processed", 0) if batch_stats else 0)
-        elif batch_stats:
-            for key in totals:
-                totals[key] += int(batch_stats.get(key, 0))
-        else:
-            totals["errors"] += len(chunk)
-
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        futs = [ex.submit(run_chunk, i, c) for i, c in enumerate(chunks)]
+        for f in futs:
+            f.result()
     return totals
 
 

@@ -235,7 +235,8 @@ def halves_for(img, ad):
     return (800, 400, 1600, 200)
 
 
-def plan(regs, halves):
+def plan(regs, halves, max_windows=None):
+    limit = max_windows if max_windows is not None else MAX_WINDOWS
     wins = []
     for k, (cx, cy, R) in enumerate(regs):
         for hi, half in enumerate(halves):
@@ -243,7 +244,7 @@ def plan(regs, halves):
             cells = sorted(((float(dx), float(dy)) for dx in offs for dy in offs), key=lambda d: d[0] ** 2 + d[1] ** 2)
             wins += [(k, hi, cx + dx, cy + dy, half) for dx, dy in cells]
     wins.sort(key=lambda w: (w[1], w[0]))          # the likely scale everywhere first, nearest region first
-    return [(x, y, h) for _, _, x, y, h in wins[:MAX_WINDOWS]]
+    return [(x, y, h) for _, _, x, y, h in wins[:limit]]
 
 
 def locate(img, ad, rots=(0,), halves=None, layer=None):
@@ -255,7 +256,8 @@ def locate(img, ad, rots=(0,), halves=None, layer=None):
     for k in [k for k, f in _fut.items() if f.done()]:   # finished leftovers: the file is cached
         del _fut[k]
     best = None
-    P = plan(regions(ad), halves or halves_for(img, ad))
+    win_cap = int(os.environ.get("PF_L_FALLBACK_MAXWIN", "16")) if layer == satmatch.LAYER_2026 else MAX_WINDOWS
+    P = plan(regions(ad), halves or halves_for(img, ad), max_windows=win_cap)
     for k, (cx, cy, half) in enumerate(P):
         for w in P[k:k + 6]:                     # download the next windows' tiles while this one is matched
             if (layer, round(w[0]), round(w[1]), w[2]) not in _wfeat:
