@@ -249,12 +249,11 @@ function roadside(plan:TownPlan,box:Box,glow:Box,pool:(u:number,v:number,rx:numb
       emit(gu,gy+.15,-gv+dv,.24,.22,.14,night ? 0xe5f0fa : 0xededeb);
     }
   }
-  // Warm storefront spill along the East showroom strip, Porțile Orașului
-  // forecourts and the Grădina Botanică trolleybus turning platform.
+  // Warm storefront spill along the East showroom strip and Porțile Orașului
+  // forecourts.
   if(night){
     for(const v of [-12,-8.5,-5])pool(4.6,v,3.8,3.8,0xa67e3f);
     for(const side of [-1,1])pool(side*7.8,-1.2,4.8,3.8,0x946b32);
-    pool(7.4,-35.6,3.6,3.8,0x9c7c42);
   }
 }
 
