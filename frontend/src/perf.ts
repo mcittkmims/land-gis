@@ -54,7 +54,7 @@ const PROFILES: Record<QualityTier, QualityProfile> = {
     wheatRows: 40,
     mapMaxDpr: 1.5,
     mapFadeMs: 120,
-    releaseHiddenScene: true,
+    releaseHiddenScene: false,
   },
   low: {
     tier: 'low',

@@ -177,7 +177,6 @@ select option {
   --logo-slate: #10243a;
   --logo-seams: #f6fbff;
 }
-.site-header.over-sky { position: absolute; }
 .browse-header:has(.header-tools) {
   grid-template-columns: auto auto minmax(0, 1fr) auto;
   gap: clamp(20px, 2.3vw, 52px);

@@ -1,6 +1,6 @@
 import './ui.css';
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider, useMatch } from 'react-router-dom';
+import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider, useLocation, useMatch } from 'react-router-dom';
 import { FilterModal } from './components/FilterModal';
 import { Navbar, ToolbarHost } from './components/Navbar';
 import { FilterProvider } from './filterContext';
@@ -48,6 +48,10 @@ function RouteFallback() {
 
 function Layout() {
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    if (pathname === '/') window.scrollTo(0, 0);
+  }, [pathname]);
   return (
     <FilterProvider>
       <div className="bg-[var(--bg-page)] text-[var(--text-primary)] min-h-dvh flex flex-col">

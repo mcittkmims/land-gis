@@ -16,7 +16,7 @@ export function mountHorizon(
   const canvas = document.createElement('canvas');
   canvas.setAttribute('aria-hidden','true');
   const gl = canvas.getContext('webgl2',{
-    alpha:true,
+    alpha:false,
     antialias:q.antialias,
     powerPreference:q.tier==='high' ? 'default' : 'low-power',
   });
@@ -24,7 +24,8 @@ export function mountHorizon(
     gl?.getExtension('WEBGL_lose_context')?.loseContext();
     return;
   }
-  const renderer = new T.WebGLRenderer({canvas, context:gl, alpha:true, antialias:q.antialias});
+  const renderer = new T.WebGLRenderer({canvas, context:gl, alpha:false, antialias:q.antialias});
+  renderer.setClearColor(plan.night ? 0x0c1730 : 0xbfdfef, 1);
   host.prepend(canvas);
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(43,1,1,360);
@@ -203,7 +204,8 @@ export function mountHorizon(
     });
   }
   let travel=0;
-  let active=true, lost=false, drawn=false, frame=0, prev=0, elapsed=0, tx=0, ty=0;
+  let active=true, lost=false, sized=false, frame=0, prev=0, elapsed=0, tx=0, ty=0;
+  let resizeTimer:number | undefined;
   let perfStep=0, sampleFrames=0, sampleDt=0, lastRender=0;
   function request() {
     if (active && !lost && !document.hidden && width && !frame && !host.hidden)
@@ -246,30 +248,38 @@ export function mountHorizon(
     y += ((still ? 0 : ty*1.6 + Math.sin(travel*.22)*.54)-y)*ease;
     poseCamera(still);
     land.animate(t,selected,dt,still);
-    drawn=true;
     placePlots();
     renderer.render(scene,camera);
     if (!still) request();
+  }
+  function commitCanvasSize() {
+    if (!width || !height || lost) return;
+    applyPixelRatio(false);
+    renderer.setSize(width,height,false);
+    if (active && !document.hidden && !host.hidden) {
+      poseCamera(reduced.matches);
+      placePlots();
+      renderer.render(scene,camera);
+    }
   }
   const resize=new ResizeObserver(()=>{
     const w=host.clientWidth, h=host.clientHeight;
     if (!w || !h || (w===width && h===height)) return;
     frameLandscape(w,h);
-    applyPixelRatio(false);
-    renderer.setSize(w,h,false);
     measureOverlay();
     prevKeys.fill('');
     prevLabel='';
-    if (active && !lost && !document.hidden && !host.hidden) {
-      const still=reduced.matches;
-      poseCamera(still);
-      if (!drawn) {
-        land.animate(0,selected,0,true);
-        drawn=true;
-      }
-      placePlots();
-      renderer.render(scene,camera);
+    if (!sized) {
+      sized=true;
+      applyPixelRatio(false);
+      renderer.setSize(w,h,false);
+      request();
+      return;
     }
+    // Keep the existing GPU buffer live while dragging so the window never
+    // flashes or stalls on repeated MSAA allocations, then sharpen once settled.
+    window.clearTimeout(resizeTimer);
+    resizeTimer=window.setTimeout(commitCanvasSize,140);
     request();
   });
   const visibility=new IntersectionObserver(([entry])=>{
@@ -318,6 +328,7 @@ export function mountHorizon(
   reduced.addEventListener('change',request);
   function dispose(){
     cancelAnimationFrame(frame);
+    window.clearTimeout(resizeTimer);
     window.removeEventListener('pointermove',move);
     document.removeEventListener('visibilitychange',onDocVis);
     canvas.removeEventListener('webglcontextlost',onLost);
