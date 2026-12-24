@@ -445,7 +445,12 @@ def _select_target_ids(
         if force:
             sql = "SELECT id FROM listing WHERE active = TRUE ORDER BY id"
         else:
-            sql = "SELECT id FROM listing WHERE active = TRUE AND finder_version IS NULL ORDER BY id"
+            sql = (
+                "SELECT id FROM listing "
+                "WHERE active = TRUE AND finder_version IS NULL "
+                "AND NOT EXISTS (SELECT 1 FROM listing_parcel lp WHERE lp.listing_id = listing.id) "
+                "ORDER BY id"
+            )
     elif no_lightglue:
         if force:
             sql = "SELECT id FROM listing WHERE active = TRUE ORDER BY id"
@@ -453,16 +458,8 @@ def _select_target_ids(
             sql = (
                 "SELECT id FROM listing "
                 "WHERE active = TRUE "
-                "AND ("
-                "    finder_version IS NULL "
-                "    OR ("
-                "        finder_version = %s "
-                "        AND NOT EXISTS ("
-                "            SELECT 1 FROM listing_parcel lp "
-                "            WHERE lp.listing_id = listing.id AND lp.method <> 'duplicate_group'"
-                "        )"
-                "    )"
-                ") "
+                "AND NOT EXISTS (SELECT 1 FROM listing_parcel lp WHERE lp.listing_id = listing.id) "
+                "AND (finder_version IS NULL OR finder_version = %s) "
                 "ORDER BY id"
             )
             params.append(f"{config.FINDER_VERSION}-text")
@@ -473,16 +470,8 @@ def _select_target_ids(
             sql = (
                 "SELECT id FROM listing "
                 "WHERE active = TRUE "
-                "AND ("
-                "    finder_version IS NULL "
-                "    OR ("
-                "        finder_version <> %s "
-                "        AND NOT EXISTS ("
-                "            SELECT 1 FROM listing_parcel lp "
-                "            WHERE lp.listing_id = listing.id AND lp.method <> 'duplicate_group'"
-                "        )"
-                "    )"
-                ") "
+                "AND NOT EXISTS (SELECT 1 FROM listing_parcel lp WHERE lp.listing_id = listing.id) "
+                "AND (finder_version IS NULL OR finder_version <> %s) "
                 "ORDER BY id"
             )
             params.append(config.FINDER_VERSION)

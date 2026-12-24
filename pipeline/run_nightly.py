@@ -204,7 +204,11 @@ def run_nightly(args: argparse.Namespace) -> dict[str, Any]:
             lambda: _step_load_listings(snapshot_dir=snapshot_dir, portals=portals),
         )
 
-    # 3. Find parcels
+    # 3a. Pre-deduplicate so new duplicate listings inherit known parcels before GPU matching
+    if not args.skip_dedup and not args.skip_finder:
+        summary["deduplicate_pre"] = _run_step("deduplicate_pre", _step_deduplicate)
+
+    # 3b. Find parcels
     if args.skip_finder:
         log.info("Skipping step: find_parcels (--skip-finder)")
     else:
