@@ -840,8 +840,53 @@ export async function handleD1Api(
 export async function handleD1Sync(
   body: Record<string, unknown>,
   db: D1Database
-): Promise<{ ok: boolean; action: string; count: number }> {
+): Promise<Record<string, unknown>> {
   const action = String(body.action || '');
+
+  if (action === 'get_state') {
+    const [listingsRes, parcelsRes, changesRes] = await db.batch([
+      db.prepare(`
+        SELECT id, price, currency, initial_price, has_price_drop,
+               location_kind, cadastral_code, duplicate_group_id, group_size,
+               active, last_seen_at, lat, lon, terrain_type
+        FROM listing
+      `),
+      db.prepare('SELECT listing_id, cadastral_code, sale_type, method FROM listing_parcel'),
+      db.prepare('SELECT COALESCE(MAX(id), 0) AS max_id, COUNT(*) AS cnt FROM listing_change'),
+    ]);
+    const ch = (changesRes.results[0] as { max_id?: number; cnt?: number } | undefined) || {};
+    return {
+      ok: true,
+      action,
+      listings: listingsRes.results,
+      parcels: parcelsRes.results,
+      max_change_id: Number(ch.max_id ?? 0),
+      change_count: Number(ch.cnt ?? 0),
+    };
+  }
+
+  if (action === 'delete_listings') {
+    const ids = Array.isArray(body.ids) ? (body.ids as number[]).filter((n) => Number.isInteger(n) && n > 0) : [];
+    if (!ids.length) return { ok: true, action, count: 0 };
+    const stmts: D1PreparedStatement[] = [];
+    for (const id of ids) {
+      stmts.push(db.prepare('DELETE FROM listing_parcel WHERE listing_id = ?').bind(id));
+      stmts.push(db.prepare('DELETE FROM listing_change WHERE listing_id = ?').bind(id));
+      stmts.push(db.prepare('DELETE FROM listing WHERE id = ?').bind(id));
+    }
+    await db.batch(stmts);
+    return { ok: true, action, count: ids.length };
+  }
+
+  if (action === 'delete_parcels') {
+    const keys = Array.isArray(body.keys) ? (body.keys as Array<[number, string]>) : [];
+    if (!keys.length) return { ok: true, action, count: 0 };
+    const stmts = keys.map(([lid, code]) =>
+      db.prepare('DELETE FROM listing_parcel WHERE listing_id = ? AND cadastral_code = ?').bind(lid, code)
+    );
+    await db.batch(stmts);
+    return { ok: true, action, count: keys.length };
+  }
 
   if (action === 'clear_all') {
     await db.batch([

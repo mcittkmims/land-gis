@@ -54,10 +54,39 @@ def _chunks(items: Sequence[Any], size: int):
         yield items[i : i + size]
 
 
+def _num(v: Any) -> Any:
+    if v is None:
+        return None
+    if isinstance(v, bool):
+        return int(v)
+    if isinstance(v, (int, float)):
+        return round(float(v), 6)
+    return v
+
+
+def _listing_fp(r: dict[str, Any]) -> tuple[Any, ...]:
+    return (
+        _num(r.get("price")),
+        r.get("currency"),
+        _num(r.get("initial_price")),
+        int(bool(r.get("has_price_drop"))),
+        r.get("location_kind"),
+        r.get("cadastral_code"),
+        r.get("duplicate_group_id"),
+        int(r.get("group_size") or 1),
+        int(bool(r.get("active"))),
+        r.get("last_seen_at"),
+        _num(r.get("lat")),
+        _num(r.get("lon")),
+        r.get("terrain_type"),
+    )
+
+
 def sync_to_d1(
     dsn: str | None = None,
     sync_url: str | None = None,
     token: str | None = None,
+    full: bool = False,
 ) -> dict[str, Any]:
     purge_url = os.environ.get("CACHE_PURGE_URL", "").strip()
     resolved_url = (sync_url or os.environ.get("D1_SYNC_URL", "").strip())
@@ -196,15 +225,70 @@ def sync_to_d1(
         len(changes),
     )
 
-    _post_sync(resolved_url, resolved_token, {"action": "clear_all"})
+    if full:
+        _post_sync(resolved_url, resolved_token, {"action": "clear_all"})
+        listings_to_upsert = listings
+        listings_to_delete: list[int] = []
+        parcels_to_upsert = parcels
+        parcels_to_delete: list[list[Any]] = []
+        changes_to_upsert = changes
+    else:
+        state = _post_sync(resolved_url, resolved_token, {"action": "get_state"})
+        remote_listings = {int(r["id"]): _listing_fp(r) for r in state.get("listings") or []}
+        remote_parcels = {
+            (int(r["listing_id"]), str(r["cadastral_code"])): (r.get("sale_type"), r.get("method"))
+            for r in state.get("parcels") or []
+        }
+        max_change_id = int(state.get("max_change_id") or 0)
 
-    for chunk in _chunks(listings, 150):
+        local_ids = {int(r["id"]) for r in listings}
+        listings_to_delete = sorted(remote_listings.keys() - local_ids)
+        listings_to_upsert = [
+            r for r in listings if remote_listings.get(int(r["id"])) != _listing_fp(r)
+        ]
+
+        local_parcel_keys = {(int(r["listing_id"]), str(r["cadastral_code"])) for r in parcels}
+        parcels_to_delete = [
+            [lid, code]
+            for (lid, code) in sorted(remote_parcels.keys() - local_parcel_keys)
+            if lid in local_ids
+        ]
+        parcels_to_upsert = [
+            r
+            for r in parcels
+            if remote_parcels.get((int(r["listing_id"]), str(r["cadastral_code"])))
+            != (r.get("sale_type"), r.get("method"))
+        ]
+
+        new_listing_ids = {int(r["id"]) for r in listings if int(r["id"]) not in remote_listings}
+        changes_to_upsert = [
+            r
+            for r in changes
+            if int(r["id"]) > max_change_id or int(r["listing_id"]) in new_listing_ids
+        ]
+
+    log.info(
+        "Incremental diff: +%d/-%d listings, +%d/-%d parcels, +%d changes",
+        len(listings_to_upsert),
+        len(listings_to_delete),
+        len(parcels_to_upsert),
+        len(parcels_to_delete),
+        len(changes_to_upsert),
+    )
+
+    for chunk in _chunks(listings_to_delete, 50):
+        _post_sync(resolved_url, resolved_token, {"action": "delete_listings", "ids": chunk})
+
+    for chunk in _chunks(listings_to_upsert, 150):
         _post_sync(resolved_url, resolved_token, {"action": "upsert_listings", "rows": chunk})
 
-    for chunk in _chunks(parcels, 250):
+    for chunk in _chunks(parcels_to_delete, 100):
+        _post_sync(resolved_url, resolved_token, {"action": "delete_parcels", "keys": chunk})
+
+    for chunk in _chunks(parcels_to_upsert, 250):
         _post_sync(resolved_url, resolved_token, {"action": "upsert_parcels", "rows": chunk})
 
-    for chunk in _chunks(changes, 500):
+    for chunk in _chunks(changes_to_upsert, 500):
         _post_sync(resolved_url, resolved_token, {"action": "upsert_changes", "rows": chunk})
 
     meta_res = _post_sync(
@@ -222,9 +306,12 @@ def sync_to_d1(
 
     elapsed = round(time.monotonic() - t0, 1)
     summary = {
-        "listings_synced": len(listings),
-        "parcels_synced": len(parcels),
-        "changes_synced": len(changes),
+        "mode": "full" if full else "incremental",
+        "listings_synced": len(listings_to_upsert),
+        "listings_deleted": len(listings_to_delete),
+        "parcels_synced": len(parcels_to_upsert),
+        "parcels_deleted": len(parcels_to_delete),
+        "changes_synced": len(changes_to_upsert),
         "active_listings": active_listings,
         "total_parcels": total_parcels,
         "cacheVersion": meta_res.get("cacheVersion"),
@@ -238,9 +325,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Sync PostGIS data to Cloudflare D1.")
     parser.add_argument("--dsn", default=None)
     parser.add_argument("--url", default=None)
+    parser.add_argument("--full", action="store_true", help="Clear and reload all D1 tables instead of incremental diff.")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    res = sync_to_d1(dsn=args.dsn, sync_url=args.url)
+    res = sync_to_d1(dsn=args.dsn, sync_url=args.url, full=args.full)
     print(json.dumps(res))
     return 0
 
