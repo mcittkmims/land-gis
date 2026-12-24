@@ -89,7 +89,9 @@ export function mountHorizon(
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
   const targets=host.querySelectorAll<HTMLButtonElement>('.field-plot');
+  const markers=host.querySelectorAll<HTMLElement>('.plot-marker');
   const prevKeys=Array.from({length:targets.length},()=>'');
+  const prevMarkerKeys=Array.from({length:targets.length},()=>'');
   let prevLabel='';
   let hostTop=0;
   let listingLinks:{left:number;right:number;bottom:number}[]=[];
@@ -140,7 +142,7 @@ export function mountHorizon(
   // keeping the original field reachable for the entire lift.
   function placePlots() {
     targets.forEach((button,i)=>{
-      const {footprint,top}=land.parcels[i];
+      const {footprint,anchor,top}=land.parcels[i];
       let left=Infinity, right=-Infinity, high=Infinity, low=-Infinity;
       const site=plots[i].use==='housing';
       const points=footprint.map((p,k)=>{
@@ -168,7 +170,21 @@ export function mountHorizon(
       const hidden=visibleWidth<Math.max(24,(right-left)*.55) ||
         visibleHeight<Math.max(20,(low-high)*.6);
       if(button.hidden!==hidden) button.hidden=hidden;
+      const marker=markers[i];
+      if(marker && marker.hidden!==hidden) marker.hidden=hidden;
       if(hidden) return;
+      if(marker) {
+        projected.copy(anchor);
+        projected.y+=top.position.y;
+        projected.project(camera);
+        const mx=((1+projected.x)*width/2).toFixed(2);
+        const my=((1-projected.y)*height/2).toFixed(2);
+        const mKey=`${mx},${my}`;
+        if(mKey!==prevMarkerKeys[i]){
+          prevMarkerKeys[i]=mKey;
+          marker.style.transform=`translate3d(${mx}px,${my}px,0)`;
+        }
+      }
       if(i===selected) {
         const anchor=site && plan.compact ? right+51 : (left+right)/2;
         const x=T.MathUtils.clamp(anchor,96,width-96);
@@ -268,6 +284,7 @@ export function mountHorizon(
     frameLandscape(w,h);
     measureOverlay();
     prevKeys.fill('');
+    prevMarkerKeys.fill('');
     prevLabel='';
     if (!sized) {
       sized=true;

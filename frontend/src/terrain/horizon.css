@@ -136,6 +136,56 @@
 }
 .field-plot:not([style]) { visibility: hidden; }
 .field-plot:focus-visible { background: #fff5; }
+.plot-marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  translate: -50% -50%;
+  background: transparent;
+  border: none;
+  padding: 8px;
+  cursor: pointer;
+  touch-action: manipulation;
+  will-change: transform;
+  transition: opacity 200ms ease;
+}
+.plot-marker:not([style]) {
+  visibility: hidden;
+  pointer-events: none;
+}
+.plot-marker[data-active] {
+  opacity: 0;
+  pointer-events: none;
+}
+.plot-pin {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: rgba(255, 253, 249, 0.72);
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 0 0 1px rgba(16, 36, 58, 0.14), 0 2px 10px rgba(16, 36, 58, 0.28);
+}
+.plot-pin > span {
+  position: absolute;
+  inset: -6px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 253, 249, 0.92);
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .plot-pin > span {
+    animation: pin-pulse 4.4s ease-out var(--pin-delay, 0s) infinite;
+  }
+}
+@keyframes pin-pulse {
+  0% { transform: scale(.7); opacity: .58; }
+  48% { transform: scale(1.7); opacity: 0; }
+  100% { transform: scale(1.7); opacity: 0; }
+}
 .plot-caption {
   position:absolute;
   z-index:4;
@@ -257,6 +307,16 @@
     background:#121b2cf2;
     border:1px solid #ffffff24;
     box-shadow:0 6px 20px #02060e88;
+  }
+  .plot-pin {
+    width: 12px;
+    height: 12px;
+    background: #0d1628e6;
+    border: 2px solid #fdbb30;
+    box-shadow: 0 0 0 1px #ffffff22, 0 3px 12px #02060eb8;
+  }
+  .plot-pin > span {
+    border-color: #ffdf8c;
   }
   .plot-caption span { color:#7cc0ff; }
   @media (hover:hover) {

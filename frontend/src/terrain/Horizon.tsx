@@ -110,7 +110,7 @@ function Landscape({compact,phone,night,visible}:{compact:boolean;phone:boolean;
       if (!scene.current) setFallback(true);
     });
     const outside = (event:Event) => {
-      if (!(event.target as Element).closest('.field-plot, .plot-caption')) select(-1);
+      if (!(event.target as Element).closest('.field-plot, .plot-marker, .plot-caption')) select(-1);
     };
     const escape = (event:KeyboardEvent) => {
       if(event.key==='Escape') select(-1);
@@ -139,6 +139,26 @@ function Landscape({compact,phone,night,visible}:{compact:boolean;phone:boolean;
             if (e.detail && lastPointer.current==='touch' && active!==i) select(i,e);
             else explore(plot);
           }} />
+      ))}
+      {!fallback && plots.map((plot,i)=>(
+        <button
+          key={`m-${plot.use}`}
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
+          data-active={active === i || undefined}
+          className="plot-marker"
+          style={{ ['--pin-delay' as string]: `${(i * 1.1).toFixed(2)}s` }}
+          onPointerDown={e=>{lastPointer.current=e.pointerType;}}
+          onPointerEnter={e=>{if(e.pointerType==='mouse') select(i,e);}}
+          onPointerLeave={e=>{if(e.pointerType==='mouse' && active===i) leave();}}
+          onClick={e=>{
+            if (e.detail && lastPointer.current==='touch' && active!==i) select(i,e);
+            else explore(plot);
+          }}
+        >
+          <span className="plot-pin"><span /></span>
+        </button>
       ))}
       {chosen && (
         <button type="button" tabIndex={-1} className="plot-caption"

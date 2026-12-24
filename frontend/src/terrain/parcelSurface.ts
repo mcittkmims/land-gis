@@ -165,6 +165,9 @@ function survey(
   for(let k=0;k<4;k++) corners.setMatrixAt(k,new T.Matrix4().makeTranslation(nodes[k*steps]));
   top.add(lid,outline,glow,beacon,corners);
   const center=sample(.5,.5);
+  const anchor=pond ? sample(.5,.62).setY(pondWaterY+.2)
+    : crop==='housing' ? center.clone().setY(center.y+(plan.right-plan.left)*plan.scale/7.8*2.1)
+    : center.clone().setY(center.y+.35);
   const footprint=nodes.filter((_,i)=>i%6===0 && i<steps*4);
   // Leave a strip at the far edge for the taller ears when the field rises.
   const planted=grain ? (u:number,v:number)=>sample(.025+u*.95,.016+v*(plan.phone ? .81 : .89)) : sample;
@@ -174,7 +177,7 @@ function survey(
   };
   let level=0, growth=0;
   return {
-    footprint, top, disturb:content.disturb,
+    footprint, anchor, top, disturb:content.disturb,
     animate(time:number,phase:number,active:boolean,blend:number,step:number) {
       const target=active ? 1 : 0;
       level=Math.abs(target-level)<.001 ? target : level+(target-level)*blend;
