@@ -141,9 +141,9 @@ def _rot_matrix(r, w, h):                # resized photo px -> rotated px
 
 
 # ---------------------------------------------------------------- orthophoto mosaic
-def _fetch(lv, i, j):
+def _fetch(layer, lv, i, j):
     th = LEVELS[lv]
-    return satmatch.ortho(i * 2 * th, j * 2 * th, th, lv)
+    return satmatch.ortho(i * 2 * th, j * 2 * th, th, lv, layer=layer)
 
 
 def _prefetch(keys):
@@ -155,37 +155,39 @@ def _prefetch(keys):
             _fut[k] = _pool.submit(_fetch, *k)
 
 
-def _tile(lv, i, j):
-    k = (lv, i, j)
+def _tile(layer, lv, i, j):
+    k = (layer, lv, i, j)
     if k not in _tiles:
         f = _fut.pop(k, None)
-        t = f.result() if f else _fetch(lv, i, j)
+        t = f.result() if f else _fetch(layer, lv, i, j)
         _tiles[k] = t[0] if t else None
         if len(_tiles) > 40:
             _tiles.pop(next(iter(_tiles)))
     return _tiles[k]
 
 
-def _tiles_for(cx, cy, half):
+def _tiles_for(cx, cy, half, layer=None):
     """Mosaic level of a window and the tiles it is cut from."""
+    layer = layer or satmatch.LAYER
     want = 2 * half / SIZE
     lv = max([l for l in LEVELS if l <= want * 1.05] or [min(LEVELS)])
     th = LEVELS[lv]
     g, x0, y1 = 2 * th, cx - half, cy + half
-    return lv, [(lv, i, j) for i in range(math.floor((x0 + th) / g), math.floor((x0 + 2 * half + th) / g) + 1)
+    return lv, [(layer, lv, i, j) for i in range(math.floor((x0 + th) / g), math.floor((x0 + 2 * half + th) / g) + 1)
                 for j in range(math.floor((y1 - 2 * half + th) / g), math.floor((y1 + th) / g) + 1)]
 
 
-def window(cx, cy, half):
+def window(cx, cy, half, layer=None):
     """Orthophoto square centred at (cx, cy), 2*half metres wide, as SIZE x SIZE px -> (img, x0, y1, mpp).
     Cut from the mosaic level whose resolution matches the window, so coarse windows need few downloads."""
-    lv, keys = _tiles_for(cx, cy, half)
+    layer = layer or satmatch.LAYER
+    lv, keys = _tiles_for(cx, cy, half, layer=layer)
     th = LEVELS[lv]
     g, n = 2 * th, int(round(2 * half / lv))
     x0, y1 = cx - half, cy + half
     canvas = np.zeros((n, n, 3), np.uint8)
-    for _, i, j in keys:
-        t = _tile(lv, i, j)
+    for _, _, i, j in keys:
+        t = _tile(layer, lv, i, j)
         if t is None:
             continue
         u0 = int(round((i * g - th - x0) / lv))
@@ -199,10 +201,11 @@ def window(cx, cy, half):
     return cv2.resize(canvas, (SIZE, SIZE), interpolation=cv2.INTER_AREA), x0, y1, 2 * half / SIZE
 
 
-def _window_feats(cx, cy, half):
-    key = (round(cx), round(cy), half)
+def _window_feats(cx, cy, half, layer=None):
+    layer = layer or satmatch.LAYER
+    key = (layer, round(cx), round(cy), half)
     if key not in _wfeat:
-        w = window(cx, cy, half)
+        w = window(cx, cy, half, layer=layer)
         _wfeat[key] = (w, _feats(w[0])) if w else (None, None)
         if len(_wfeat) > _WFEAT_MAX:
             _wfeat.pop(next(iter(_wfeat)))
@@ -243,7 +246,8 @@ def plan(regs, halves):
     return [(x, y, h) for _, _, x, y, h in wins[:MAX_WINDOWS]]
 
 
-def locate(img, ad, rots=(0,), halves=None):
+def locate(img, ad, rots=(0,), halves=None, layer=None):
+    layer = layer or satmatch.LAYER
     h, w = img.shape[:2]
     s = SIZE / max(h, w)
     small = cv2.resize(img, (round(w * s), round(h * s)), interpolation=cv2.INTER_AREA)
@@ -254,9 +258,9 @@ def locate(img, ad, rots=(0,), halves=None):
     P = plan(regions(ad), halves or halves_for(img, ad))
     for k, (cx, cy, half) in enumerate(P):
         for w in P[k:k + 6]:                     # download the next windows' tiles while this one is matched
-            if (round(w[0]), round(w[1]), w[2]) not in _wfeat:
-                _prefetch(_tiles_for(*w)[1])
-        win, tf = _window_feats(cx, cy, half)
+            if (layer, round(w[0]), round(w[1]), w[2]) not in _wfeat:
+                _prefetch(_tiles_for(*w, layer=layer)[1])
+        win, tf = _window_feats(cx, cy, half, layer=layer)
         if win is None:
             continue
         for r in rots:
@@ -266,7 +270,7 @@ def locate(img, ad, rots=(0,), halves=None):
                 continue
             if best is None or n > best["inliers"]:
                 Ht = H @ _rot_matrix(r, small.shape[1], small.shape[0]) @ np.diag([s, s, 1.0])   # orig px -> window px
-                best = dict(H=Ht, x0=win[1], y1=win[2], mpp=win[3], inliers=n, rot=r, half=half)
+                best = dict(H=Ht, x0=win[1], y1=win[2], mpp=win[3], inliers=n, rot=r, half=half, layer=layer)
         if best and best["inliers"] >= GOOD:
             break
     return best
@@ -379,18 +383,32 @@ def _free():
         _m["torch"].mps.empty_cache()
 
 
-def lg_codes(img, ad, is_map):
-    """-> [(code, kind)], placement"""
-    rots = (0,) if is_map else (0, 90, 180, 270)
+def _locate_safe(img, ad, rots, layer):
     try:
-        pl = locate(img, ad, rots=rots)
+        return locate(img, ad, rots=rots, layer=layer)
     except RuntimeError as e:                             # out of GPU memory: free it and try once more
         if "out of memory" not in str(e):
             raise
         _wfeat.clear(); _free()
-        pl = locate(img, ad, rots=rots)
+        return locate(img, ad, rots=rots, layer=layer)
     finally:
         _free()
-    if not pl:
-        return [], None
-    return (map_answer(img, pl, ad) if is_map else photo_answer(img, pl, ad)), pl
+
+
+def lg_codes(img, ad, is_map):
+    """-> [(code, kind)], placement (Pass 1: 2020 local ortho; Pass 2 fallback: 2026 ingeocad ortho)"""
+    rots = (0,) if is_map else (0, 90, 180, 270)
+    layers = [satmatch.LAYER]
+    if os.environ.get("PF_L_FALLBACK_2026", "1") != "0":
+        layers.append(satmatch.LAYER_2026)
+
+    last_pl = None
+    for layer in layers:
+        pl = _locate_safe(img, ad, rots, layer)
+        if not pl:
+            continue
+        last_pl = pl
+        ans = map_answer(img, pl, ad) if is_map else photo_answer(img, pl, ad)
+        if ans:
+            return ans, pl
+    return [], last_pl

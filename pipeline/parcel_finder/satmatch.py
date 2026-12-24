@@ -17,6 +17,11 @@ import marking  # noqa: E402
 import georef  # noqa: E402
 
 LAYER = "orthophoto:Ortofoto"
+LAYER_2026 = "orthophoto:sat_ortho_2026"
+WMS_URLS = {
+    LAYER_2026: ("https://maps2.ingeocad.md/geoserver/wms", "https://maps2.ingeocad.md/"),
+}
+DEFAULT_WMS = ("https://geodata.gov.md/geoserver/wms", "https://geodata.gov.md/")
 _feat_cache = {}
 
 
@@ -37,12 +42,13 @@ def ortho(cx, cy, half, mpp, layer=None):
         q = {"service": "WMS", "version": "1.1.1", "request": "GetMap", "layers": layer, "styles": "",
              "srs": "EPSG:4026", "bbox": f"{cx-half:.1f},{cy-half:.1f},{cx+half:.1f},{cy+half:.1f}",
              "width": str(n), "height": str(n), "format": "image/jpeg"}
+        wms_url, referer = WMS_URLS.get(layer, DEFAULT_WMS)
         err = None
         for i in range(3):
             try:
                 resp = urllib.request.urlopen(urllib.request.Request(
-                    "https://geodata.gov.md/geoserver/wms?" + urllib.parse.urlencode(q),
-                    headers={"User-Agent": "land-gis-research/0.1", "Referer": "https://geodata.gov.md/"}), timeout=60)
+                    wms_url + "?" + urllib.parse.urlencode(q),
+                    headers={"User-Agent": "land-gis-research/0.1", "Referer": referer}), timeout=60)
                 data, end = b"", time.time() + 120          # hard limit: a trickling download once stalled a run 9 h
                 while chunk := resp.read(1 << 16):
                     data += chunk
