@@ -37,6 +37,8 @@ from .db import get_conn, transaction
 log = logging.getLogger(__name__)
 
 PROPAGATION_METHOD = "duplicate_group"
+HISTORICAL_METHOD = "historical_dedup"
+PROPAGATION_METHODS = (PROPAGATION_METHOD, HISTORICAL_METHOD)
 PROPAGATION_FINDER_VERSION = "dedup"
 
 MAX_DISTANCE_M = 400
@@ -218,13 +220,14 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
         "portal_link_pairs": 0,
         "tier2_pairs": 0,
         "propagated_listings": 0,
+        "historical_propagated": 0,
     }
 
     with conn.cursor() as cur:
         # Step A: Clear previous propagated matches & old duplicate groups.
         cur.execute(
-            "DELETE FROM listing_parcel WHERE method = %s",
-            (PROPAGATION_METHOD,),
+            "DELETE FROM listing_parcel WHERE method = ANY(%s)",
+            (list(PROPAGATION_METHODS),),
         )
         cur.execute(
             """
@@ -293,10 +296,10 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
             FROM listing_parcel lp
             JOIN listing l ON l.id = lp.listing_id
             WHERE l.active = TRUE
-              AND lp.method <> %s
+              AND NOT (lp.method = ANY(%s))
             ORDER BY lp.listing_id, lp.cadastral_code
             """,
-            (PROPAGATION_METHOD,),
+            (list(PROPAGATION_METHODS),),
         )
         direct_map: dict[int, dict[str, str]] = defaultdict(dict)
         for lid, code, sale_type in cur.fetchall():
@@ -460,6 +463,86 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
                     (target_location_kind, lid),
                 )
                 stats["propagated_listings"] += 1
+
+        # Step F: Historical parcel inheritance from expired/inactive matched ads.
+        # Copies unanimous direct parcels from expired ads to unmatched active reposts
+        # without exposing expired ads in public duplicate_group clusters.
+        cur.execute(
+            """
+            SELECT lp.listing_id, lp.cadastral_code, lp.sale_type
+            FROM listing_parcel lp
+            JOIN listing l ON l.id = lp.listing_id
+            WHERE l.active = FALSE
+              AND NOT (lp.method = ANY(%s))
+            ORDER BY lp.listing_id, lp.cadastral_code
+            """,
+            (list(PROPAGATION_METHODS),),
+        )
+        inactive_direct: dict[int, dict[str, str]] = defaultdict(dict)
+        for lid, code, sale_type in cur.fetchall():
+            inactive_direct[lid][code] = sale_type
+
+        if inactive_direct:
+            cur.execute(
+                """
+                SELECT a.id, b.id, b.title, b.description, b.photos
+                FROM listing a
+                JOIN listing b ON b.active = FALSE
+                WHERE a.active = TRUE
+                  AND NOT EXISTS (SELECT 1 FROM listing_parcel lp WHERE lp.listing_id = a.id)
+                  AND b.id = ANY(%s)
+                  AND a.pin_geom IS NOT NULL AND b.pin_geom IS NOT NULL
+                  AND ST_DWithin(a.pin_geom, b.pin_geom, 0.006)
+                  AND ST_DWithin(a.pin_geom::geography, b.pin_geom::geography, %s)
+                  AND a.area_m2 IS NOT NULL AND b.area_m2 IS NOT NULL
+                  AND a.area_m2 > 0 AND b.area_m2 > 0
+                  AND ABS(a.area_m2 - b.area_m2) / GREATEST(a.area_m2, b.area_m2) <= %s
+                """,
+                (list(inactive_direct.keys()), MAX_DISTANCE_M, MAX_AREA_DIFF_RATIO),
+            )
+            hist_candidates: dict[int, set[frozenset[tuple[str, str]]]] = defaultdict(set)
+            inactive_tokens_cache: dict[int, set[str]] = {}
+            inactive_photos_cache: dict[int, set[str]] = {}
+            for a_id, b_id, b_title, b_desc, b_photos in cur.fetchall():
+                if b_id not in inactive_tokens_cache:
+                    inactive_tokens_cache[b_id] = normalize_tokens(f"{b_title or ''} {b_desc or ''}")
+                    inactive_photos_cache[b_id] = photo_basenames(b_photos)
+                text_sim = _token_jaccard(
+                    tokens_by_id.get(a_id, set()),
+                    inactive_tokens_cache[b_id],
+                )
+                photo_overlap = len(
+                    photos_by_id.get(a_id, set()) & inactive_photos_cache[b_id]
+                )
+                if text_sim < MIN_TEXT_JACCARD and photo_overlap < MIN_PHOTO_OVERLAP:
+                    continue
+                hist_candidates[a_id].add(frozenset(inactive_direct[b_id].items()))
+
+            for a_id, sigs in hist_candidates.items():
+                if len(sigs) != 1:
+                    continue
+                shared_parcels = sorted(next(iter(sigs)))
+                target_location_kind = (
+                    "portion"
+                    if any(sale_type == "portion" for _code, sale_type in shared_parcels)
+                    else "exact_parcel"
+                )
+                cur.executemany(
+                    """
+                    INSERT INTO listing_parcel (listing_id, cadastral_code, method, sale_type, finder_version)
+                    VALUES (%s, %s, %s, %s, %s)
+                    ON CONFLICT (listing_id, cadastral_code) DO NOTHING
+                    """,
+                    [
+                        (a_id, code, HISTORICAL_METHOD, sale_type, PROPAGATION_FINDER_VERSION)
+                        for code, sale_type in shared_parcels
+                    ],
+                )
+                cur.execute(
+                    "UPDATE listing SET location_kind = %s WHERE id = %s",
+                    (target_location_kind, a_id),
+                )
+                stats["historical_propagated"] += 1
 
     return stats
 

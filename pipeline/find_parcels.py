@@ -429,6 +429,56 @@ def save_result(
     return len(valid_matches)
 
 
+def _select_nearby_inactive_ids(conn: Any, finder_version: str) -> List[int]:
+    """Select unchecked inactive ads with photos that look like reposts of an unmatched active ad."""
+    from pipeline.deduplicate import (
+        MAX_AREA_DIFF_RATIO,
+        MAX_DISTANCE_M,
+        MIN_PHOTO_OVERLAP,
+        MIN_TEXT_JACCARD,
+        _token_jaccard,
+        normalize_tokens,
+        photo_basenames,
+    )
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT b.id, b.title, b.description, b.photos,
+                   a.title, a.description, a.photos
+            FROM listing b
+            JOIN listing a ON a.active = TRUE
+            WHERE b.active = FALSE
+              AND (b.finder_version IS NULL OR b.finder_version <> %s)
+              AND jsonb_array_length(b.photos) > 0
+              AND NOT EXISTS (SELECT 1 FROM listing_parcel lp WHERE lp.listing_id = b.id)
+              AND NOT EXISTS (SELECT 1 FROM listing_parcel lp WHERE lp.listing_id = a.id)
+              AND a.pin_geom IS NOT NULL AND b.pin_geom IS NOT NULL
+              AND ST_DWithin(a.pin_geom, b.pin_geom, 0.006)
+              AND ST_DWithin(a.pin_geom::geography, b.pin_geom::geography, %s)
+              AND a.area_m2 IS NOT NULL AND b.area_m2 IS NOT NULL
+              AND a.area_m2 > 0 AND b.area_m2 > 0
+              AND ABS(a.area_m2 - b.area_m2) / GREATEST(a.area_m2, b.area_m2) <= %s
+            ORDER BY b.id
+            """,
+            (finder_version, MAX_DISTANCE_M, MAX_AREA_DIFF_RATIO),
+        )
+        matched_ids: set[int] = set()
+        for b_id, b_title, b_desc, b_photos, a_title, a_desc, a_photos in cur.fetchall():
+            if b_id in matched_ids:
+                continue
+            sim = _token_jaccard(
+                normalize_tokens(f"{b_title or ''} {b_desc or ''}"),
+                normalize_tokens(f"{a_title or ''} {a_desc or ''}"),
+            )
+            if sim >= MIN_TEXT_JACCARD:
+                matched_ids.add(b_id)
+                continue
+            if len(photo_basenames(b_photos) & photo_basenames(a_photos)) >= MIN_PHOTO_OVERLAP:
+                matched_ids.add(b_id)
+        return sorted(matched_ids)
+
+
 def _select_target_ids(
     conn: Any,
     limit: Optional[int] = None,
@@ -476,13 +526,23 @@ def _select_target_ids(
             )
             params.append(config.FINDER_VERSION)
 
-    if limit is not None:
-        sql += " LIMIT %s"
-        params.append(int(limit))
-
     with conn.cursor() as cur:
         cur.execute(sql, tuple(params))
-        return [r[0] for r in cur.fetchall()]
+        out = [r[0] for r in cur.fetchall()]
+
+    if ids is None and not text_only and not no_lightglue and not force:
+        extra = _select_nearby_inactive_ids(conn, config.FINDER_VERSION)
+        if extra:
+            log.info(
+                "Appending %d nearby inactive listing(s) with photos (repost candidates of unmatched active ads).",
+                len(extra),
+            )
+            seen = set(out)
+            out.extend(x for x in extra if x not in seen)
+
+    if limit is not None:
+        out = out[: int(limit)]
+    return out
 
 
 def _fetch_listings_by_ids(conn: Any, ids: Sequence[int]) -> List[Dict[str, Any]]:
