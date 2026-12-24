@@ -33,19 +33,21 @@ export function terminus(loop:Point[],ground:(x:number,v:number)=>number,box:Box
     for(const s of [-1,1])bar(length/2,s*.063,.745,length+.02,.014,.016,cable);
     if(i===1||i===6||i===11||i===15||i===19||i===22)post(0);
   }
-  const platform=section(loop[11],loop[12]);
-  platform.bar(2.8,.66,.036,5.57,.075,.51,0xd9cdb7);
-  platform.post(2.78);
-  platform.bus(1.08);
-  platform.bus(3.09);
-  // Glazed waiting shelter and blue stop flag on the inside of the loop.
-  platform.bar(1.68,.84,.219,1.56,.35,.042,0x729198);
-  for(const t of [.91,1.68,2.45])platform.bar(t,.83,.235,.042,.42,.05,steel);
-  platform.bar(1.68,.699,.448,1.76,.064,.48,0x315b76);
-  platform.bar(1.68,.7,.155,1.29,.05,.13,0x9a693f);
-  platform.bar(3.79,.67,.28,.038,.57,.038,steel);
-  platform.bar(3.79,.67,.56,.182,.23,.04,0x1c5fa9);
-  platform.bar(3.79,.64,.56,.111,.136,.018,0xffffff);
+  // Back straight of the turning loop serves as the trolleybus layover area.
+  const layover=section(loop[11],loop[12]);
+  layover.post(2.78);
+  layover.bus(1.08);
+  layover.bus(3.09);
+  // Passenger boarding platform, glazed shelter, bench, and blue stop sign
+  // along the Dacia Blvd exit leg of the loop.
   const exit=section(loop[18],loop[21]);
+  exit.bar(1.55,.66,.036,2.72,.075,.51,0xd9cdb7);
+  exit.bar(1.25,.84,.219,1.24,.35,.042,0x729198);
+  for(const t of [.63,1.25,1.87])exit.bar(t,.83,.235,.042,.42,.05,steel);
+  exit.bar(1.25,.699,.448,1.44,.064,.48,0x315b76);
+  exit.bar(1.25,.7,.155,1.04,.05,.13,0x9a693f);
+  exit.bar(2.52,.67,.28,.038,.57,.038,steel);
+  exit.bar(2.52,.67,.56,.182,.23,.04,0x1c5fa9);
+  exit.bar(2.52,.64,.56,.111,.136,.018,0xffffff);
   exit.bus(1.65);
 }
