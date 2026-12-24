@@ -1,13 +1,23 @@
-import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { PageLink, usePageNavigate } from '../navigation';
 import { fetchSuggestions } from '../api';
 import { useFilters } from '../filterContext';
 import { areaSummary, kindShort, portalLabel, priceSummary, terrainLabel } from '../format';
 import { ALL_KINDS, ALL_PORTALS, type SortKey, type SuggestionItem } from '../types';
+import { SearchSuggestions } from './SearchSuggestions';
+import { ToolbarHost } from './Navbar';
+
+const SORT_OPTIONS: { value: SortKey; short: string; label: string }[] = [
+  { value: 'newest', short: 'Newest', label: 'Newest' },
+  { value: 'price_asc', short: 'Price ↑', label: 'Price: low to high' },
+  { value: 'price_desc', short: 'Price ↓', label: 'Price: high to low' },
+  { value: 'area_desc', short: 'Area ↓', label: 'Largest area' },
+  { value: 'ppm_asc', short: 'Price/m² ↑', label: 'Lowest price / m²' },
+];
 
 interface SearchToolbarProps {
   context: 'explore' | 'listings';
-  resultCount?: number;
   exploreMapOnly?: boolean;
   onExploreMapOnly?: (val: boolean) => void;
   mobileExploreView?: 'map' | 'list';
@@ -18,7 +28,6 @@ interface SearchToolbarProps {
 
 export function SearchToolbar({
   context,
-  resultCount,
   exploreMapOnly,
   onExploreMapOnly,
   mobileExploreView,
@@ -26,14 +35,34 @@ export function SearchToolbar({
   listingsView,
   onListingsView,
 }: SearchToolbarProps) {
-  const { filters, setFilters, resetFilters, activeFilterCount, setFiltersOpen } = useFilters();
-  const navigate = useNavigate();
+  const { filters, setFilters, resetFilters, setFiltersOpen } = useFilters();
+  const navigate = usePageNavigate();
+  const toolbarHost = useContext(ToolbarHost);
   const [acOpen, setAcOpen] = useState(false);
   const [acItems, setAcItems] = useState<SuggestionItem[]>([]);
   const [acIndex, setAcIndex] = useState(-1);
+  const [sortOpen, setSortOpen] = useState(false);
+  const sortWrap = useRef<HTMLDivElement>(null);
   const blurTimer = useRef<number | null>(null);
 
   const isExplore = context === 'explore';
+  const activeSort = SORT_OPTIONS.find((o) => o.value === filters.sort) ?? SORT_OPTIONS[0];
+
+  useEffect(() => {
+    if (!sortOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (!sortWrap.current?.contains(e.target as Node)) setSortOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSortOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [sortOpen]);
 
   useEffect(() => {
     if (!acOpen) return;
@@ -62,13 +91,6 @@ export function SearchToolbar({
   };
 
   const chips: { key: string; label: string; clear: () => void }[] = [];
-  if (filters.q.trim()) {
-    chips.push({
-      key: 'q',
-      label: `Search: "${filters.q.trim()}"`,
-      clear: () => setFilters((cur) => ({ ...cur, q: '' })),
-    });
-  }
   if (filters.district.trim()) {
     chips.push({
       key: 'district',
@@ -79,21 +101,21 @@ export function SearchToolbar({
   if (filters.commune.trim()) {
     chips.push({
       key: 'commune',
-      label: `City: ${filters.commune.trim()}`,
+      label: filters.commune.trim(),
       clear: () => setFilters((cur) => ({ ...cur, commune: '' })),
     });
   }
   if (filters.terrainTypes.length > 0) {
     chips.push({
       key: 'terrainTypes',
-      label: `Terrain: ${filters.terrainTypes.map(terrainLabel).join(', ')}`,
+      label: filters.terrainTypes.map(terrainLabel).join(', '),
       clear: () => setFilters((cur) => ({ ...cur, terrainTypes: [] })),
     });
   }
   if (filters.currency !== 'EUR') {
     chips.push({
       key: 'currency',
-      label: `Currency: ${filters.currency}`,
+      label: filters.currency,
       clear: () => setFilters((cur) => ({ ...cur, currency: 'EUR' })),
     });
   }
@@ -101,7 +123,7 @@ export function SearchToolbar({
   if (pSum) {
     chips.push({
       key: 'price',
-      label: `Price: ${pSum}`,
+      label: pSum,
       clear: () => setFilters((cur) => ({ ...cur, minPrice: '', maxPrice: '' })),
     });
   }
@@ -109,14 +131,14 @@ export function SearchToolbar({
   if (aSum) {
     chips.push({
       key: 'area',
-      label: `Area: ${aSum}`,
+      label: aSum,
       clear: () => setFilters((cur) => ({ ...cur, minArea: '', maxArea: '' })),
     });
   }
   if (filters.kinds.length !== ALL_KINDS.length) {
     chips.push({
       key: 'kinds',
-      label: filters.kinds.length === 0 ? 'Location: None' : filters.kinds.map(kindShort).join(', '),
+      label: filters.kinds.length === 0 ? 'No location types selected' : filters.kinds.map(kind => kindShort(kind)).join(', '),
       clear: () => setFilters((cur) => ({ ...cur, kinds: [...ALL_KINDS] })),
     });
   }
@@ -125,8 +147,8 @@ export function SearchToolbar({
       key: 'portals',
       label:
         filters.portals.length === 0
-          ? 'Portals: None'
-          : `Portals: ${filters.portals.map(portalLabel).join(', ')}`,
+          ? 'No sites selected'
+          : filters.portals.map(portalLabel).join(', '),
       clear: () => setFilters((cur) => ({ ...cur, portals: [...ALL_PORTALS] })),
     });
   }
@@ -140,7 +162,7 @@ export function SearchToolbar({
   if (filters.dupsOnly) {
     chips.push({
       key: 'dupsOnly',
-      label: 'Multiple portals',
+      label: 'Multiple sites',
       clear: () => setFilters((cur) => ({ ...cur, dupsOnly: false })),
     });
   }
@@ -152,276 +174,252 @@ export function SearchToolbar({
     });
   }
 
-  const wrapCls = isExplore
-    ? 'px-3.5 sm:px-5 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 sm:gap-2.5'
-    : 'max-w-[1280px] mx-auto px-3.5 sm:px-8 py-2.5 sm:py-3.5 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 sm:gap-3';
+  const sortMenu = (
+    <div ref={sortWrap} className="sort-menu relative shrink-0">
+      <button
+        type="button"
+        id={`sort-${context}`}
+        aria-haspopup="listbox"
+        aria-expanded={sortOpen}
+        aria-label={`Sort: ${activeSort.label}`}
+        onClick={() => {
+          setSortOpen((o) => !o);
+          setAcOpen(false);
+        }}
+        className="browse-sort inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-[13px] font-medium text-[var(--text-primary)] hover:text-[var(--text-accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#fdbb30] cursor-pointer whitespace-nowrap transition-colors"
+      >
+        <span>{activeSort.short}</span>
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 12 12"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          className={`text-[var(--text-secondary)] transition-transform duration-150 ${sortOpen ? 'rotate-180' : ''}`}
+        >
+          <path d="m2.5 4.25 3.5 3.5 3.5-3.5" />
+        </svg>
+      </button>
+      {sortOpen && (
+        <div
+          role="listbox"
+          aria-label="Sort listings"
+          className="hero-popover absolute left-0 sm:left-auto sm:right-0 top-full mt-2 z-50 w-44 rounded-2xl p-1.5 text-left"
+        >
+          {SORT_OPTIONS.map((opt) => {
+            const active = filters.sort === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="option"
+                aria-selected={active}
+                onClick={() => {
+                  setFilters((cur) => ({ ...cur, sort: opt.value }));
+                  setSortOpen(false);
+                }}
+                className={`hero-option w-full px-3 py-1.5 rounded-xl flex items-center justify-between gap-2 text-xs font-medium cursor-pointer ${
+                  active ? 'is-active' : ''
+                }`}
+              >
+                <span>{opt.label}</span>
+                {active && (
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.3"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                    className="shrink-0 text-[#fdbb30]"
+                  >
+                    <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+                  </svg>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
+  // Only the controls join the wide header. Filter chips stay with the results.
+  const controls = (
+    <div className="browse-toolbar">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4">
+        <div className="browse-search flex w-full sm:flex-1 sm:min-w-0 items-center relative">
+          <div className="relative flex-1 min-w-0">
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none text-[var(--text-muted)]"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="M20 20l-3.5-3.5" />
+            </svg>
+            <input
+              type="text"
+              autoComplete="off"
+              value={filters.q}
+              onChange={(e) => {
+                setFilters((cur) => ({ ...cur, q: e.target.value }));
+                setAcOpen(true);
+                setAcIndex(-1);
+              }}
+              onFocus={() => {
+                if (blurTimer.current) window.clearTimeout(blurTimer.current);
+                setSortOpen(false);
+                setAcOpen(true);
+              }}
+              onBlur={() => {
+                blurTimer.current = window.setTimeout(() => setAcOpen(false), 140);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setAcIndex((i) => Math.min(acItems.length - 1, i + 1));
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setAcIndex((i) => Math.max(-1, i - 1));
+                } else if (e.key === 'Escape') {
+                  setAcOpen(false);
+                  setAcIndex(-1);
+                } else if (e.key === 'Enter') {
+                  if (acIndex >= 0 && acItems[acIndex]) {
+                    pickSuggestion(acItems[acIndex]);
+                  } else {
+                    setAcOpen(false);
+                  }
+                }
+              }}
+              aria-label="Village, street, or cadastral code"
+              placeholder="Location or code"
+              className="toolbar-query w-full pl-9 pr-7 py-2 text-base sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
+            />
+            {filters.q && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => {
+                  setFilters((cur) => ({ ...cur, q: '' }));
+                  setAcOpen(false);
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] text-sm cursor-pointer px-1"
+              >
+                ×
+              </button>
+            )}
+          </div>
+          {toolbarHost && sortMenu}
+          {acOpen && <SearchSuggestions items={acItems} activeIndex={acIndex} onPick={pickSuggestion} />}
+          <button
+            type="button"
+            onClick={() => {
+              setAcOpen(false);
+              setFiltersOpen(true);
+            }}
+            className="action-gold"
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <line x1="4" y1="6" x2="20" y2="6" />
+              <line x1="7" y1="12" x2="17" y2="12" />
+              <line x1="10" y1="18" x2="14" y2="18" />
+            </svg>
+            <span>Filters</span>
+            {chips.length > 0 && (
+              <span className="px-1.5 py-1 rounded-full bg-[#10243a] text-white text-xs leading-none tabular">
+                {chips.length}
+              </span>
+            )}
+          </button>
+        </div>
+        <div className="browse-views flex w-full sm:w-auto items-center justify-between sm:justify-end gap-1.5 sm:gap-2.5 text-xs">
+          {!toolbarHost && sortMenu}
+          {isExplore ? (
+            <>
+              <div className="inline-flex lg:hidden view-switch shrink-0">
+                <button
+                  type="button"
+                  aria-pressed={mobileExploreView !== 'list'}
+                  onClick={() => onMobileExploreView?.('map')}
+                >
+                  Map
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={mobileExploreView === 'list'}
+                  onClick={() => onMobileExploreView?.('list')}
+                >
+                  List
+                </button>
+              </div>
+              <div className="hidden lg:inline-flex view-switch shrink-0">
+                <button
+                  type="button"
+                  aria-pressed={!exploreMapOnly}
+                  onClick={() => onExploreMapOnly?.(false)}
+                >
+                  Split
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={exploreMapOnly}
+                  onClick={() => onExploreMapOnly?.(true)}
+                >
+                  Full map
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="inline-flex view-switch shrink-0">
+              <button
+                type="button"
+                aria-pressed={listingsView === 'grid'}
+                onClick={() => onListingsView?.('grid')}
+              >
+                Grid
+              </button>
+              <button
+                type="button"
+                aria-pressed={listingsView === 'table'}
+                onClick={() => onListingsView?.('table')}
+              >
+                Table
+              </button>
+              <PageLink to="/explore" className="lg:hidden">Map</PageLink>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <>
-      <div className="border-b border-[var(--border-default)] bg-[var(--bg-surface)]">
-        <div className={wrapCls}>
-          <div className="flex w-full sm:flex-1 sm:min-w-[240px] sm:max-w-xl items-center gap-2 relative">
-            <div className="relative flex-1 min-w-0">
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none text-[var(--text-muted)]"
-                aria-hidden="true"
-              >
-                <circle cx="11" cy="11" r="7" />
-                <path d="M20 20l-3.5-3.5" />
-              </svg>
-              <input
-                type="text"
-                autoComplete="off"
-                value={filters.q}
-                onChange={(e) => {
-                  setFilters((cur) => ({ ...cur, q: e.target.value }));
-                  setAcOpen(true);
-                  setAcIndex(-1);
-                }}
-                onFocus={() => {
-                  if (blurTimer.current) window.clearTimeout(blurTimer.current);
-                  setAcOpen(true);
-                }}
-                onBlur={() => {
-                  blurTimer.current = window.setTimeout(() => setAcOpen(false), 140);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'ArrowDown') {
-                    e.preventDefault();
-                    setAcIndex((i) => Math.min(acItems.length - 1, i + 1));
-                  } else if (e.key === 'ArrowUp') {
-                    e.preventDefault();
-                    setAcIndex((i) => Math.max(-1, i - 1));
-                  } else if (e.key === 'Escape') {
-                    setAcOpen(false);
-                    setAcIndex(-1);
-                  } else if (e.key === 'Enter') {
-                    if (acIndex >= 0 && acItems[acIndex]) {
-                      pickSuggestion(acItems[acIndex]);
-                    } else {
-                      setAcOpen(false);
-                    }
-                  }
-                }}
-                placeholder="Village, street, or cadastral code..."
-                className={`w-full pl-9 pr-8 py-2 rounded-lg border border-[var(--border-strong)] ${
-                  isExplore
-                    ? 'bg-[var(--bg-subtle)] focus:bg-[var(--bg-surface)]'
-                    : 'bg-[var(--bg-surface)]'
-                } focus:border-[var(--accent-solid)] text-xs sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none`}
-              />
-              {filters.q && (
-                <button
-                  type="button"
-                  aria-label="Clear search"
-                  onClick={() => {
-                    setFilters((cur) => ({ ...cur, q: '' }));
-                    setAcOpen(false);
-                  }}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] text-sm cursor-pointer px-1"
-                >
-                  ×
-                </button>
-              )}
-
-              {acOpen && (
-                <div
-                  className="absolute left-0 right-0 top-full mt-2 z-50 bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-xl map-card-shadow overflow-hidden py-1.5"
-                  role="listbox"
-                >
-                  {acItems.length === 0 ? (
-                    <div className="px-3.5 py-2 text-xs text-[var(--text-muted)]">
-                      {filters.q.trim()
-                        ? `Press Enter to search "${filters.q.trim()}"`
-                        : 'Type a village, street, or cadastral code'}
-                    </div>
-                  ) : (
-                    acItems.map((s, idx) => (
-                      <button
-                        key={`${s.query}-${s.listingId ?? 'q'}-${idx}`}
-                        type="button"
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          pickSuggestion(s);
-                        }}
-                        className={`w-full px-3.5 py-2 text-left flex items-center justify-between gap-3 cursor-pointer ${
-                          idx === acIndex
-                            ? 'bg-[var(--bg-accent-soft)] text-[var(--text-accent)]'
-                            : 'hover:bg-[var(--bg-canvas)] text-[var(--text-primary)]'
-                        }`}
-                      >
-                        <span className="min-w-0 flex items-center gap-2.5">
-                          <svg
-                            width="14"
-                            height="14"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            className="shrink-0 text-[var(--text-muted)]"
-                            aria-hidden="true"
-                          >
-                            <circle cx="11" cy="11" r="7" />
-                            <path d="M20 20l-3.5-3.5" />
-                          </svg>
-                          <span className="text-xs sm:text-sm font-medium truncate">{s.label}</span>
-                        </span>
-                        <span className="text-xs text-[var(--text-muted)] whitespace-nowrap shrink-0 tabular">
-                          {s.meta}
-                        </span>
-                      </button>
-                    ))
-                  )}
-                </div>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setAcOpen(false);
-                setFiltersOpen(true);
-              }}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-xs sm:text-sm font-medium cursor-pointer whitespace-nowrap ${
-                activeFilterCount > 0
-                  ? 'border-[var(--accent-solid)] bg-[var(--bg-accent-soft)] text-[var(--text-accent)]'
-                  : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-canvas)]'
-              }`}
-            >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                aria-hidden="true"
-              >
-                <line x1="4" y1="6" x2="20" y2="6" />
-                <line x1="7" y1="12" x2="17" y2="12" />
-                <line x1="10" y1="18" x2="14" y2="18" />
-              </svg>
-              <span>Filters</span>
-              {activeFilterCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded bg-[var(--accent-solid)] text-[var(--accent-solid-text)] text-xs font-mono leading-none tabular">
-                  {activeFilterCount}
-                </span>
-              )}
-            </button>
-          </div>
-
-          <div className="flex w-full sm:w-auto items-center justify-between sm:justify-end gap-2 sm:gap-2.5 text-xs">
-            {!isExplore && typeof resultCount === 'number' && (
-              <span className="hidden sm:inline text-xs text-[var(--text-muted)] tabular whitespace-nowrap">
-                {resultCount.toLocaleString('en-US').replace(/,/g, ' ')}{' '}
-                {resultCount === 1 ? 'listing' : 'listings'}
-              </span>
-            )}
-            <label className="sr-only" htmlFor={`sort-${context}`}>
-              Sort
-            </label>
-            <select
-              id={`sort-${context}`}
-              value={filters.sort}
-              onChange={(e) => setFilters((cur) => ({ ...cur, sort: e.target.value as SortKey }))}
-              className="flex-1 sm:flex-none min-w-0 max-w-[210px] px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-solid)] cursor-pointer"
-            >
-              <option value="newest">Sort: Newest</option>
-              <option value="price_asc">Price: Low to high</option>
-              <option value="price_desc">Price: High to low</option>
-              <option value="area_desc">Largest area</option>
-              <option value="ppm_asc">Price / m²: Low to high</option>
-            </select>
-
-            {isExplore ? (
-              <>
-                <div className="inline-flex lg:hidden rounded-lg bg-[var(--bg-surface)] p-0.5 border border-[var(--border-strong)] shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => onMobileExploreView?.('map')}
-                    className={`px-3 py-1 rounded-md cursor-pointer transition-colors ${
-                      mobileExploreView !== 'list'
-                        ? 'bg-[var(--seg-active-bg)] text-[var(--seg-active-text)] font-medium'
-                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    Map
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onMobileExploreView?.('list')}
-                    className={`px-3 py-1 rounded-md cursor-pointer transition-colors ${
-                      mobileExploreView === 'list'
-                        ? 'bg-[var(--seg-active-bg)] text-[var(--seg-active-text)] font-medium'
-                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    List
-                  </button>
-                </div>
-                <div className="hidden lg:inline-flex rounded-lg bg-[var(--pill-track-bg)] p-0.5 border border-[var(--border-default)] shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => onExploreMapOnly?.(false)}
-                    className={`px-3 py-1 rounded-md cursor-pointer transition-colors ${
-                      !exploreMapOnly
-                        ? 'bg-[var(--pill-knob-bg)] text-[var(--text-primary)] font-semibold shadow-sm'
-                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    Split
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onExploreMapOnly?.(true)}
-                    className={`px-3 py-1 rounded-md cursor-pointer transition-colors ${
-                      exploreMapOnly
-                        ? 'bg-[var(--pill-knob-bg)] text-[var(--text-primary)] font-semibold shadow-sm'
-                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    Full Map
-                  </button>
-                </div>
-              </>
-            ) : (
-              <div className="inline-flex rounded-lg bg-[var(--bg-surface)] p-0.5 border border-[var(--border-strong)] shrink-0">
-                <button
-                  type="button"
-                  onClick={() => onListingsView?.('grid')}
-                  className={`px-3 py-1 rounded-md cursor-pointer transition-colors ${
-                    listingsView === 'grid'
-                      ? 'bg-[var(--seg-active-bg)] text-[var(--seg-active-text)] font-medium'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  Grid
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onListingsView?.('table')}
-                  className={`px-3 py-1 rounded-md cursor-pointer transition-colors ${
-                    listingsView === 'table'
-                      ? 'bg-[var(--seg-active-bg)] text-[var(--seg-active-text)] font-medium'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  Table
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
+      {toolbarHost ? createPortal(controls, toolbarHost) : controls}
       {chips.length > 0 && (
-        <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        <div className="browse-filters">
           <div
             className={`${
               isExplore ? 'px-4 sm:px-5 py-2' : 'max-w-[1280px] mx-auto px-4 sm:px-8 py-2.5'
@@ -432,7 +430,8 @@ export function SearchToolbar({
                 key={c.key}
                 type="button"
                 onClick={c.clear}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[var(--bg-accent-soft)] border border-[var(--border-accent)] text-[var(--text-accent)] font-medium cursor-pointer hover:bg-[var(--bg-accent-hover)]"
+                aria-label={`Remove filter ${c.label}`}
+                className="filter-chip inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[var(--text-primary)] font-medium cursor-pointer hover:border-[#df9f15]"
               >
                 <span>{c.label}</span>
                 <span aria-hidden="true">×</span>

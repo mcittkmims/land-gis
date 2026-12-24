@@ -18,7 +18,7 @@ export function ListingThumb({
   if (!src || failed) {
     return (
       <div
-        className={`flex flex-col items-center justify-center bg-[var(--bg-thumb)] text-[var(--text-muted)] text-xs px-2 text-center ${className}`}
+        className={`listing-placeholder flex flex-col items-center justify-center bg-[var(--bg-thumb)] text-[var(--text-muted)] text-xs px-2 text-center ${className}`}
       >
         <svg
           width="24"

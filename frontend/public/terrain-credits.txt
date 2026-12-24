@@ -1,0 +1,30 @@
+Land GIS · Moldova
+
+Country outline and rivers from Natural Earth, 1:10m, public domain.
+https://www.naturalearthdata.com/
+
+Terrain Tiles by Mapzen, accessed on 2026-12-22 from the Registry of Open Data on AWS.
+https://registry.opendata.aws/terrain-tiles/
+Europe terrain data produced using Copernicus data and information funded by the European Union - EU-DEM layers.
+Global terrain data from the U.S. Geological Survey, National Aeronautics and Space Administration and other sources.
+Full data attribution and license information
+https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+
+The relief is smoothed and vertically exaggerated. Field patterns, trees and
+raised plots are illustrative and do not represent cadastral boundaries or
+available properties.
+
+Dacia Boulevard and Porțile Orașului on the homepage and the Saved page
+
+Building outlines and road geometry © OpenStreetMap contributors, under
+the Open Database License (ODbL) 1.0. Local coordinates are rounded and
+simplified for the illustration.
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+
+The local elevation grid uses Mapzen Terrain Tiles, credited above.
+Heights between samples are interpolated. Building heights without a
+recorded floor count, facades, moving traffic, the construction project,
+planting, pond, farm parcels and distant western skyline are illustrative.
+The Grădina Botanică turning loop uses OpenStreetMap street geometry.
+Platforms, wires and trolleybuses are artistic approximations.

@@ -1,3 +1,4 @@
+import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useRef, useState } from 'react';
 import maplibregl, { type GeoJSONSource, type MapLayerMouseEvent } from 'maplibre-gl';
 import { fetchMap } from '../api';
@@ -8,6 +9,7 @@ import {
   parseGeoJson,
   type GeoJsonGeom,
 } from '../geo';
+import { getQualityProfile } from '../perf';
 import type { FilterState, LocationKind, MapBounds, MapFeature } from '../types';
 
 export interface SinglePlotSpec {
@@ -26,6 +28,7 @@ interface PlotMapProps {
   filters?: FilterState;
   savedIds?: number[];
   selectedId?: number | null;
+  previewPlot?: { lat: number | null; lon: number | null };
   focusTarget?: { lon: number; lat: number; zoom?: number; seq: number } | null;
   fitBoundsCommand?: { bounds: MapBounds; seq: number } | null;
   zoomCommand?: { zoom: number; seq: number } | null;
@@ -34,6 +37,7 @@ interface PlotMapProps {
   onZoomChange?: (zoom: number) => void;
   onBoundsChange?: (bounds: MapBounds) => void;
   onEmptyChange?: (empty: boolean) => void;
+  onAttributionHeight?: (height: number) => void;
   // Single plot mode (Plot Detail Aerial & Map tabs)
   singlePlot?: SinglePlotSpec;
 }
@@ -62,6 +66,7 @@ export function PlotMap({
   filters,
   savedIds,
   selectedId,
+  previewPlot,
   focusTarget,
   fitBoundsCommand,
   zoomCommand,
@@ -70,6 +75,7 @@ export function PlotMap({
   onZoomChange,
   onBoundsChange,
   onEmptyChange,
+  onAttributionHeight,
   singlePlot,
 }: PlotMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -149,6 +155,48 @@ export function PlotMap({
     activeSrc.setData({ type: 'FeatureCollection', features: activeFeatures });
   };
 
+  const updateSelectionPaint = (selId: number | null) => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current || singlePlotRef.current) return;
+    const matchId = selId ?? -1;
+    const isSel = ['==', ['get', 'id'], matchId];
+    if (map.getLayer('approx-unclustered')) {
+      map.setPaintProperty('approx-unclustered', 'circle-color', [
+        'case',
+        isSel,
+        '#FEF3C7',
+        isDark ? '#134E4A' : '#CCFBF1',
+      ]);
+      map.setPaintProperty('approx-unclustered', 'circle-stroke-color', [
+        'case',
+        isSel,
+        '#D97706',
+        isDark ? '#2DD4BF' : '#0D9488',
+      ]);
+      map.setPaintProperty('approx-unclustered', 'circle-radius', ['case', isSel, 8, 6]);
+    }
+    if (map.getLayer('plots-fill')) {
+      map.setPaintProperty('plots-fill', 'fill-color', [
+        'case',
+        isSel,
+        '#F59E0B',
+        ['==', ['get', 'kind'], 'portion'],
+        '#D97706',
+        '#2563EB',
+      ]);
+      map.setPaintProperty('plots-fill', 'fill-opacity', ['case', isSel, 0.42, 0.34]);
+    }
+    if (map.getLayer('plots-line-exact')) {
+      map.setPaintProperty('plots-line-exact', 'line-color', ['case', isSel, '#F59E0B', '#1D63DC']);
+      map.setPaintProperty('plots-line-exact', 'line-width', ['case', isSel, 3, 2]);
+    }
+    if (map.getLayer('plots-line-portion')) {
+      map.setPaintProperty('plots-line-portion', 'line-color', ['case', isSel, '#F59E0B', '#D97706']);
+      map.setPaintProperty('plots-line-portion', 'line-width', ['case', isSel, 3, 2]);
+    }
+    paintApproxActive();
+  };
+
   const paintExploreFeatures = (features: MapFeature[], selId: number | null) => {
     const map = mapRef.current;
     if (!map || !readyRef.current) return;
@@ -167,7 +215,6 @@ export function PlotMap({
           type: 'Feature',
           properties: {
             id: f.id,
-            selected: f.id === selId ? 1 : 0,
             label: fmtShortPrice(f.price, f.currency),
           },
           geometry: { type: 'Point', coordinates: coords },
@@ -183,7 +230,6 @@ export function PlotMap({
         properties: {
           id: f.id,
           kind: f.location_kind,
-          selected: f.id === selId ? 1 : 0,
           label: fmtShortPrice(f.price, f.currency),
         },
         geometry: geom as GeoJSON.Geometry,
@@ -192,7 +238,7 @@ export function PlotMap({
 
     plotSrc.setData({ type: 'FeatureCollection', features: polyFeatures });
     approxPtsSrc.setData({ type: 'FeatureCollection', features: approxPointFeatures });
-    paintApproxActive();
+    updateSelectionPaint(selId);
   };
 
   const paintSinglePlot = (spec: SinglePlotSpec) => {
@@ -355,18 +401,26 @@ export function PlotMap({
         : [28.86, 47.01];
     const initialZoom = savedView ? savedView.zoom : singlePlotRef.current ? 15 : 10;
 
+    const quality = getQualityProfile(window.matchMedia('(max-width: 767px)').matches);
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: isDark ? OPENFREEMAP_DARK_STYLE : OPENFREEMAP_LIGHT_STYLE,
       center: initialCenter,
       zoom: initialZoom,
+      pixelRatio: Math.min(window.devicePixelRatio || 1, quality.mapMaxDpr),
+      fadeDuration: quality.mapFadeMs,
       attributionControl: { compact: true },
     });
 
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-left');
     mapRef.current = map;
 
-    const ro = new ResizeObserver(() => {
+    // The imagery layer adds credits that can wrap to several lines on phones.
+    const credits = containerRef.current.querySelector('.maplibregl-ctrl-bottom-right');
+    const ro = new ResizeObserver(entries => {
+      const entry = entries.find(item => item.target === credits);
+      if (entry) onAttributionHeight?.(Math.ceil(entry.contentRect.height));
+      if (!entries.some(item => item.target === containerRef.current)) return;
       try {
         map.resize();
       } catch {
@@ -374,9 +428,24 @@ export function PlotMap({
       }
     });
     ro.observe(containerRef.current);
+    if (credits && onAttributionHeight) ro.observe(credits);
 
     map.on('load', () => {
       readyRef.current = true;
+
+      // Keep the base map's label, road and parcel conventions intact.
+      if (!isDark) {
+        const fills = {
+          park: '#dce7cd',
+          water: '#a8cedd',
+          landcover_wood: '#b6ceab',
+          landuse_residential: '#e9e5db',
+        };
+        if (map.getLayer('background')) map.setPaintProperty('background', 'background-color', '#f7f3e8');
+        for (const [id, color] of Object.entries(fills)) {
+          if (map.getLayer(id)) map.setPaintProperty(id, 'fill-color', color);
+        }
+      }
 
       map.addSource('esri', {
         type: 'raster',
@@ -553,8 +622,8 @@ export function PlotMap({
         type: 'circle',
         source: 'clusters',
         paint: {
-          'circle-color': '#1D63DC',
-          'circle-stroke-color': isDark ? '#0E1013' : '#FFFFFF',
+          'circle-color': isDark ? '#ffca57' : '#183449',
+          'circle-stroke-color': isDark ? '#10243a' : '#fffdf6',
           'circle-stroke-width': 2,
           'circle-radius': ['interpolate', ['linear'], ['get', 'count'], 1, 16, 50, 22, 500, 30],
         },
@@ -571,7 +640,7 @@ export function PlotMap({
           'text-allow-overlap': true,
         },
         paint: {
-          'text-color': '#FFFFFF',
+          'text-color': isDark ? '#10243a' : '#FFFFFF',
         },
       });
 
@@ -725,7 +794,7 @@ export function PlotMap({
       map.remove();
       mapRef.current = null;
     };
-  }, [isDark]);
+  }, [isDark, onAttributionHeight]);
 
   // Switch basemap visibility (OpenFreeMap vector underneath, Esri Ortho overlay on top)
   useEffect(() => {
@@ -740,11 +809,24 @@ export function PlotMap({
     loadExploreData();
   }, [filters, savedIds, singlePlot]);
 
-  // Re-paint selection highlight without refetching
+  // Update selection highlight directly on GPU paint expressions (no GeoJSON re-parse or re-cluster)
   useEffect(() => {
     if (singlePlot || !readyRef.current) return;
-    paintExploreFeatures(rawFeaturesRef.current, selectedId ?? null);
-  }, [selectedId, singlePlot]);
+    updateSelectionPaint(selectedId ?? null);
+  }, [selectedId, singlePlot, isDark]);
+
+  // The preview stays visible even when individual plots are clustered.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || previewPlot?.lat == null || previewPlot.lon == null) return;
+    const ring = document.createElement('div');
+    ring.className = 'plot-locator';
+    ring.setAttribute('aria-hidden', 'true');
+    const marker = new maplibregl.Marker({ element: ring })
+      .setLngLat([previewPlot.lon, previewPlot.lat])
+      .addTo(map);
+    return () => { marker.remove(); };
+  }, [previewPlot, isDark]);
 
   // Update single-plot overlay
   useEffect(() => {

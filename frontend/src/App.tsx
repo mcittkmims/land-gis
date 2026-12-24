@@ -1,10 +1,29 @@
-import { lazy, Suspense } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import './ui.css';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider, useMatch } from 'react-router-dom';
 import { FilterModal } from './components/FilterModal';
-import { Navbar } from './components/Navbar';
+import { Navbar, ToolbarHost } from './components/Navbar';
 import { FilterProvider } from './filterContext';
 import { PrivacyPage } from './pages/PrivacyPage';
 import { HomePage } from './pages/HomePage';
+
+const Horizon = lazy(() => import('./terrain/Horizon'));
+
+// Keep just the expensive scene between routes. A direct visit to another
+// page doesn't load Three.js, and the search UI still follows the route.
+function HorizonLayer() {
+  const visible = !!useMatch('/');
+  const [visited, setVisited] = useState(visible);
+  useEffect(() => {
+    if (visible) setVisited(true);
+  }, [visible]);
+  if (!visited && !visible) return null;
+  return (
+    <Suspense fallback={null}>
+      <Horizon visible={visible} />
+    </Suspense>
+  );
+}
 
 const ExplorePage = lazy(() =>
   import('./pages/ExplorePage').then((m) => ({ default: m.ExplorePage }))
@@ -27,28 +46,38 @@ function RouteFallback() {
   );
 }
 
-export default function App() {
+function Layout() {
+  const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   return (
-    <BrowserRouter>
-      <FilterProvider>
-        <div className="bg-[var(--bg-page)] text-[var(--text-primary)] min-h-screen flex flex-col">
-          <Navbar />
-          <main className="flex-1 min-w-0">
+    <FilterProvider>
+      <div className="bg-[var(--bg-page)] text-[var(--text-primary)] min-h-dvh flex flex-col">
+        <Navbar toolbarRef={setToolbarHost} />
+        <main className="flex-1 min-w-0">
+          <HorizonLayer />
+          <ToolbarHost.Provider value={toolbarHost}>
             <Suspense fallback={<RouteFallback />}>
-              <Routes>
-                <Route path="/" element={<HomePage />} />
-                <Route path="/privacy" element={<PrivacyPage />} />
-                <Route path="/explore" element={<ExplorePage />} />
-                <Route path="/listings" element={<ListingsPage />} />
-                <Route path="/plot/:id" element={<PlotDetailPage />} />
-                <Route path="/saved" element={<SavedPage />} />
-                <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
+              <Outlet />
             </Suspense>
-          </main>
-          <FilterModal />
-        </div>
-      </FilterProvider>
-    </BrowserRouter>
+          </ToolbarHost.Provider>
+        </main>
+        <FilterModal />
+      </div>
+    </FilterProvider>
   );
+}
+
+const router = createBrowserRouter(createRoutesFromElements(
+  <Route element={<Layout />}>
+    <Route path="/" element={<HomePage />} />
+    <Route path="/privacy" element={<PrivacyPage />} />
+    <Route path="/explore" element={<ExplorePage />} />
+    <Route path="/listings" element={<ListingsPage />} />
+    <Route path="/plot/:id" element={<PlotDetailPage />} />
+    <Route path="/saved" element={<SavedPage />} />
+    <Route path="*" element={<Navigate to="/" replace />} />
+  </Route>
+));
+
+export default function App() {
+  return <RouterProvider router={router} />;
 }

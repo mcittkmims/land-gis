@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
+import { PageLink, usePageNavigate } from '../navigation';
 import { fetchListingsByIds } from '../api';
 import { AerialParcelThumb } from '../components/AerialParcelThumb';
-import { KindDot } from '../components/BrandLogo';
+import { BookmarkIcon, KindDot } from '../components/BrandLogo';
 import { PriceSparkline } from '../components/PriceHistoryChart';
 import { defaultFilters, useFilters } from '../filterContext';
 import {
   computeDeltaPct,
   currencyPerM2Unit,
   displayLocality,
+  displaySubarea,
   fmtDelta,
   fmtDisplayPrice,
   fmtNum,
@@ -24,7 +26,7 @@ import type { ListingSummary } from '../types';
 export function SavedPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const mode = searchParams.get('mode') === 'compare' ? 'compare' : 'list';
-  const navigate = useNavigate();
+  const navigate = usePageNavigate();
   const { filters, setFilters, setPrevBrowsePath, rates } = useFilters();
   const { saved, removeSaved, updateNote, clearAll } = useSavedStore();
 
@@ -81,9 +83,6 @@ export function SavedPage() {
     navigate('/explore');
   };
 
-  const subtitle =
-    saved.length > 0 ? `${saved.length} ${saved.length === 1 ? 'plot' : 'plots'}` : '';
-
   const activeCompare = items.filter((x) => !excluded.includes(x.plot.id));
   const normalizedPpms = activeCompare
     .map((x) => {
@@ -94,73 +93,70 @@ export function SavedPage() {
   const bestPpm = normalizedPpms.length >= 2 ? Math.min(...normalizedPpms) : null;
   const bestUnitLabel = currencyPerM2Unit(filters.currency).trim();
 
-  return (
-    <div className="bg-[var(--bg-canvas)] min-h-[calc(100vh-56px)] sm:min-h-[calc(100vh-64px)] px-4 sm:px-8 py-5 sm:py-8">
-      <div className="max-w-6xl mx-auto space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-0.5">
-            <h1 className="text-2xl font-bold text-[var(--text-primary)]">Saved</h1>
-            {subtitle && <p className="text-sm text-[var(--text-secondary)] tabular">{subtitle}</p>}
-          </div>
+  if (saved.length === 0) {
+    return (
+      <div className="empty-saved">
+        <div className="text-center px-4">
+          <span className="inline-flex mb-5 rounded-full bg-[#ffce66] p-4 text-[#10243a]">
+            <BookmarkIcon filled={false} size={29} />
+          </span>
+          <h1 className="text-3xl font-bold tracking-tight mb-6">No saved plots</h1>
+          <PageLink to="/listings" className="action-gold">Browse listings</PageLink>
+        </div>
+        <div className="saved-landscape" aria-hidden="true" />
+      </div>
+    );
+  }
 
-          {saved.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="inline-flex rounded-lg bg-[var(--bg-surface)] p-0.5 border border-[var(--border-strong)] text-xs sm:text-sm">
-                <button
-                  type="button"
-                  onClick={() => setMode('list')}
-                  className={`px-4 py-1.5 rounded-md cursor-pointer transition-colors ${
-                    mode === 'list'
-                      ? 'bg-[var(--seg-active-bg)] text-[var(--seg-active-text)] font-semibold'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  List
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMode('compare')}
-                  className={`px-4 py-1.5 rounded-md cursor-pointer transition-colors ${
-                    mode === 'compare'
-                      ? 'bg-[var(--seg-active-bg)] text-[var(--seg-active-text)] font-semibold'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  Compare
-                </button>
-              </div>
+  return (
+    <div className="saved-page max-w-[1280px] mx-auto px-4 sm:px-8 py-5 sm:py-8">
+      <div className="space-y-6">
+        <div className="grid grid-cols-[1fr_auto] items-center gap-4 sm:grid-cols-[1fr_auto_auto]">
+          <div className="flex items-baseline gap-2.5 sm:block">
+            <h1 className="text-3xl tracking-tight font-bold text-[var(--text-primary)]">Saved</h1>
+            <p className="text-sm text-[var(--text-secondary)] tabular">{saved.length} {saved.length === 1 ? 'plot' : 'plots'}</p>
+          </div>
+          <div className="col-span-2 row-start-2 flex items-center justify-between gap-2 sm:col-span-1 sm:row-start-auto">
+            <div className="view-switch inline-flex">
               <button
                 type="button"
-                onClick={showOnMap}
-                className="px-3.5 py-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-xs sm:text-sm font-medium text-[var(--text-primary)] cursor-pointer whitespace-nowrap"
+                onClick={() => setMode('list')}
+                aria-pressed={mode === 'list'}
               >
-                Show on map
+                List
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  clearAll();
-                  setExcluded([]);
-                }}
-                className="px-2 py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-2 cursor-pointer whitespace-nowrap"
+                onClick={() => setMode('compare')}
+                aria-pressed={mode === 'compare'}
               >
-                Clear all
+                Compare
               </button>
             </div>
-          )}
+            <button
+              type="button"
+              onClick={showOnMap}
+              className="action-gold"
+            >
+              Show on map
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              clearAll();
+              setExcluded([]);
+            }}
+            className="px-2 py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-2 cursor-pointer whitespace-nowrap"
+          >
+            Clear all
+          </button>
         </div>
 
-        {saved.length === 0 ? (
-          <div className="rounded-lg bg-[var(--bg-surface)] border border-[var(--border-default)] p-12 text-center space-y-2">
-            <div className="text-base font-semibold text-[var(--text-primary)]">No saved plots yet</div>
-            <p className="text-sm text-[var(--text-secondary)] max-w-md mx-auto">
-              Save plots while browsing to revisit or compare them here.
-            </p>
-          </div>
-        ) : loading && items.length === 0 ? (
+        {loading && items.length === 0 ? (
           <div className="text-sm text-[var(--text-muted)]">Loading saved plots…</div>
         ) : mode === 'list' ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
             {items.map(({ entry, plot: p }) => {
               const loc = displayLocality(p);
               const delta = computeDeltaPct(p.price, p.initial_price);
@@ -168,26 +164,28 @@ export function SavedPage() {
               return (
                 <article
                   key={p.id}
-                  className="bg-[var(--bg-surface)] rounded-lg border border-[var(--border-default)] overflow-hidden flex flex-col"
+                  className="plot-card"
                 >
-                  <div className="relative">
-                    <Link to={`/plot/${p.id}`} className="block">
+                  <div className="plot-cover">
+                    <PageLink to={`/plot/${p.id}`} className="block" aria-label={loc}>
                       <AerialParcelThumb
                         listing={p}
                         width={320}
                         height={240}
                         className="w-full aspect-[4/3]"
                       />
-                    </Link>
+                    </PageLink>
                     <button
                       type="button"
                       onClick={() => {
                         removeSaved(p.id);
                         setExcluded((cur) => cur.filter((x) => x !== p.id));
                       }}
-                      className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] shadow-sm cursor-pointer hover:bg-[var(--bg-subtle)]"
+                      aria-label="Remove from Saved"
+                      title="Remove from Saved"
+                      className="absolute top-3 right-3 w-9 h-9 rounded-full flex items-center justify-center shadow-sm cursor-pointer bg-[var(--bookmark-active-bg)] text-[var(--bookmark-active-text)]"
                     >
-                      Remove
+                      <BookmarkIcon filled size={17} />
                     </button>
                   </div>
 
@@ -195,22 +193,22 @@ export function SavedPage() {
                     <div className="space-y-2">
                       <div>
                         <div className="flex items-baseline justify-between gap-2">
-                          <Link
+                          <PageLink
                             to={`/plot/${p.id}`}
-                            className="text-base font-semibold text-[var(--text-primary)] hover:text-[var(--text-accent)] hover:underline truncate"
+                            className="text-[17px] font-bold tracking-tight text-[var(--text-primary)] hover:text-[var(--text-accent)] hover:underline truncate"
                           >
                             {loc}
-                          </Link>
+                          </PageLink>
                           <span
-                            className="text-base font-mono font-semibold text-[var(--text-primary)] tabular whitespace-nowrap"
+                            className="plot-price text-[17px] font-bold tracking-tight tabular whitespace-nowrap"
                             title={disp.originalText ? `Published as ${disp.originalText}` : undefined}
                           >
                             {disp.text}
                           </span>
                         </div>
                         <div className="flex items-baseline justify-between gap-2 text-xs text-[var(--text-muted)] mt-0.5">
-                          <span className="font-mono truncate">{p.cadastral_code ?? '—'}</span>
-                          <span className="font-mono whitespace-nowrap">
+                          <span className="truncate tabular">{p.cadastral_code || displaySubarea(p)}</span>
+                          <span className="tabular whitespace-nowrap">
                             {fmtPerM2(disp.value, p.area_m2, filters.currency)}
                             {delta != null && delta < 0 && (
                               <span className="text-[var(--text-positive)] font-semibold ml-1">
@@ -224,20 +222,20 @@ export function SavedPage() {
                       <div className="space-y-1 text-xs text-[var(--text-secondary)] border-t border-[var(--border-subtle)] pt-2">
                         <div className="flex justify-between gap-2">
                           <span>Area</span>
-                          <span className="font-mono text-[var(--text-primary)]">
+                          <span className="tabular text-[var(--text-primary)]">
                             {p.area_m2 != null ? `${fmtNum(p.area_m2)} m²` : '—'}
                             {p.area_original ? ` · ${p.area_original}` : ''}
                           </span>
                         </div>
                         <div className="flex justify-between gap-2">
-                          <span>Location</span>
+                          <span>Map accuracy</span>
                           <span className="inline-flex items-center gap-1.5 text-[var(--text-primary)]">
                             <KindDot kind={p.location_kind} />
                             <span>{kindLabel(p.location_kind, p.approx_radius_m)}</span>
                           </span>
                         </div>
                         <div className="flex justify-between gap-2">
-                          <span>Portals</span>
+                          <span>Listed on</span>
                           <span className="text-[var(--text-primary)] text-right">
                             {formatPortalList(p.group_portals || p.portal)}
                           </span>
@@ -248,7 +246,7 @@ export function SavedPage() {
                         type="text"
                         value={entry.note}
                         onChange={(e) => updateNote(p.id, e.target.value)}
-                        placeholder="Add a note..."
+                        placeholder="Add a note"
                         aria-label={`Personal note for ${loc}`}
                         className="w-full px-3 py-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] focus:bg-[var(--bg-surface)] focus:border-[var(--accent-solid)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
                       />
@@ -261,13 +259,13 @@ export function SavedPage() {
         ) : items.length < 2 ? (
           <div className="rounded-lg bg-[var(--bg-surface)] border border-[var(--border-default)] p-12 text-center">
             <div className="text-base font-semibold text-[var(--text-primary)]">
-              Save at least 2 plots to compare.
+              {items.length ? 'Save one more plot to compare.' : 'No plots available to compare.'}
             </div>
           </div>
         ) : (
           <div className="space-y-5">
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-medium text-[var(--text-secondary)] mr-1">Comparing:</span>
+              <span className="font-medium text-[var(--text-secondary)] mr-1">Comparing</span>
               {items.map(({ plot: p }) => {
                 const shown = !excluded.includes(p.id);
                 return (
@@ -275,9 +273,10 @@ export function SavedPage() {
                     key={p.id}
                     type="button"
                     onClick={() => toggleExcluded(p.id)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-medium cursor-pointer transition-colors ${
+                    aria-pressed={shown}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-medium cursor-pointer transition-colors ${
                       shown
-                        ? 'border-[var(--accent-solid)] bg-[var(--bg-accent-soft)] text-[var(--text-accent)]'
+                        ? 'border-[var(--seg-active-border)] bg-[var(--seg-active-bg)] text-[var(--seg-active-text)]'
                         : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                     }`}
                   >
@@ -287,7 +286,7 @@ export function SavedPage() {
                   </button>
                 );
               })}
-              {activeCompare.length < items.length && (
+              {activeCompare.length > 0 && activeCompare.length < items.length && (
                 <button
                   type="button"
                   onClick={() => setExcluded([])}
@@ -301,14 +300,14 @@ export function SavedPage() {
             {activeCompare.length === 0 ? (
               <div className="rounded-lg bg-[var(--bg-surface)] border border-[var(--border-default)] p-10 text-center space-y-3">
                 <div className="text-sm font-semibold text-[var(--text-primary)]">
-                  All saved plots are hidden from this comparison
+                  All plots hidden
                 </div>
                 <button
                   type="button"
                   onClick={() => setExcluded([])}
-                  className="px-4 py-2 rounded-lg bg-[var(--btn-dark-bg)] text-[var(--btn-dark-text)] text-xs font-semibold cursor-pointer"
+                  className="action-gold"
                 >
-                  Show all saved plots
+                  Show all
                 </button>
               </div>
             ) : (
@@ -326,47 +325,47 @@ export function SavedPage() {
                   const isBest = bestPpm != null && ppm === bestPpm;
                   const delta = computeDeltaPct(c.price, c.initial_price);
                   return (
-                    <div key={c.id} className="polaroid flex flex-col gap-3 rounded-sm">
-                      <div className="relative">
-                        <Link to={`/plot/${c.id}`} className="block">
+                    <article key={c.id} className="plot-card">
+                      <div className="plot-cover">
+                        <PageLink to={`/plot/${c.id}`} className="block" aria-label={loc}>
                           <AerialParcelThumb
                             listing={c}
                             width={320}
                             height={240}
                             className="w-full aspect-[4/3]"
                           />
-                        </Link>
+                        </PageLink>
                         <button
                           type="button"
                           onClick={() => toggleExcluded(c.id)}
-                          className="absolute top-2 right-2 px-2.5 py-1 rounded-md bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] shadow-sm cursor-pointer hover:bg-[var(--bg-subtle)]"
+                          className="absolute top-3 right-3 px-3 py-1.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs font-medium text-[var(--text-primary)] shadow-sm cursor-pointer hover:bg-[var(--bg-subtle)]"
                         >
                           Hide
                         </button>
                       </div>
 
-                      <div className="px-1 space-y-2.5 flex-1 flex flex-col">
-                        <Link to={`/plot/${c.id}`} className="block">
+                      <div className="p-4 space-y-2.5 flex-1 flex flex-col">
+                        <PageLink to={`/plot/${c.id}`} className="block">
                           <div className="text-base font-bold text-[var(--text-primary)] hover:text-[var(--text-accent)] hover:underline">
                             {loc}
                           </div>
-                          <div className="text-xs font-mono text-[var(--text-secondary)]">
-                            {c.cadastral_code ?? '—'}
+                          <div className="text-xs tabular text-[var(--text-secondary)]">
+                            {c.cadastral_code || displaySubarea(c)}
                           </div>
-                        </Link>
+                        </PageLink>
 
                         <div className="flex items-baseline justify-between gap-2">
-                          <span className="text-xl font-mono font-bold tabular text-[var(--text-primary)]">
+                          <span className="plot-price text-xl font-bold tracking-tight tabular">
                             {disp.text}
                           </span>
                           {delta != null && delta < 0 && (
-                            <span className="text-xs font-mono font-semibold text-[var(--text-positive)]">
+                            <span className="text-xs tabular font-semibold text-[var(--text-positive)]">
                               {fmtDelta(delta)}
                             </span>
                           )}
                         </div>
                         {disp.originalText && (
-                          <div className="text-xs text-[var(--text-muted)] font-mono -mt-1.5">
+                          <div className="text-xs text-[var(--text-muted)] tabular -mt-1.5">
                             Published: {disp.originalText}
                           </div>
                         )}
@@ -375,7 +374,7 @@ export function SavedPage() {
                           <div className="flex justify-between items-baseline gap-2">
                             <span>Price / m²</span>
                             <span
-                              className={`font-mono text-right ${
+                              className={`tabular text-right ${
                                 isBest ? 'text-[var(--text-positive)] font-semibold' : 'text-[var(--text-primary)]'
                               }`}
                             >
@@ -385,20 +384,20 @@ export function SavedPage() {
                           </div>
                           <div className="flex justify-between gap-2">
                             <span>Area</span>
-                            <span className="font-mono text-[var(--text-primary)] text-right">
+                            <span className="tabular text-[var(--text-primary)] text-right">
                               {c.area_m2 != null ? `${fmtNum(c.area_m2)} m²` : '—'}
                               {c.area_original ? ` · ${c.area_original}` : ''}
                             </span>
                           </div>
                           <div className="flex justify-between items-center gap-2">
-                            <span>Location</span>
+                            <span>Map accuracy</span>
                             <span className="inline-flex items-center gap-1.5 text-[var(--text-primary)] text-right">
                               <KindDot kind={c.location_kind} />
                               <span>{kindLabel(c.location_kind, c.approx_radius_m)}</span>
                             </span>
                           </div>
                           <div className="flex justify-between gap-2">
-                            <span>Portals</span>
+                            <span>Listed on</span>
                             <span className="text-right text-[var(--text-primary)]">
                               {formatPortalList(c.group_portals || c.portal)}
                             </span>
@@ -422,7 +421,7 @@ export function SavedPage() {
                           </div>
                         )}
                       </div>
-                    </div>
+                    </article>
                   );
                 })}
               </div>

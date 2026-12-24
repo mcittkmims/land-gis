@@ -40,7 +40,7 @@ export function BookmarkIcon({ filled, size = 14 }: { filled: boolean; size?: nu
       strokeWidth="2"
       strokeLinejoin="round"
       aria-hidden="true"
-      className="shrink-0"
+      className={filled ? 'shrink-0 saved-mark' : 'shrink-0'}
     >
       <path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z" />
     </svg>

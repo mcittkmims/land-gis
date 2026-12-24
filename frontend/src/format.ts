@@ -194,7 +194,9 @@ export function kindShort(kind: LocationKind, approxRadiusM?: number | null): st
 export function kindLabel(kind: LocationKind, approxRadiusM?: number | null): string {
   if (kind === 'exact_parcel') return 'Exact parcel';
   if (kind === 'portion') return 'Portion of parcel';
-  if (kind === 'approximate') return `Within ~${approxRadiusM ?? 300} m`;
+  if (kind === 'approximate') {
+    return approxRadiusM == null ? 'Approximate location' : `${fmtNum(approxRadiusM)} m radius`;
+  }
   return 'Locality only';
 }
 

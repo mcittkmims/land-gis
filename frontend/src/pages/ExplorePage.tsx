@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { PageLink, usePageNavigate } from '../navigation';
 import { fetchListings, fetchMapBounds } from '../api';
 import { AerialParcelThumb, type AerialParcelInput } from '../components/AerialParcelThumb';
 import { BookmarkIcon } from '../components/BrandLogo';
 import { PlotMap } from '../components/PlotMap';
+import { PlotFacts } from '../components/PlotFacts';
 import { SearchToolbar } from '../components/SearchToolbar';
 import { useFilters } from '../filterContext';
 import {
@@ -13,11 +14,14 @@ import {
   fmtDelta,
   fmtDisplayPrice,
   fmtNum,
+  fmtPerM2,
   kindLabel,
-  kindShort,
+  terrainLabel,
 } from '../format';
 import { useSavedStore } from '../savedStore';
 import type { ListingSummary, MapBounds, MapFeature } from '../types';
+
+const pageSize = 24;
 
 interface SelectedPeek {
   id: number;
@@ -31,11 +35,12 @@ interface SelectedPeek {
 export function ExplorePage() {
   const { filters, resetFilters, activeFilterCount, setPrevBrowsePath, rates } = useFilters();
   const { saved, isSaved, toggleSave } = useSavedStore();
-  const navigate = useNavigate();
+  const navigate = usePageNavigate();
 
   const [mapOnly, setMapOnly] = useState(false);
   const [mobileView, setMobileView] = useState<'map' | 'list'>('map');
   const [mapBase, setMapBase] = useState<'vector' | 'ortho'>('vector');
+  const [attributionHeight, setAttributionHeight] = useState(34);
   const [mapZoom, setMapZoom] = useState(10);
   const [mapBounds, setMapBounds] = useState<MapBounds | null>(null);
   const [zoomCmd, setZoomCmd] = useState<{ zoom: number; seq: number } | null>(null);
@@ -46,8 +51,12 @@ export function ExplorePage() {
   const [items, setItems] = useState<ListingSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+  const [appendFailed, setAppendFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [previewId, setPreviewId] = useState<number | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [mapPeek, setMapPeek] = useState<SelectedPeek | null>(null);
   const [clusterStack, setClusterStack] = useState<MapFeature[]>([]);
@@ -80,8 +89,8 @@ export function ExplorePage() {
     setPrevBrowsePath('/explore');
   }, [setPrevBrowsePath]);
 
-  // Auto-fit map when the user filters by search text, district, commune, or Saved only
-  const placeIntentKey = `${filters.q.trim()}|${filters.district.trim()}|${filters.commune.trim()}|${
+  // Fit the map to the selected location, terrain category, or saved plots.
+  const placeIntentKey = `${filters.q.trim()}|${filters.district.trim()}|${filters.commune.trim()}|${filters.terrainTypes.join(',')}|${
     filters.savedOnly ? savedKey : ''
   }`;
   useEffect(() => {
@@ -89,6 +98,7 @@ export function ExplorePage() {
       Boolean(filters.q.trim()) ||
       Boolean(filters.district.trim()) ||
       Boolean(filters.commune.trim()) ||
+      filters.terrainTypes.length > 0 ||
       filters.savedOnly;
     if (!hasPlaceIntent) return;
 
@@ -130,14 +140,17 @@ export function ExplorePage() {
     const ctrl = new AbortController();
     setLoading(true);
     setError(null);
+    setAppendFailed(false);
+    listRef.current?.scrollTo(0, 0);
     fetchListings(filters, {
       page: 0,
-      size: 24,
+      size: pageSize,
       savedIds,
       bounds: mapBounds,
       signal: ctrl.signal,
     })
       .then((res) => {
+        if (ctrl.signal.aborted) return;
         setItems(res.items);
         setTotal(res.total);
         setPage(0);
@@ -161,20 +174,39 @@ export function ExplorePage() {
     setClusterIdx(0);
   }, [filters, savedKey]);
 
-  const loadMore = () => {
-    if (!mapBounds) return;
+  const hasNextPage = !loading && !error && (page + 1) * pageSize < total;
+  useEffect(() => {
+    const root = listRef.current;
+    const end = endRef.current;
+    if (!mapBounds || !root || !end || !hasNextPage || appendFailed) return;
+    const ctrl = new AbortController();
     const nextPage = page + 1;
-    fetchListings(filters, { page: nextPage, size: 24, savedIds, bounds: mapBounds })
-      .then((res) => {
-        setItems((cur) => {
-          const seen = new Set(cur.map((x) => x.id));
-          return [...cur, ...res.items.filter((x) => !seen.has(x.id))];
-        });
-        setPage(nextPage);
-        setTotal(res.total);
+    // Observe once per page inside the results pane, including mobile List.
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting || ctrl.signal.aborted) return;
+      observer.disconnect();
+      fetchListings(filters, {
+        page: nextPage, size: pageSize, savedIds, bounds: mapBounds, signal: ctrl.signal,
       })
-      .catch(() => {});
-  };
+        .then((res) => {
+          if (ctrl.signal.aborted) return;
+          setItems((cur) => {
+            const seen = new Set(cur.map((x) => x.id));
+            return [...cur, ...res.items.filter((x) => !seen.has(x.id))];
+          });
+          setPage(nextPage);
+          setTotal(res.total);
+        })
+        .catch(() => {
+          if (!ctrl.signal.aborted) setAppendFailed(true);
+        });
+    }, { root, rootMargin: '0px 0px 320px' });
+    observer.observe(end);
+    return () => {
+      observer.disconnect();
+      ctrl.abort();
+    };
+  }, [filters, savedKey, boundsKey, page, hasNextPage, appendFailed, mobileView, mapOnly]);
 
   const selectedFromList = items.find((p) => p.id === selectedId) ?? null;
   const activePeek: SelectedPeek | null =
@@ -261,10 +293,8 @@ export function ExplorePage() {
     setZoomCmd({ zoom, seq: seqRef.current });
   };
 
-  const canLoadMore = items.length < total;
-
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col h-[calc(100dvh-var(--nav-height))]">
       <SearchToolbar
         context="explore"
         exploreMapOnly={mapOnly}
@@ -273,20 +303,21 @@ export function ExplorePage() {
         onMobileExploreView={setMobileView}
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-12">
-        {!mapOnly && (
+      <div className="grid flex-1 min-h-[min(310px,65dvh)] grid-rows-1 grid-cols-1 lg:grid-cols-12">
+        {(!mapOnly || mobileView === 'list') && (
           <div
-            className={`${
+            ref={listRef}
+            className={`max-lg:col-start-1 max-lg:row-start-1 ${
               mobileView === 'list' ? 'block' : 'hidden'
-            } lg:block lg:col-span-5 lg:border-r border-[var(--border-default)] bg-[var(--bg-subtle)] lg:max-h-[calc(100vh-132px)] overflow-y-auto p-3.5 sm:p-4 space-y-2.5 sm:space-y-3`}
+            } ${mapOnly ? 'lg:hidden' : 'lg:block'} lg:col-span-5 overflow-y-auto px-2 pt-3 pb-4 sm:px-4`}
           >
-            <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-muted)] px-1 tabular">
+            <div className="results-count px-1 mb-3">
               <span>
                 {!mapBounds || (loading && items.length === 0)
                   ? 'Loading…'
                   : `${total.toLocaleString('en-US').replace(/,/g, ' ')} ${
                       total === 1 ? 'listing' : 'listings'
-                    } in map area`}
+                    } in view`}
               </span>
               {loading && items.length > 0 && (
                 <span className="text-[11px] text-[var(--text-muted)]">Updating…</span>
@@ -300,18 +331,15 @@ export function ExplorePage() {
             )}
 
             {mapBounds && !loading && items.length === 0 && !error && (
-              <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-strong)] p-8 text-center space-y-3">
+              <div className="py-10 text-center space-y-3">
                 <div className="text-sm font-semibold text-[var(--text-primary)]">
-                  No mapped plots in this area
+                  No plots in view
                 </div>
-                <p className="text-xs text-[var(--text-secondary)]">
-                  Pan or zoom out on the map, or adjust your filters.
-                </p>
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <button
                     type="button"
                     onClick={() => setZoom(Math.max(8, mapZoom - 2))}
-                    className="px-4 py-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] text-xs font-semibold cursor-pointer"
+                    className="px-4 py-2 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] text-xs font-semibold cursor-pointer"
                   >
                     Zoom out
                   </button>
@@ -319,7 +347,7 @@ export function ExplorePage() {
                     <button
                       type="button"
                       onClick={() => resetFilters(true)}
-                      className="px-4 py-2 rounded-lg bg-[var(--btn-dark-bg)] hover:bg-[var(--btn-dark-hover)] text-[var(--btn-dark-text)] text-xs font-semibold cursor-pointer"
+                      className="action-gold"
                     >
                       Clear filters
                     </button>
@@ -333,67 +361,70 @@ export function ExplorePage() {
               const savedFlag = isSaved(p.id);
               const delta = computeDeltaPct(p.price, p.initial_price);
               const loc = displayLocality(p);
-              const sub = displaySubarea(p);
+              const sub = [displaySubarea(p), terrainLabel(p.terrain_type)].filter(Boolean).join(' · ');
               const disp = fmtDisplayPrice(p.price, p.currency, filters.currency, rates);
               return (
                 <article
                   key={p.id}
+                  onPointerEnter={e => { if (e.pointerType === 'mouse') setPreviewId(p.id); }}
+                  onPointerLeave={() => setPreviewId(null)}
+                  onFocus={() => setPreviewId(p.id)}
+                  onBlur={() => setPreviewId(null)}
                   onClick={() => handleSelectCard(p)}
-                  className={`flex gap-3 p-2.5 rounded-xl border cursor-pointer transition-colors ${
-                    isSel
-                      ? 'bg-[var(--bg-surface)] border-[var(--accent-solid)] shadow-sm'
-                      : 'bg-[var(--bg-surface)] border-[var(--border-default)] hover:border-[var(--border-hover)]'
-                  }`}
+                  className="explore-row"
+                  data-selected={isSel || undefined}
                 >
                   <div className="shrink-0">
                     <AerialParcelThumb
                       listing={p}
                       width={160}
                       height={124}
-                      className="w-[108px] h-[84px] rounded-lg"
+                      className="w-[92px] sm:w-[122px] xl:w-[136px] aspect-[40/31] rounded-xl"
                     />
                   </div>
-                  <div className="min-w-0 flex-1 flex flex-col justify-between">
+                  <div className="explore-info min-w-0 flex-1 flex flex-col justify-between">
                     <div>
                       <div className="flex items-baseline justify-between gap-2">
-                        <Link
+                        <PageLink
                           to={`/plot/${p.id}`}
                           onClick={(e) => e.stopPropagation()}
-                          className="text-sm font-semibold text-[var(--text-primary)] hover:text-[var(--text-accent)] hover:underline text-left truncate"
+                          className="text-sm sm:text-[17px] font-bold tracking-[-.035em] text-[var(--text-primary)] hover:underline text-left truncate"
                         >
                           {loc}
-                        </Link>
+                        </PageLink>
                         <span
-                          className="text-sm font-mono font-semibold text-[var(--text-primary)] tabular whitespace-nowrap"
+                          className="plot-price text-sm sm:text-[17px] font-bold tracking-[-.035em] tabular whitespace-nowrap"
                           title={disp.originalText ? `Published as ${disp.originalText}` : undefined}
                         >
                           {disp.text}
+                        </span>
+                      </div>
+                      <div className="flex justify-between gap-2 text-xs sm:text-[13px] text-[var(--text-secondary)] mt-0.5">
+                        <span className="truncate">{sub}</span>
+                        <span className="whitespace-nowrap tabular">
+                          {p.area_m2 != null && p.area_m2 > 0 && disp.value != null && (
+                            <span className="hidden sm:inline">{fmtPerM2(disp.value, p.area_m2, filters.currency)}</span>
+                          )}
                           {delta != null && delta < 0 && (
                             <span className="text-xs text-[var(--text-positive)] ml-1">{fmtDelta(delta)}</span>
                           )}
                         </span>
                       </div>
-                      {sub && <div className="text-xs text-[var(--text-secondary)] truncate mt-0.5">{sub}</div>}
                     </div>
-                    <div className="flex items-center justify-between gap-2 text-xs pt-1">
-                      <span className="text-[var(--text-secondary)] truncate tabular">
-                        {p.area_m2 != null ? `${fmtNum(p.area_m2)} m²` : '—'}
-                        {p.area_original && (
-                          <span className="hidden sm:inline">{` · ${p.area_original}`}</span>
-                        )}{' '}
-                        · {kindShort(p.location_kind, p.approx_radius_m)}
-                      </span>
+                    <div className="flex items-center justify-between gap-2 text-xs sm:text-[13px] pt-1">
+                      <PlotFacts plot={p} />
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           toggleSave(p.id);
                         }}
-                        className={`inline-flex items-center gap-1 font-medium cursor-pointer whitespace-nowrap ${
-                          savedFlag ? 'text-[var(--text-primary)]' : 'text-[var(--text-accent)]'
-                        }`}
+                        className="row-save"
+                        title={savedFlag ? 'Remove from Saved' : 'Save plot'}
+                        aria-pressed={savedFlag}
+                        aria-label={`Save ${loc}`}
                       >
-                        <BookmarkIcon filled={savedFlag} size={12} />
+                        <BookmarkIcon filled={savedFlag} size={16} />
                         <span>{savedFlag ? 'Saved' : 'Save'}</span>
                       </button>
                     </div>
@@ -402,30 +433,28 @@ export function ExplorePage() {
               );
             })}
 
-            {canLoadMore && (
-              <div className="pt-2 pb-4 text-center">
-                <button
-                  type="button"
-                  onClick={loadMore}
-                  className="px-4 py-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-muted)] text-xs font-medium text-[var(--text-primary)] cursor-pointer"
-                >
-                  Load more ({items.length} of {total.toLocaleString('en-US').replace(/,/g, ' ')})
-                </button>
-              </div>
-            )}
+            {hasNextPage && (appendFailed ? (
+              <button type="button" onClick={() => setAppendFailed(false)} className="w-full py-3 text-sm underline cursor-pointer">
+                Retry loading listings
+              </button>
+            ) : (
+              <div ref={endRef} className="h-1" aria-hidden="true" />
+            ))}
           </div>
         )}
 
+        {/* Keep the same map extent when the phone list covers the map. */}
         <div
-          className={`explore-map-wrap ${mapOnly ? 'lg:col-span-12' : 'lg:col-span-7'} ${
-            mobileView === 'map' ? 'block' : 'hidden'
-          } lg:block relative`}
+          className={`explore-map-wrap relative max-lg:col-start-1 max-lg:row-start-1 ${mapOnly ? 'lg:col-span-12' : 'lg:col-span-7'} ${
+            mobileView === 'list' ? 'max-lg:invisible max-lg:[&_.maplibregl-control-container]:hidden' : ''
+          }`}
         >
           <PlotMap
             baseMode={mapBase}
             filters={filters}
             savedIds={filters.savedOnly ? savedIds : undefined}
             selectedId={selectedId}
+            previewPlot={mapOnly ? undefined : items.find(item => item.id === previewId)}
             focusTarget={focusTarget}
             fitBoundsCommand={fitBoundsCmd}
             zoomCommand={zoomCmd}
@@ -433,11 +462,12 @@ export function ExplorePage() {
             onSelectCluster={handleSelectCluster}
             onZoomChange={setMapZoom}
             onBoundsChange={handleBoundsChange}
+            onAttributionHeight={setAttributionHeight}
             onEmptyChange={setMapEmpty}
-            className="w-full h-[calc(100dvh-166px)] min-h-[420px] lg:h-[calc(100vh-132px)] lg:min-h-[560px]"
+            className="w-full h-full"
           />
 
-          <div className="absolute top-3 left-3 hidden sm:flex items-center gap-3 px-3 py-1.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-sm text-xs text-[var(--text-secondary)]">
+          <div className="map-legend absolute top-3 left-3 hidden sm:flex items-center gap-3 px-3 py-1.5 rounded-full text-xs text-[var(--text-secondary)]">
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-sm bg-[var(--accent-solid)]" />
               Exact
@@ -453,58 +483,29 @@ export function ExplorePage() {
           </div>
 
           <div className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs">
-            <div className="inline-flex rounded-full bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-sm p-0.5">
-              <button
-                type="button"
-                onClick={() => setZoom(14)}
-                className={`px-2.5 sm:px-3 py-1 rounded-full cursor-pointer transition-colors ${
-                  mapZoom >= 13
-                    ? 'bg-[var(--seg-active-bg)] text-[var(--seg-active-text)] font-medium'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
+            <div className="view-switch inline-flex">
+              <button type="button" aria-pressed={mapZoom >= 13} onClick={() => setZoom(14)}>
                 Parcels
               </button>
-              <button
-                type="button"
-                onClick={() => setZoom(10)}
-                className={`px-2.5 sm:px-3 py-1 rounded-full cursor-pointer transition-colors ${
-                  mapZoom < 13
-                    ? 'bg-[var(--seg-active-bg)] text-[var(--seg-active-text)] font-medium'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
+              <button type="button" aria-pressed={mapZoom < 13} onClick={() => setZoom(10)}>
                 Clusters
               </button>
             </div>
-            <div className="inline-flex rounded-full bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-sm p-0.5">
-              <button
-                type="button"
-                onClick={() => setMapBase('vector')}
-                className={`px-2.5 sm:px-3 py-1 rounded-full cursor-pointer transition-colors ${
-                  mapBase === 'vector'
-                    ? 'bg-[var(--accent-solid)] text-[var(--accent-solid-text)] font-medium'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
+            <div className="view-switch inline-flex">
+              <button type="button" aria-pressed={mapBase === 'vector'} onClick={() => setMapBase('vector')}>
                 Map
               </button>
-              <button
-                type="button"
-                onClick={() => setMapBase('ortho')}
-                className={`px-2.5 sm:px-3 py-1 rounded-full cursor-pointer transition-colors ${
-                  mapBase === 'ortho'
-                    ? 'bg-[var(--accent-solid)] text-[var(--accent-solid-text)] font-medium'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
+              <button type="button" aria-pressed={mapBase === 'ortho'} onClick={() => setMapBase('ortho')}>
                 Ortho
               </button>
             </div>
           </div>
 
           {activePeek ? (
-            <div className="absolute bottom-9 left-2.5 right-2.5 sm:left-auto sm:right-3 sm:w-[368px] bg-[var(--bg-surface)] rounded-xl border border-[var(--border-strong)] map-card-shadow p-2.5 flex items-center gap-3">
+            <div
+              className="map-peek absolute left-2.5 right-2.5 sm:left-auto sm:right-3 sm:w-[368px] rounded-2xl p-2.5 flex items-center gap-3"
+              style={{ bottom: attributionHeight + 8 }}
+            >
               <AerialParcelThumb
                 listing={activePeek.thumbListing}
                 width={160}
@@ -517,7 +518,7 @@ export function ExplorePage() {
                   <span className="text-sm font-semibold text-[var(--text-primary)] truncate">
                     {activePeek.locality}
                   </span>
-                  <span className="text-sm font-mono font-semibold text-[var(--text-primary)] whitespace-nowrap">
+                  <span className="plot-price text-sm font-bold tracking-tight tabular whitespace-nowrap">
                     {activePeek.priceStr}
                   </span>
                 </div>
@@ -526,12 +527,12 @@ export function ExplorePage() {
                 </div>
                 <div className="flex items-center justify-between gap-2 pt-0.5 text-xs">
                   <div className="flex items-center gap-2.5">
-                    <Link
+                    <PageLink
                       to={`/plot/${activePeek.id}`}
                       className="font-medium text-[var(--text-accent)] hover:underline whitespace-nowrap"
                     >
                       View plot
-                    </Link>
+                    </PageLink>
                     {clusterStack.length > 1 && (
                       <div className="inline-flex items-center gap-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-subtle)] px-1 py-0.5 font-mono text-[11px] text-[var(--text-body)] tabular">
                         <button
@@ -561,7 +562,7 @@ export function ExplorePage() {
                     onClick={() => toggleSave(activePeek.id)}
                     className={`${
                       mapOnly ? 'inline-flex' : 'inline-flex lg:hidden'
-                    } items-center gap-1 px-2 py-0.5 rounded-lg border font-medium cursor-pointer whitespace-nowrap transition-colors ${
+                    } items-center gap-1 px-2.5 py-1 rounded-full border font-medium cursor-pointer whitespace-nowrap transition-colors ${
                       isSaved(activePeek.id)
                         ? 'bg-[var(--bookmark-active-bg)] border-[var(--bookmark-active-bg)] text-[var(--bookmark-active-text)]'
                         : 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
@@ -575,8 +576,11 @@ export function ExplorePage() {
             </div>
           ) : (
             mapEmpty && (
-              <div className="absolute bottom-9 left-1/2 -translate-x-1/2 bg-[var(--bg-surface)] rounded-full border border-[var(--border-strong)] map-card-shadow px-4 py-2 text-xs text-[var(--text-secondary)] whitespace-nowrap">
-                No mapped plots in this view
+              <div
+                className="map-legend absolute left-1/2 -translate-x-1/2 rounded-full px-4 py-2 text-xs text-[var(--text-secondary)] whitespace-nowrap"
+                style={{ bottom: attributionHeight + 8 }}
+              >
+                No plots in view
               </div>
             )
           )}

@@ -80,7 +80,7 @@ export function AerialParcelThumb({
 
   return (
     <div
-      className={`relative overflow-hidden bg-[#2B372F] select-none ${className}`}
+      className={`parcel-thumb relative overflow-hidden bg-[#2B372F] select-none ${className}`}
       aria-hidden="true"
     >
       {spec.tiles.map((tile) => (
@@ -134,6 +134,7 @@ export function AerialParcelThumb({
           <>
             {spec.svgPaths.map((d, i) => (
               <path
+                className="plot-tint"
                 key={`fill-${i}`}
                 d={d}
                 fill="#2563EB"
@@ -169,6 +170,7 @@ export function AerialParcelThumb({
           <>
             {spec.svgPaths.map((d, i) => (
               <path
+                className="plot-tint"
                 key={`fill-${i}`}
                 d={d}
                 fill={`url(#${hatchId})`}
@@ -204,6 +206,7 @@ export function AerialParcelThumb({
           <>
             {spec.svgPaths.map((d, i) => (
               <path
+                className="plot-tint"
                 key={`fill-${i}`}
                 d={d}
                 fill="#14B8A6"
@@ -240,6 +243,10 @@ export function AerialParcelThumb({
             />
           </>
         )}
+        {spec.svgPaths.map((d, i) => (
+          <path key={`trace-${i}`} className="plot-trace" d={d} pathLength="1"
+            stroke="white" strokeWidth="2" fill="none" opacity="0" />
+        ))}
       </svg>
     </div>
   );

@@ -1,63 +1,46 @@
-import { Link, useLocation } from 'react-router-dom';
+import { createContext, useEffect, useState, type Ref } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
+import { PageLink, canTransition } from '../navigation';
 import { useSavedStore } from '../savedStore';
 import { BookmarkIcon, BrandLogo } from './BrandLogo';
 
-export function Navbar() {
-  const { pathname } = useLocation();
+export const ToolbarHost = createContext<HTMLDivElement | null>(null);
+const wideLayout = '(min-width: 72rem)';
+
+export function Navbar({ toolbarRef }: { toolbarRef: Ref<HTMLDivElement> }) {
+  const pathname = useLocation().pathname.replace(/\/+$/, '') || '/';
   const { saved } = useSavedStore();
 
-  const isExplore = pathname === '/explore';
-  const isListings = pathname === '/listings';
+  const onScene = pathname === '/';
   const isSaved = pathname === '/saved';
-
-  const navCls = (active: boolean) =>
-    `nav-link h-full inline-flex items-center text-sm cursor-pointer whitespace-nowrap ${
-      active
-        ? 'active text-[var(--text-accent)] font-semibold'
-        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium'
-    }`;
+  const withSearch = pathname === '/explore' || pathname === '/listings';
+  const [wide, setWide] = useState(() => matchMedia(wideLayout).matches);
+  useEffect(() => {
+    const media = matchMedia(wideLayout);
+    const update = () => setWide(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
 
   return (
-    <header className="sticky top-0 z-30 h-14 sm:h-16 px-3.5 sm:px-6 bg-[var(--bg-surface)] border-b border-[var(--border-default)] flex items-center justify-between gap-3 sm:gap-4">
-      <Link
-        to="/"
-        className="flex items-center gap-2 sm:gap-2.5 text-[15px] sm:text-base font-bold tracking-tight text-[var(--text-primary)] shrink-0"
-      >
-        <BrandLogo size={26} />
+    <header className={`site-header ${onScene ? 'over-sky' : 'browse-header'}`}>
+      <PageLink to="/" aria-label="Land GIS" className="site-brand">
+        <BrandLogo size={32} />
         <span>Land GIS</span>
-      </Link>
+      </PageLink>
 
-      <nav className="h-full flex items-center gap-5 sm:gap-7 whitespace-nowrap" aria-label="Main navigation">
-        <Link to="/explore" className={navCls(isExplore)}>
-          Explore
-        </Link>
-        <Link to="/listings" className={navCls(isListings)}>
-          Listings
-        </Link>
+      <nav className="flex h-full gap-4 sm:gap-9" aria-label="Main navigation">
+        <NavLink viewTransition={canTransition()} to="/explore" className="nav-link">Explore</NavLink>
+        <NavLink viewTransition={canTransition()} to="/listings" className="nav-link">Listings</NavLink>
       </nav>
 
-      <Link
-        to="/saved"
-        className={`inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium border px-2.5 sm:px-3 py-1.5 rounded-full whitespace-nowrap shrink-0 transition-colors ${
-          isSaved
-            ? 'border-[var(--accent-solid)] bg-[var(--bg-accent-soft)] text-[var(--text-accent)]'
-            : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
-        }`}
-      >
-        <BookmarkIcon filled={isSaved || saved.length > 0} size={14} />
-        <span>Saved</span>
-        {saved.length > 0 && (
-          <span
-            className={`px-1.5 py-0.5 rounded-full text-xs font-mono leading-none tabular ${
-              isSaved
-                ? 'bg-[var(--accent-solid)] text-[var(--accent-solid-text)]'
-                : 'bg-[var(--seg-active-bg)] text-[var(--seg-active-text)]'
-            }`}
-          >
-            {saved.length}
-          </span>
-        )}
-      </Link>
+      {withSearch && wide && <div className="header-tools" ref={toolbarRef} />}
+
+      <NavLink viewTransition={canTransition()} to="/saved" className="nav-link justify-self-end gap-1 sm:gap-2" aria-label={`Saved (${saved.length})`}>
+        <BookmarkIcon filled={isSaved || saved.length > 0} size={17} />
+        <span className={saved.length ? 'hidden min-[390px]:inline' : undefined}>Saved</span>
+        {saved.length > 0 && <span className="saved-count tabular">{saved.length}</span>}
+      </NavLink>
     </header>
   );
 }

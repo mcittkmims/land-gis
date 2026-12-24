@@ -174,11 +174,7 @@ export function FilterModal() {
       key={val}
       type="button"
       onClick={() => switchCurrency(val)}
-      className={`px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer border transition-colors ${
-        filters.currency === val
-          ? 'bg-[var(--seg-active-bg)] border-[var(--seg-active-border)] text-[var(--seg-active-text)]'
-          : 'bg-[var(--bg-surface)] border-[var(--border-strong)] text-[var(--text-body)] hover:bg-[var(--bg-subtle)]'
-      }`}
+      aria-pressed={filters.currency === val}
     >
       {label}
     </button>
@@ -202,10 +198,10 @@ export function FilterModal() {
         role="dialog"
         aria-modal="true"
         aria-labelledby="filters-title"
-        className="w-full max-w-xl bg-[var(--bg-surface)] border-t sm:border border-[var(--border-strong)] rounded-t-2xl sm:rounded-xl map-card-shadow flex flex-col max-h-[92dvh] sm:max-h-[90vh] overflow-hidden"
+        className="w-full max-w-xl bg-[var(--bg-surface)] border-t sm:border border-[var(--border-strong)] rounded-t-3xl sm:rounded-3xl flex flex-col max-h-[92dvh] sm:max-h-[90vh] overflow-hidden"
       >
         <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-[var(--border-default)] flex items-center justify-between">
-          <h2 id="filters-title" className="text-base font-bold text-[var(--text-primary)]">
+          <h2 id="filters-title" className="text-xl tracking-tight font-bold text-[var(--text-primary)]">
             Filters
           </h2>
           <button
@@ -220,14 +216,14 @@ export function FilterModal() {
 
         <div className="p-4 sm:p-5 overflow-y-auto space-y-5">
           <section className="space-y-2.5">
-            <h3 className="text-sm font-semibold text-[var(--text-primary)]">Place</h3>
+            <h3 className="text-sm font-semibold text-[var(--text-primary)]">Location</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="text-xs text-[var(--text-secondary)] space-y-1">
                 <span>District</span>
                 <select
                   value={filters.district}
                   onChange={(e) => handleDistrictChange(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-solid)] cursor-pointer"
+                  className="hero-input w-full px-3.5 py-2 rounded-full text-sm text-[var(--text-primary)] focus:outline-none cursor-pointer"
                 >
                   <option value="">All districts</option>
                   {facets.districts.map((d) => (
@@ -242,7 +238,7 @@ export function FilterModal() {
                 <select
                   value={filters.commune}
                   onChange={(e) => setFilters((cur) => ({ ...cur, commune: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-solid)] cursor-pointer"
+                  className="hero-input w-full px-3.5 py-2 rounded-full text-sm text-[var(--text-primary)] focus:outline-none cursor-pointer"
                 >
                   <option value="">All cities &amp; villages</option>
                   {availableCommunes.map((c) => (
@@ -257,7 +253,7 @@ export function FilterModal() {
 
           <section className="space-y-2.5 pt-4 border-t border-[var(--border-subtle)]">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">Terrain type</h3>
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">Land use</h3>
               <span className="text-xs text-[var(--text-muted)]">
                 {filters.terrainTypes.length === 0 ? 'All types' : `${filters.terrainTypes.length} selected`}
               </span>
@@ -270,8 +266,9 @@ export function FilterModal() {
                   <button
                     key={t}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => toggleTerrain(t)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-medium cursor-pointer transition-colors ${
                       active
                         ? 'border-[var(--accent-solid)] bg-[var(--bg-accent-soft)] text-[var(--text-accent)]'
                         : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-body)] hover:bg-[var(--bg-subtle)]'
@@ -291,12 +288,12 @@ export function FilterModal() {
 
           <section className="space-y-2.5 pt-4 border-t border-[var(--border-subtle)]">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">Price &amp; currency</h3>
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">Price</h3>
               <span className="text-xs text-[var(--text-muted)] tabular">
-                All ads normalized · 1 € = {rates.mdl_per_unit.EUR.toFixed(2)} MDL
+                1 € = {rates.mdl_per_unit.EUR.toFixed(2)} MDL
               </span>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="view-switch inline-flex">
               {curBtn('EUR', 'EUR')}
               {curBtn('MDL', 'MDL')}
               {curBtn('USD', 'USD')}
@@ -314,10 +311,8 @@ export function FilterModal() {
                   }
                   placeholder="Any"
                   aria-invalid={Boolean(priceError)}
-                  className={`w-full px-3 py-2 rounded-lg border bg-[var(--bg-surface)] text-sm font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
-                    priceError
-                      ? 'border-[var(--text-danger)] focus:border-[var(--text-danger)]'
-                      : 'border-[var(--border-strong)] focus:border-[var(--accent-solid)]'
+                  className={`hero-input w-full px-3.5 py-2 rounded-full text-sm tabular text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
+                    priceError ? 'hero-input-error' : ''
                   }`}
                 />
               </label>
@@ -333,10 +328,8 @@ export function FilterModal() {
                   }
                   placeholder="Any"
                   aria-invalid={Boolean(priceError)}
-                  className={`w-full px-3 py-2 rounded-lg border bg-[var(--bg-surface)] text-sm font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
-                    priceError
-                      ? 'border-[var(--text-danger)] focus:border-[var(--text-danger)]'
-                      : 'border-[var(--border-strong)] focus:border-[var(--accent-solid)]'
+                  className={`hero-input w-full px-3.5 py-2 rounded-full text-sm tabular text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
+                    priceError ? 'hero-input-error' : ''
                   }`}
                 />
               </label>
@@ -350,27 +343,19 @@ export function FilterModal() {
 
           <section className="space-y-2.5 pt-4 border-t border-[var(--border-subtle)]">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">Area range</h3>
-              <div className="inline-flex rounded-lg bg-[var(--pill-track-bg)] p-0.5 border border-[var(--border-default)] text-xs">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">Area</h3>
+              <div className="view-switch inline-flex">
                 <button
                   type="button"
                   onClick={() => switchAreaUnit('m2')}
-                  className={`px-3 py-1 rounded-md cursor-pointer ${
-                    filters.areaUnit === 'm2'
-                      ? 'bg-[var(--pill-knob-bg)] text-[var(--text-primary)] font-semibold shadow-sm'
-                      : 'text-[var(--text-secondary)]'
-                  }`}
+                  aria-pressed={filters.areaUnit === 'm2'}
                 >
                   m²
                 </button>
                 <button
                   type="button"
                   onClick={() => switchAreaUnit('ari')}
-                  className={`px-3 py-1 rounded-md cursor-pointer ${
-                    filters.areaUnit === 'ari'
-                      ? 'bg-[var(--pill-knob-bg)] text-[var(--text-primary)] font-semibold shadow-sm'
-                      : 'text-[var(--text-secondary)]'
-                  }`}
+                  aria-pressed={filters.areaUnit === 'ari'}
                 >
                   ari
                 </button>
@@ -389,10 +374,8 @@ export function FilterModal() {
                   }
                   placeholder="Any"
                   aria-invalid={Boolean(areaError)}
-                  className={`w-full px-3 py-2 rounded-lg border bg-[var(--bg-surface)] text-sm font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
-                    areaError
-                      ? 'border-[var(--text-danger)] focus:border-[var(--text-danger)]'
-                      : 'border-[var(--border-strong)] focus:border-[var(--accent-solid)]'
+                  className={`hero-input w-full px-3.5 py-2 rounded-full text-sm tabular text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
+                    areaError ? 'hero-input-error' : ''
                   }`}
                 />
               </label>
@@ -408,10 +391,8 @@ export function FilterModal() {
                   }
                   placeholder="Any"
                   aria-invalid={Boolean(areaError)}
-                  className={`w-full px-3 py-2 rounded-lg border bg-[var(--bg-surface)] text-sm font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
-                    areaError
-                      ? 'border-[var(--text-danger)] focus:border-[var(--text-danger)]'
-                      : 'border-[var(--border-strong)] focus:border-[var(--accent-solid)]'
+                  className={`hero-input w-full px-3.5 py-2 rounded-full text-sm tabular text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none ${
+                    areaError ? 'hero-input-error' : ''
                   }`}
                 />
               </label>
@@ -424,7 +405,7 @@ export function FilterModal() {
           </section>
 
           <section className="space-y-2.5 pt-4 border-t border-[var(--border-subtle)]">
-            <h3 className="text-sm font-semibold text-[var(--text-primary)]">Location</h3>
+            <h3 className="text-sm font-semibold text-[var(--text-primary)]">Map accuracy</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {kindOptions.map((opt) => {
                 const checked = filters.kinds.includes(opt.key);
@@ -454,14 +435,14 @@ export function FilterModal() {
           </section>
 
           <section className="space-y-2.5 pt-4 border-t border-[var(--border-subtle)]">
-            <h3 className="text-sm font-semibold text-[var(--text-primary)]">Portals</h3>
+            <h3 className="text-sm font-semibold text-[var(--text-primary)]">Listed on</h3>
             <div className="flex flex-wrap gap-2">
               {ALL_PORTALS.map((portal) => {
                 const checked = filters.portals.includes(portal);
                 return (
                   <label
                     key={portal}
-                    className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-medium cursor-pointer ${
+                    className={`inline-flex items-center gap-2 px-3 py-2 rounded-full border text-xs font-medium cursor-pointer ${
                       checked
                         ? 'border-[var(--accent-solid)] bg-[var(--bg-accent-soft)] text-[var(--text-accent)]'
                         : 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-body)] hover:bg-[var(--bg-subtle)]'
@@ -499,7 +480,7 @@ export function FilterModal() {
                   onChange={(e) => setFilters((cur) => ({ ...cur, dupsOnly: e.target.checked }))}
                   className="accent-[var(--accent-solid)]"
                 />
-                <span>Multiple portals</span>
+                <span>Multiple sites</span>
               </label>
               <label className="inline-flex items-center gap-2 cursor-pointer">
                 <input
@@ -508,13 +489,13 @@ export function FilterModal() {
                   onChange={(e) => setFilters((cur) => ({ ...cur, savedOnly: e.target.checked }))}
                   className="accent-[var(--accent-solid)]"
                 />
-                <span>Saved only ({saved.length})</span>
+                <span>Saved ({saved.length})</span>
               </label>
             </div>
           </section>
         </div>
 
-        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-t border-[var(--border-default)] flex items-center justify-between gap-3 bg-[var(--bg-surface)]">
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-t border-[var(--border-default)] flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => resetFilters(true)}
@@ -526,7 +507,7 @@ export function FilterModal() {
             type="button"
             disabled={hasError}
             onClick={() => setFiltersOpen(false)}
-            className="px-5 py-2.5 rounded-lg bg-[var(--btn-dark-bg)] hover:bg-[var(--btn-dark-hover)] disabled:opacity-45 disabled:cursor-not-allowed text-[var(--btn-dark-text)] text-xs sm:text-sm font-semibold cursor-pointer tabular"
+            className="action-gold tabular"
           >
             {matchCount == null
               ? 'Show plots'

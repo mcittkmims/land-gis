@@ -14,22 +14,37 @@ import type {
 import { ALL_KINDS, ALL_PORTALS } from './types';
 import { parseNumericInput } from './format';
 
-import {
-  mockFetchFacets,
-  mockFetchHealth,
-  mockFetchListingDetail,
-  mockFetchListings,
-  mockFetchListingsByIds,
-  mockFetchMap,
-  mockFetchMapBounds,
-  mockFetchRates,
-  mockFetchSuggestions,
-} from './mockApi';
-
 import { ensureSession, IS_TURNSTILE_ENABLED } from './turnstile';
 
 export const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '';
 export const IS_DEMO_MODE = import.meta.env.VITE_DEMO_MODE === 'true';
+
+let mockApiPromise: Promise<typeof import('./mockApi')> | null = null;
+function loadMockApi() {
+  return (mockApiPromise ??= import('./mockApi'));
+}
+
+const MAX_CACHE_ENTRIES = 80;
+const responseCache = new Map<string, { expires: number; data: unknown }>();
+const inflightRequests = new Map<string, Promise<unknown>>();
+
+function readCache<T>(key: string): T | undefined {
+  const hit = responseCache.get(key);
+  if (!hit) return undefined;
+  if (hit.expires <= Date.now()) {
+    responseCache.delete(key);
+    return undefined;
+  }
+  return hit.data as T;
+}
+
+function writeCache(key: string, data: unknown, ttlMs: number) {
+  if (responseCache.size >= MAX_CACHE_ENTRIES) {
+    const oldest = responseCache.keys().next().value;
+    if (oldest !== undefined) responseCache.delete(oldest);
+  }
+  responseCache.set(key, { expires: Date.now() + ttlMs, data });
+}
 
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   if (IS_TURNSTILE_ENABLED) {
@@ -55,12 +70,29 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   return resp;
 }
 
-async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const res = await apiFetch(path, { signal });
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`);
+async function getJson<T>(path: string, signal?: AbortSignal, ttlMs = 30_000): Promise<T> {
+  if (ttlMs > 0) {
+    const cached = readCache<T>(path);
+    if (cached !== undefined) return cached;
   }
-  return (await res.json()) as T;
+  const existing = !signal ? inflightRequests.get(path) : undefined;
+  if (existing) return existing as Promise<T>;
+
+  const req = (async () => {
+    const res = await apiFetch(path, { signal });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const data = (await res.json()) as T;
+    if (ttlMs > 0) writeCache(path, data, ttlMs);
+    return data;
+  })();
+
+  if (!signal) {
+    inflightRequests.set(path, req);
+    req.finally(() => inflightRequests.delete(path));
+  }
+  return req;
 }
 
 export function areaToM2(raw: string, unit: FilterState['areaUnit']): number | null {
@@ -117,19 +149,19 @@ export function appendFilterParams(
   return true;
 }
 
-export function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
-  if (IS_DEMO_MODE) return mockFetchHealth();
-  return getJson<HealthResponse>('/api/health', signal);
+export async function fetchHealth(signal?: AbortSignal): Promise<HealthResponse> {
+  if (IS_DEMO_MODE) return (await loadMockApi()).mockFetchHealth();
+  return getJson<HealthResponse>('/api/health', signal, 300_000);
 }
 
-export function fetchRates(signal?: AbortSignal): Promise<ExchangeRates> {
-  if (IS_DEMO_MODE) return mockFetchRates();
-  return getJson<ExchangeRates>('/api/rates', signal);
+export async function fetchRates(signal?: AbortSignal): Promise<ExchangeRates> {
+  if (IS_DEMO_MODE) return (await loadMockApi()).mockFetchRates();
+  return getJson<ExchangeRates>('/api/rates', signal, 300_000);
 }
 
-export function fetchFacets(signal?: AbortSignal): Promise<ListingFacets> {
-  if (IS_DEMO_MODE) return mockFetchFacets();
-  return getJson<ListingFacets>('/api/listings/facets', signal);
+export async function fetchFacets(signal?: AbortSignal): Promise<ListingFacets> {
+  if (IS_DEMO_MODE) return (await loadMockApi()).mockFetchFacets();
+  return getJson<ListingFacets>('/api/listings/facets', signal, 300_000);
 }
 
 export async function fetchListings(
@@ -142,7 +174,7 @@ export async function fetchListings(
     signal?: AbortSignal;
   } = {}
 ): Promise<ListingsResponse> {
-  if (IS_DEMO_MODE) return mockFetchListings(filters, opts);
+  if (IS_DEMO_MODE) return (await loadMockApi()).mockFetchListings(filters, opts);
   const params = new URLSearchParams();
   const page = opts.page ?? 0;
   const size = opts.size ?? 24;
@@ -169,7 +201,7 @@ export async function fetchListingsByIds(
   signal?: AbortSignal,
   currency: CurrencyFilter = 'EUR'
 ): Promise<ListingsResponse> {
-  if (IS_DEMO_MODE) return mockFetchListingsByIds(ids, currency);
+  if (IS_DEMO_MODE) return (await loadMockApi()).mockFetchListingsByIds(ids, currency);
   const clean = ids.filter((id) => Number.isInteger(id) && id > 0).slice(0, 50);
   if (clean.length === 0) {
     return { total: 0, page: 0, size: 50, items: [] };
@@ -183,9 +215,9 @@ export async function fetchListingsByIds(
   return getJson<ListingsResponse>(`/api/listings?${params.toString()}`, signal);
 }
 
-export function fetchListingDetail(id: number, signal?: AbortSignal): Promise<ListingDetail> {
-  if (IS_DEMO_MODE) return mockFetchListingDetail(id);
-  return getJson<ListingDetail>(`/api/listings/${id}`, signal);
+export async function fetchListingDetail(id: number, signal?: AbortSignal): Promise<ListingDetail> {
+  if (IS_DEMO_MODE) return (await loadMockApi()).mockFetchListingDetail(id);
+  return getJson<ListingDetail>(`/api/listings/${id}`, signal, 60_000);
 }
 
 export async function fetchMap(
@@ -194,7 +226,7 @@ export async function fetchMap(
   filters: FilterState,
   opts: { savedIds?: number[]; signal?: AbortSignal } = {}
 ): Promise<MapResponse> {
-  if (IS_DEMO_MODE) return mockFetchMap(bounds, zoom, filters, opts);
+  if (IS_DEMO_MODE) return (await loadMockApi()).mockFetchMap(bounds, zoom, filters, opts);
   const params = new URLSearchParams({
     minLon: bounds.minLon.toFixed(5),
     minLat: bounds.minLat.toFixed(5),
@@ -213,7 +245,7 @@ export async function fetchMapBounds(
   filters: FilterState,
   opts: { savedIds?: number[]; signal?: AbortSignal } = {}
 ): Promise<MapBoundsResponse> {
-  if (IS_DEMO_MODE) return mockFetchMapBounds(filters, opts);
+  if (IS_DEMO_MODE) return (await loadMockApi()).mockFetchMapBounds(filters, opts);
   const params = new URLSearchParams();
   const ok = appendFilterParams(params, filters, opts.savedIds);
   if (!ok) {
@@ -226,7 +258,7 @@ export async function fetchSuggestions(
   q: string,
   signal?: AbortSignal
 ): Promise<SuggestionItem[]> {
-  if (IS_DEMO_MODE) return mockFetchSuggestions(q);
+  if (IS_DEMO_MODE) return (await loadMockApi()).mockFetchSuggestions(q);
   const params = new URLSearchParams({ q });
   const data = await getJson<{ items: SuggestionItem[] }>(
     `/api/listings/suggest?${params.toString()}`,

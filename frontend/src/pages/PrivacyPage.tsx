@@ -1,7 +1,7 @@
 export function PrivacyPage() {
   return (
     <article className="mx-auto max-w-2xl space-y-5 px-6 py-14 leading-7">
-      <h1 className="text-3xl font-semibold">Land GIS privacy policy</h1>
+      <h1 className="text-4xl font-bold tracking-[-.045em]">Privacy policy</h1>
       <p>
         Land GIS uses Cloudflare Turnstile to distinguish people from automated traffic.
         Turnstile runs in the background and processes signals from your browser and device.

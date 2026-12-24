@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import {
   currencyPerM2Unit,
   currencySymbol,
@@ -34,19 +34,33 @@ export function PriceHistoryChart({
 }: PriceHistoryChartProps) {
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   const gradId = useId();
+  const chartRef = useRef<SVGSVGElement>(null);
+  const [width, setWidth] = useState(540);
+  const hasHistory = history.length > 0;
+
+  // Match the viewBox to the panel so the labels stay readable on small screens.
+  useLayoutEffect(() => {
+    const svg = chartRef.current;
+    if (!svg) return;
+    const resize = () => setWidth(Math.max(220, svg.clientWidth));
+    const observer = new ResizeObserver(resize);
+    resize();
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, [hasHistory]);
 
   const sym = currencySymbol(currency);
   const unit = currencyPerM2Unit(currency);
   const firstLabel = fmtShortDate(firstSeenAt);
   const lastLabel = fmtShortDate(lastSeenAt);
 
-  if (history.length === 0) {
+  if (!hasHistory) {
     return (
       <section className="space-y-2">
         <h2 className="text-base font-semibold text-[var(--text-primary)]">Price history</h2>
         <p className="text-sm text-[var(--text-secondary)]">
           Price on request — no price history recorded since{' '}
-          <span className="font-mono text-[var(--text-primary)]">{firstLabel}</span>.
+          <span className="text-[var(--text-primary)]">{firstLabel}</span>.
         </p>
       </section>
     );
@@ -81,12 +95,10 @@ export function PriceHistoryChart({
   const selPpm =
     areaM2 && areaM2 > 0 ? `${fmtNum(Math.round(selPt.value / areaM2))}${unit}` : '';
 
-  const W = 540;
-  const H = 196;
-  const x0 = 80;
-  const x1 = 516;
+  const H = width < 420 ? 158 : 196;
+  const x1 = width - 14;
   const y0 = 20;
-  const y1 = 158;
+  const y1 = H - 38;
 
   let yLo: number;
   let yHi: number;
@@ -106,6 +118,8 @@ export function PriceHistoryChart({
     ticks = [hiTick, maxVal, lowTick];
   }
 
+  const tickLabels = ticks.map(v => fmtShortPrice(Math.round(v), currency));
+  const x0 = Math.max(54, ...tickLabels.map(label => label.length * 7.5 + 10));
   const ySpan = yHi - yLo || 1;
   const xAt = (i: number) =>
     chartPts.length <= 1 ? x0 : x0 + (i / (chartPts.length - 1)) * (x1 - x0);
@@ -128,36 +142,37 @@ export function PriceHistoryChart({
     <section className="space-y-4">
       <h2 className="text-base font-semibold text-[var(--text-primary)]">Price history</h2>
 
-      <div className="rounded-xl bg-[var(--bg-subtle)] p-4 sm:p-5 space-y-3">
+      <div className="price-chart rounded-[18px] p-4 sm:p-5 space-y-3 tabular">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex flex-wrap items-center gap-2.5">
-            <span className="font-mono font-semibold text-[var(--text-secondary)]">
+            <span className="font-semibold text-[var(--text-secondary)]">
               {hasChange ? selPt.date : flatDateRange}
             </span>
-            <span className="text-base font-mono font-bold text-[var(--text-primary)] tabular">
+            <span className="text-base font-bold text-[var(--text-primary)] tabular">
               {fmtNum(selPt.value)} {sym}
             </span>
             {!hasChange ? (
-              <span className="text-xs font-mono text-[var(--text-muted)]">Unchanged</span>
+              <span className="text-xs text-[var(--text-muted)]">Unchanged</span>
             ) : prevPt == null ? (
-              <span className="text-xs font-mono font-medium text-[var(--text-accent)]">Listed</span>
+              <span className="text-xs font-medium text-[var(--text-accent)]">Listed</span>
             ) : stepDiff < 0 ? (
-              <span className="text-xs font-mono font-semibold text-[var(--text-positive)] tabular">
+              <span className="text-xs font-semibold text-[var(--text-positive)] tabular">
                 −{fmtNum(Math.abs(stepDiff))} {sym} · {stepPct}%
               </span>
             ) : stepDiff > 0 ? (
-              <span className="text-xs font-mono font-semibold text-[var(--text-warning)] tabular">
+              <span className="text-xs font-semibold text-[var(--text-warning)] tabular">
                 +{fmtNum(stepDiff)} {sym} · +{stepPct}%
               </span>
             ) : (
-              <span className="text-xs font-mono text-[var(--text-muted)]">No change</span>
+              <span className="text-xs text-[var(--text-muted)]">No change</span>
             )}
           </div>
-          {selPpm && <span className="font-mono text-[var(--text-muted)] tabular">{selPpm}</span>}
+          {selPpm && <span className="text-[var(--text-muted)] tabular">{selPpm}</span>}
         </div>
 
         <svg
-          viewBox={`0 0 ${W} ${H}`}
+          ref={chartRef}
+          viewBox={`0 0 ${width} ${H}`}
           className="w-full block"
           role="img"
           aria-label="Price history chart"
@@ -175,14 +190,14 @@ export function PriceHistoryChart({
               <g key={i}>
                 <line x1={x0} y1={ty} x2={x1} y2={ty} stroke="var(--chart-grid)" strokeWidth={1} />
                 <text
-                  x={72}
+                  x={x0 - 8}
                   y={ty + 4}
                   textAnchor="end"
                   fontSize="12"
-                  fontFamily="monospace"
+                  fontFamily="inherit"
                   fill="var(--chart-axis)"
                 >
-                  {fmtShortPrice(Math.round(tv), currency)}
+                  {tickLabels[i]}
                 </text>
               </g>
             );
@@ -214,17 +229,18 @@ export function PriceHistoryChart({
             const tx = xAt(i);
             const anchor = i === 0 ? 'start' : i === chartPts.length - 1 ? 'end' : 'middle';
             const isSel = hasChange && i === selIdx;
-            if (chartPts.length > 6 && i !== 0 && i !== chartPts.length - 1 && i !== selIdx) {
-              return null;
+            if (i !== 0 && i !== chartPts.length - 1) {
+              if (tx - x0 < 68 || x1 - tx < 68) return null;
+              if (xAt(1) - x0 < 56 && !isSel) return null;
             }
             return (
               <text
                 key={`lbl-${i}`}
                 x={tx}
-                y={184}
+                y={H - 12}
                 textAnchor={anchor}
                 fontSize="12"
-                fontFamily="monospace"
+                fontFamily="inherit"
                 fontWeight={isSel ? 700 : 400}
                 fill={isSel ? 'var(--text-primary)' : 'var(--chart-axis)'}
               >
@@ -301,17 +317,17 @@ export function PriceHistoryChart({
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
                     <span className={`w-2.5 h-2.5 rounded-full ${dotCol} shrink-0`} />
-                    <span className="text-xs font-mono text-[var(--text-secondary)] w-14 shrink-0">
+                    <span className="text-xs text-[var(--text-secondary)] w-14 shrink-0">
                       {pt.date}
                     </span>
                     {i === 0 ? (
                       <span className="text-xs text-[var(--text-muted)]">Listed</span>
                     ) : diff < 0 ? (
-                      <span className="text-xs font-mono font-semibold text-[var(--text-positive)] tabular">
+                      <span className="text-xs font-semibold text-[var(--text-positive)] tabular">
                         −{fmtNum(Math.abs(diff))} {sym} · {pct}%
                       </span>
                     ) : diff > 0 ? (
-                      <span className="text-xs font-mono font-semibold text-[var(--text-warning)] tabular">
+                      <span className="text-xs font-semibold text-[var(--text-warning)] tabular">
                         +{fmtNum(diff)} {sym} · +{pct}%
                       </span>
                     ) : (
@@ -319,7 +335,7 @@ export function PriceHistoryChart({
                     )}
                   </span>
                   <span
-                    className={`text-xs sm:text-sm font-mono tabular shrink-0 ${
+                    className={`text-xs sm:text-sm tabular shrink-0 ${
                       isSel ? 'font-bold' : 'font-semibold'
                     } text-[var(--text-primary)]`}
                   >
