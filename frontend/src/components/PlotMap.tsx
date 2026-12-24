@@ -445,6 +445,63 @@ export function PlotMap({
         for (const [id, color] of Object.entries(fills)) {
           if (map.getLayer(id)) map.setPaintProperty(id, 'fill-color', color);
         }
+      } else {
+        // Replace OpenFreeMap's pitch-black dark basemap with a readable
+        // midnight-navy palette matching the rest of the dark theme.
+        const setPaint = (id: string, prop: string, val: unknown) => {
+          if (map.getLayer(id)) map.setPaintProperty(id, prop, val);
+        };
+        setPaint('background', 'background-color', '#132038');
+        setPaint('water', 'fill-color', '#0a162b');
+        setPaint('waterway', 'line-color', '#0d1d38');
+        setPaint('landuse_residential', 'fill-color', '#1a2a47');
+        setPaint('landuse_residential', 'fill-opacity', 0.65);
+        setPaint('landuse_park', 'fill-color', '#152c36');
+        setPaint('landcover_wood', 'fill-pattern', undefined);
+        setPaint('landcover_wood', 'fill-color', '#132833');
+        setPaint('building', 'fill-color', '#1d2f4e');
+        setPaint('building', 'fill-outline-color', '#2b4269');
+        setPaint('aeroway-area', 'fill-color', '#182742');
+        setPaint('aeroway-runway', 'line-color', '#293f66');
+        setPaint('aeroway-runway-casing', 'line-color', '#101c33');
+        setPaint('aeroway-taxiway', 'line-color', '#223557');
+        setPaint('road_area_pier', 'fill-color', '#1a2a47');
+        setPaint('road_pier', 'line-color', '#2a4066');
+        setPaint('highway_path', 'line-color', '#283d60');
+        setPaint('highway_minor', 'line-color', '#263b5e');
+        setPaint('highway_major_subtle', 'line-color', '#314b75');
+        setPaint('highway_major_casing', 'line-color', '#0f1a30');
+        setPaint('highway_major_inner', 'line-color', '#35517d');
+        setPaint('highway_motorway_subtle', 'line-color', '#3c5c8c');
+        setPaint('highway_motorway_casing', 'line-color', '#0c1629');
+        setPaint('highway_motorway_inner', 'line-color', '#45689c');
+        for (const id of ['railway', 'railway_minor', 'railway_transit']) {
+          setPaint(id, 'line-color', '#2f4569');
+        }
+        for (const id of ['railway_dashline', 'railway_minor_dashline', 'railway_transit_dashline']) {
+          setPaint(id, 'line-color', '#132038');
+        }
+        for (const id of ['boundary_state', 'boundary_country_z0-4', 'boundary_country_z5-']) {
+          setPaint(id, 'line-color', '#3e5780');
+        }
+        for (const id of ['place_other', 'place_suburb', 'place_village']) {
+          setPaint(id, 'text-color', '#9bb3d6');
+          setPaint(id, 'text-halo-color', 'rgba(11, 20, 38, 0.85)');
+        }
+        for (const id of ['place_town', 'place_city', 'place_city_large']) {
+          setPaint(id, 'text-color', '#cbdcf4');
+          setPaint(id, 'text-halo-color', 'rgba(11, 20, 38, 0.9)');
+        }
+        for (const id of ['place_state', 'place_country_other', 'place_country_minor', 'place_country_major']) {
+          setPaint(id, 'text-color', '#8da7cc');
+          setPaint(id, 'text-halo-color', 'rgba(11, 20, 38, 0.85)');
+        }
+        for (const id of ['highway_name_other', 'highway_name_motorway']) {
+          setPaint(id, 'text-color', '#8fa8cc');
+          setPaint(id, 'text-halo-color', 'rgba(11, 20, 38, 0.85)');
+        }
+        setPaint('water_name', 'text-color', '#6896cc');
+        setPaint('water_name', 'text-halo-color', 'rgba(10, 22, 43, 0.85)');
       }
 
       map.addSource('esri', {
