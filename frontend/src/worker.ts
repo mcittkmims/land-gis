@@ -1,3 +1,5 @@
+import { handleD1Api, handleD1Sync, type D1Database } from './d1Api';
+
 interface ExecutionContext {
   waitUntil(promise: Promise<unknown>): void;
 }
@@ -6,9 +8,8 @@ declare const caches: { default: Cache };
 
 interface Env {
   ASSETS: { fetch(req: Request): Promise<Response> };
-  BACKEND_API: { fetch(req: Request): Promise<Response> };
+  DB: D1Database;
   DOMAIN_TOKEN: string;
-  PROXY_TOKEN: string;
   TURNSTILE_SECRET: string;
   SESSION_SIGNING_KEY: string;
   CACHE_PURGE_TOKEN: string;
@@ -23,6 +24,9 @@ const SESSION_TTL_SEC = 900; // 15 minutes (IP + User-Agent bound)
 const VERSION_CACHE_PATH = '/__internal/cache-version';
 const SESSION_RATE_WINDOW_MS = 60_000;
 const SESSION_RATE_LIMIT = 20;
+const API_HOUR_WINDOW_MS = 3_600_000;
+const API_HOUR_LIMIT = 200;
+const DETAIL_HOUR_LIMIT = 45;
 
 const ALLOWED_QUERY_PARAMS = new Set([
   'q',
@@ -59,23 +63,34 @@ const SECURITY_HEADERS: Record<string, string> = {
 };
 
 const sessionBuckets = new Map<string, { start: number; count: number }>();
+const apiHourBuckets = new Map<string, { start: number; count: number }>();
+const detailHourBuckets = new Map<string, { start: number; count: number }>();
 const textEncoder = new TextEncoder();
 
-function allowSessionAttempt(clientIp: string): boolean {
+function allowBucket(
+  map: Map<string, { start: number; count: number }>,
+  key: string,
+  windowMs: number,
+  limit: number
+): boolean {
   const now = Date.now();
-  const key = clientIp || 'unknown';
-  if (sessionBuckets.size > 5000) {
-    for (const [k, v] of sessionBuckets) {
-      if (now - v.start >= SESSION_RATE_WINDOW_MS) sessionBuckets.delete(k);
+  const k = key || 'unknown';
+  if (map.size > 5000) {
+    for (const [mk, mv] of map) {
+      if (now - mv.start >= windowMs) map.delete(mk);
     }
   }
-  const existing = sessionBuckets.get(key);
-  if (!existing || now - existing.start >= SESSION_RATE_WINDOW_MS) {
-    sessionBuckets.set(key, { start: now, count: 1 });
+  const existing = map.get(k);
+  if (!existing || now - existing.start >= windowMs) {
+    map.set(k, { start: now, count: 1 });
     return true;
   }
   existing.count += 1;
-  return existing.count <= SESSION_RATE_LIMIT;
+  return existing.count <= limit;
+}
+
+function allowSessionAttempt(clientIp: string): boolean {
+  return allowBucket(sessionBuckets, clientIp, SESSION_RATE_WINDOW_MS, SESSION_RATE_LIMIT);
 }
 
 function withAssetHeaders(resp: Response, pathname: string): Response {
@@ -297,6 +312,33 @@ async function handleCachePurge(request: Request, env: Env): Promise<Response> {
   return jsonResponse({ ok: true, cacheVersion: version });
 }
 
+async function handleInternalSync(request: Request, env: Env): Promise<Response> {
+  if (request.method !== 'POST') {
+    return jsonResponse({ error: 'Method not allowed' }, 405);
+  }
+  const supplied = request.headers.get('X-Purge-Token') || '';
+  if (!env.CACHE_PURGE_TOKEN || !constantTimeEqual(supplied, env.CACHE_PURGE_TOKEN)) {
+    return jsonResponse({ error: 'Forbidden' }, 403);
+  }
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return jsonResponse({ error: 'Invalid JSON' }, 400);
+  }
+  try {
+    const res = await handleD1Sync(body, env.DB);
+    let cacheVersion: string | undefined;
+    if (body.purge === true) {
+      cacheVersion = await bumpCacheVersion(new URL(request.url).origin);
+    }
+    return jsonResponse({ ...res, ...(cacheVersion ? { cacheVersion } : {}) }, 200);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Sync failed';
+    return jsonResponse({ ok: false, error: msg }, 500);
+  }
+}
+
 function filterAllowedParams(searchParams: URLSearchParams): { qs: string; error?: string } {
   const clean = new URLSearchParams();
   const hasIds = searchParams.has('ids') && Boolean(searchParams.get('ids')?.trim());
@@ -391,59 +433,51 @@ async function handleApiProxy(
     }
   }
 
-  // 5. Forward privately over Cloudflare Workers VPC Service to Spring Boot on bazzite
-  const upstreamUrl = new URL(cleanPathAndQuery, 'http://landgis-backend:8080');
-  const upstreamHeaders = new Headers();
-  upstreamHeaders.set('Accept', request.headers.get('Accept') || 'application/json');
-  upstreamHeaders.set('X-Proxy-Token', env.PROXY_TOKEN);
-  upstreamHeaders.set('X-Requested-With', 'land-gis-web');
-  upstreamHeaders.set('Origin', env.PUBLIC_ORIGIN);
-  if (clientIp) {
-    upstreamHeaders.set('CF-Connecting-IP', clientIp);
+  // 5. Per-IP anti-scraping quotas (hourly API + detail-view quota)
+  if (!allowBucket(apiHourBuckets, clientIp, API_HOUR_WINDOW_MS, API_HOUR_LIMIT)) {
+    return jsonResponse({ error: 'Hourly request limit exceeded' }, 429, { 'Retry-After': '300' });
+  }
+  if (/^\/api\/listings\/\d+$/.test(rawPath)) {
+    if (!allowBucket(detailHourBuckets, clientIp, API_HOUR_WINDOW_MS, DETAIL_HOUR_LIMIT)) {
+      return jsonResponse({ error: 'Detail view limit exceeded' }, 429, { 'Retry-After': '300' });
+    }
   }
 
-  const upstreamReq = new Request(upstreamUrl.toString(), {
-    method: request.method,
-    headers: upstreamHeaders,
-    signal: AbortSignal.timeout(15_000),
+  // 6. Query Cloudflare D1 directly at the edge
+  let result: { status: number; body: unknown };
+  try {
+    const cleanParams = new URLSearchParams(qs);
+    result = await handleD1Api(rawPath, cleanParams, env.DB);
+  } catch (err) {
+    console.error('D1 API error', rawPath, err);
+    return jsonResponse({ error: 'Internal server error' }, 500);
+  }
+
+  const bodyStr = request.method === 'HEAD' ? null : JSON.stringify(result.body);
+  const respHeaders = new Headers({
+    'Content-Type': 'application/json; charset=utf-8',
+    'X-Cache': 'MISS',
+    'Cache-Control':
+      isCacheableGet && result.status === 200
+        ? `private, max-age=${browserTtlSec}`
+        : 'private, no-store',
+    ...SECURITY_HEADERS,
   });
 
-  let upstreamResp: Response;
-  try {
-    upstreamResp = await env.BACKEND_API.fetch(upstreamReq);
-  } catch (err) {
-    const isTimeout = err instanceof Error && err.name === 'TimeoutError';
-    return jsonResponse(
-      { error: isTimeout ? 'Upstream timeout' : 'Upstream unavailable' },
-      isTimeout ? 504 : 502
-    );
-  }
-
-  const respHeaders = new Headers(upstreamResp.headers);
-  respHeaders.set('X-Cache', 'MISS');
-  respHeaders.set(
-    'Cache-Control',
-    isCacheableGet && upstreamResp.status === 200
-      ? `private, max-age=${browserTtlSec}`
-      : 'private, no-store'
-  );
-  for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
-    respHeaders.set(k, v);
-  }
-
-  if (isCacheableGet && ttlSec > 0 && cacheKey && upstreamResp.status === 200) {
-    const toCache = upstreamResp.clone();
-    const cacheHeaders = new Headers(toCache.headers);
-    cacheHeaders.set('Cache-Control', `public, max-age=${ttlSec}`);
-    const cacheEntry = new Response(toCache.body, {
-      status: toCache.status,
+  if (isCacheableGet && ttlSec > 0 && cacheKey && result.status === 200 && bodyStr !== null) {
+    const cacheHeaders = new Headers({
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': `public, max-age=${ttlSec}`,
+    });
+    const cacheEntry = new Response(bodyStr, {
+      status: 200,
       headers: cacheHeaders,
     });
     ctx.waitUntil(caches.default.put(cacheKey, cacheEntry));
   }
 
-  return new Response(upstreamResp.body, {
-    status: upstreamResp.status,
+  return new Response(bodyStr, {
+    status: result.status,
     headers: respHeaders,
   });
 }
@@ -466,6 +500,9 @@ export default {
     }
     if (url.pathname === '/api/internal/purge-cache') {
       return handleCachePurge(request, env);
+    }
+    if (url.pathname === '/api/internal/sync') {
+      return handleInternalSync(request, env);
     }
     if (url.pathname.startsWith('/api/')) {
       return handleApiProxy(request, env, ctx);
