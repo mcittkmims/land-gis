@@ -22,8 +22,6 @@ import {
 import { useSavedStore } from '../savedStore';
 import type { ListingSummary } from '../types';
 
-const DEFAULT_COMPARE_LIMIT = 4;
-
 export function SavedPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const mode = searchParams.get('mode') === 'compare' ? 'compare' : 'list';
@@ -33,9 +31,7 @@ export function SavedPage() {
 
   const [records, setRecords] = useState<ListingSummary[]>([]);
   const [loading, setLoading] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<number[]>(() =>
-    saved.slice(0, DEFAULT_COMPARE_LIMIT).map((s) => s.id)
-  );
+  const [excludedIds, setExcludedIds] = useState<number[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
 
@@ -43,15 +39,9 @@ export function SavedPage() {
     setPrevBrowsePath('/saved');
   }, [setPrevBrowsePath]);
 
-  // Keep selectedIds synced with saved list: drop removed plots, and if user
-  // previously had fewer than 2 selected while saving new ones, fill up to default.
   useEffect(() => {
     const savedSet = new Set(saved.map((s) => s.id));
-    setSelectedIds((cur) => {
-      const kept = cur.filter((id) => savedSet.has(id));
-      if (kept.length > 0) return kept;
-      return saved.slice(0, DEFAULT_COMPARE_LIMIT).map((s) => s.id);
-    });
+    setExcludedIds((cur) => cur.filter((id) => savedSet.has(id)));
   }, [saved]);
 
   useEffect(() => {
@@ -75,7 +65,7 @@ export function SavedPage() {
   useEffect(() => {
     if (saved.length === 0) {
       setRecords([]);
-      setSelectedIds([]);
+      setExcludedIds([]);
       return;
     }
     const ctrl = new AbortController();
@@ -106,7 +96,7 @@ export function SavedPage() {
   };
 
   const toggleSelected = (id: number) => {
-    setSelectedIds((cur) =>
+    setExcludedIds((cur) =>
       cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]
     );
   };
@@ -118,10 +108,10 @@ export function SavedPage() {
     navigate('/explore');
   };
 
-  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const excludedSet = useMemo(() => new Set(excludedIds), [excludedIds]);
   const activeCompare = useMemo(
-    () => items.filter((x) => selectedSet.has(x.plot.id)),
-    [items, selectedSet]
+    () => items.filter((x) => !excludedSet.has(x.plot.id)),
+    [items, excludedSet]
   );
 
   const compareStats = useMemo(() => {
@@ -203,7 +193,7 @@ export function SavedPage() {
             type="button"
             onClick={() => {
               clearAll();
-              setSelectedIds([]);
+              setExcludedIds([]);
               setPickerOpen(false);
             }}
             className="px-2 py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-2 cursor-pointer whitespace-nowrap"
@@ -281,7 +271,7 @@ export function SavedPage() {
                       type="button"
                       onClick={() => {
                         removeSaved(p.id);
-                        setSelectedIds((cur) => cur.filter((x) => x !== p.id));
+                        setExcludedIds((cur) => cur.filter((x) => x !== p.id));
                       }}
                       aria-label="Remove from Saved"
                       title="Remove from Saved"
@@ -442,19 +432,19 @@ export function SavedPage() {
                         Select plots
                       </span>
                       <div className="flex items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSelectedIds(items.slice(0, DEFAULT_COMPARE_LIMIT).map((x) => x.plot.id))
-                          }
-                          className="text-[var(--text-accent)] hover:underline cursor-pointer font-medium"
-                        >
-                          First {Math.min(items.length, DEFAULT_COMPARE_LIMIT)}
-                        </button>
-                        {selectedIds.length > 0 && (
+                        {activeCompare.length < items.length && (
                           <button
                             type="button"
-                            onClick={() => setSelectedIds([])}
+                            onClick={() => setExcludedIds([])}
+                            className="text-[var(--text-accent)] hover:underline cursor-pointer font-medium"
+                          >
+                            Select all
+                          </button>
+                        )}
+                        {activeCompare.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setExcludedIds(items.map((x) => x.plot.id))}
                             className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                           >
                             Clear
@@ -464,7 +454,7 @@ export function SavedPage() {
                     </div>
                     <div className="thin-scrollbar overflow-y-auto max-h-72 p-1.5 space-y-0.5">
                       {items.map(({ plot: p }) => {
-                        const checked = selectedSet.has(p.id);
+                        const checked = !excludedSet.has(p.id);
                         const priceVal = fmtDisplayPrice(p.price, p.currency, filters.currency, rates).value;
                         return (
                           <button
@@ -529,12 +519,10 @@ export function SavedPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      setSelectedIds(items.slice(0, DEFAULT_COMPARE_LIMIT).map((x) => x.plot.id))
-                    }
+                    onClick={() => setExcludedIds([])}
                     className="px-4 py-2.5 rounded-full text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-muted)] cursor-pointer transition-colors"
                   >
-                    Compare first {Math.min(items.length, DEFAULT_COMPARE_LIMIT)}
+                    Compare all
                   </button>
                 </div>
               </div>
