@@ -341,7 +341,7 @@ def lg_route(path, ad, is_map):
         print("    lg error", os.path.basename(path), e)
         return []
     if pl:
-        print(f"    L {os.path.basename(path)} inliers={pl['inliers']} half={pl['half']} rot={pl['rot']} -> {res}", flush=True)
+        print(f"    L {os.path.basename(path)} inliers={pl['inliers']} half={pl['half']} rot={pl['rot']} layer={pl.get('layer', '2020')} -> {res}", flush=True)
     return res
 
 

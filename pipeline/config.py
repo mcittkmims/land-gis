@@ -57,7 +57,7 @@ HARDWARE_PROFILES: Dict[str, Dict[str, Any]] = {
         "prefetch": 4,
         "omp_threads": 4,
         "use_fp16": False,
-        "max_windows": 50,
+        "max_windows": 60,
         "fallback_max_windows": 16,
         "wfeat_cache": 800,
         "lg_size": 768,
