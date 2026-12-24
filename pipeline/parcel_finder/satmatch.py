@@ -26,6 +26,9 @@ def ortho(cx, cy, half, mpp, layer=None):
     n = int(2 * half / mpp)
     tag = "" if layer == "orthophoto:Ortofoto" else "_" + layer.split(":")[-1]
     key = os.path.join(sm.CACHE, f"ortho{tag}_{cx:.0f}_{cy:.0f}_{half}_{mpp}.jpg")
+    missing_key = key + ".missing"
+    if os.path.exists(missing_key):
+        return None
     if not os.path.exists(key) and not tag and os.environ.get("PF_ORTHO_LOCAL", "1") == "1":
         _compose(cx, cy, half, mpp, n, key)         # from our own copy of the orthophoto, when it covers the tile
     if not os.path.exists(key) and os.environ.get("PF_ORTHO_OFFLINE") == "1":
@@ -34,6 +37,7 @@ def ortho(cx, cy, half, mpp, layer=None):
         q = {"service": "WMS", "version": "1.1.1", "request": "GetMap", "layers": layer, "styles": "",
              "srs": "EPSG:4026", "bbox": f"{cx-half:.1f},{cy-half:.1f},{cx+half:.1f},{cy+half:.1f}",
              "width": str(n), "height": str(n), "format": "image/jpeg"}
+        err = None
         for i in range(3):
             try:
                 resp = urllib.request.urlopen(urllib.request.Request(
@@ -45,6 +49,13 @@ def ortho(cx, cy, half, mpp, layer=None):
                     if time.time() > end:
                         raise TimeoutError("tile download over 120 s")
                 if data[:2] != b"\xff\xd8":
+                    if b"ServiceException" in data or i >= 1:
+                        try:
+                            open(missing_key, "wb").close()
+                        except OSError:
+                            pass
+                        print("    ortho missing (cached):", os.path.basename(key), flush=True)
+                        return None
                     raise ValueError("not a JPEG")
                 part = f"{key}.{os.getpid()}.part"           # per process: the bulk downloader may fetch the same tile
                 open(part, "wb").write(data)
@@ -53,7 +64,7 @@ def ortho(cx, cy, half, mpp, layer=None):
                 break
             except Exception as e:  # noqa: BLE001
                 err = e
-                time.sleep(5 * (i + 1))
+                time.sleep(2 if isinstance(e, ValueError) else 5 * (i + 1))
         else:
             print("    ortho failed:", os.path.basename(key), err, flush=True)     # visible in run logs: rerun the ad
             return None
