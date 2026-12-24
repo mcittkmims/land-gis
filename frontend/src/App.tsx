@@ -40,8 +40,8 @@ const SavedPage = lazy(() =>
 
 function RouteFallback() {
   return (
-    <div className="min-h-[60vh] flex items-center justify-center text-sm text-[var(--text-muted)]">
-      Loading…
+    <div className="min-h-[60vh] flex items-center justify-center">
+      <span className="spinner spinner-lg" role="status" aria-label="Loading page" />
     </div>
   );
 }

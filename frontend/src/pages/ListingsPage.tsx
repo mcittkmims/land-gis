@@ -95,24 +95,32 @@ export function ListingsPage() {
       ) : (
         <div className="listings-results max-w-[1280px] mx-auto px-4 sm:px-8 pt-3 pb-4 sm:pb-5">
           <div className="results-count mb-3">
-            <span>
-              {loading && items.length === 0
-                ? 'Loading…'
-                : `${total.toLocaleString('en-US').replace(/,/g, ' ')} ${
-                    total === 1 ? 'listing' : 'listings'
-                  }`}
-            </span>
+            {loading && items.length === 0 ? (
+              <span className="shimmer inline-block h-4 w-28 rounded-full" role="status" aria-label="Loading listings" />
+            ) : (
+              <span>
+                {`${total.toLocaleString('en-US').replace(/,/g, ' ')} ${
+                  total === 1 ? 'listing' : 'listings'
+                }`}
+              </span>
+            )}
             {loading && items.length > 0 && (
-              <span className="text-[11px] text-[var(--text-muted)]">Updating…</span>
+              <span className="spinner" role="status" aria-label="Updating listings" />
             )}
           </div>
           {view === 'grid' ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
             {loading && items.length === 0 && Array.from({ length: 6 }, (_, i) => (
-              <div key={i} aria-hidden="true" className="plot-skeleton">
-                <div className="aspect-[10/7] rounded-2xl" />
-                <div className="mt-3 h-4 w-2/3 rounded" />
-                <div className="mt-2 h-3 w-1/3 rounded" />
+              <div key={i} aria-hidden="true" className="plot-card overflow-hidden">
+                <div className="shimmer aspect-[10/7] w-full" />
+                <div className="plot-summary space-y-2.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="shimmer h-4 w-2/5 rounded-md" />
+                    <div className="shimmer h-4 w-1/4 rounded-md" />
+                  </div>
+                  <div className="shimmer h-3 w-3/5 rounded-md" />
+                  <div className="shimmer h-3 w-2/5 rounded-md" />
+                </div>
               </div>
             ))}
             {items.map((p) => {
@@ -206,6 +214,26 @@ export function ListingsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-default)] text-xs sm:text-sm">
+              {loading && items.length === 0 && Array.from({ length: 6 }, (_, i) => (
+                <tr key={i} aria-hidden="true">
+                  <td className="py-3 px-4">
+                    <div className="flex items-center gap-3.5">
+                      <div className="shimmer w-[68px] h-[48px] rounded-md shrink-0" />
+                      <div className="space-y-1.5 flex-1">
+                        <div className="shimmer h-3.5 w-28 rounded-md" />
+                        <div className="shimmer h-3 w-20 rounded-md" />
+                      </div>
+                    </div>
+                  </td>
+                  <td className="py-3 px-3"><div className="shimmer h-3 w-24 rounded-md" /></td>
+                  <td className="py-3 px-3"><div className="shimmer h-3 w-16 rounded-md ml-auto" /></td>
+                  <td className="py-3 px-3"><div className="shimmer h-3.5 w-20 rounded-md ml-auto" /></td>
+                  <td className="py-3 px-3"><div className="shimmer h-3 w-14 rounded-md ml-auto" /></td>
+                  <td className="py-3 px-3"><div className="shimmer h-3 w-20 rounded-md" /></td>
+                  <td className="py-3 px-3"><div className="shimmer h-3 w-16 rounded-md" /></td>
+                  <td className="py-3 px-4"><div className="shimmer h-8 w-8 rounded-full ml-auto" /></td>
+                </tr>
+              ))}
               {items.map((p) => {
                 const savedFlag = isSaved(p.id);
                 const loc = displayLocality(p);

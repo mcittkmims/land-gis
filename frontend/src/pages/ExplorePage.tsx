@@ -312,15 +312,17 @@ export function ExplorePage() {
             } ${mapOnly ? 'lg:hidden' : 'lg:block'} lg:col-span-5 overflow-y-auto px-2 pt-3 pb-4 sm:px-4`}
           >
             <div className="results-count px-1 mb-3">
-              <span>
-                {!mapBounds || (loading && items.length === 0)
-                  ? 'Loading…'
-                  : `${total.toLocaleString('en-US').replace(/,/g, ' ')} ${
-                      total === 1 ? 'listing' : 'listings'
-                    } in view`}
-              </span>
+              {!mapBounds || (loading && items.length === 0) ? (
+                <span className="shimmer inline-block h-4 w-36 rounded-full" role="status" aria-label="Loading listings" />
+              ) : (
+                <span>
+                  {`${total.toLocaleString('en-US').replace(/,/g, ' ')} ${
+                    total === 1 ? 'listing' : 'listings'
+                  } in view`}
+                </span>
+              )}
               {loading && items.length > 0 && (
-                <span className="text-[11px] text-[var(--text-muted)]">Updating…</span>
+                <span className="spinner" role="status" aria-label="Updating listings" />
               )}
             </div>
 
@@ -353,6 +355,29 @@ export function ExplorePage() {
                     </button>
                   )}
                 </div>
+              </div>
+            )}
+
+            {(!mapBounds || loading) && items.length === 0 && !error && (
+              <div aria-hidden="true" className="space-y-2">
+                {Array.from({ length: 6 }, (_, i) => (
+                  <div key={i} className="explore-row pointer-events-none">
+                    <div className="shimmer shrink-0 w-[92px] sm:w-[122px] xl:w-[136px] aspect-[40/31] rounded-xl" />
+                    <div className="min-w-0 flex-1 flex flex-col justify-between py-0.5">
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="shimmer h-4 w-2/5 rounded-md" />
+                          <div className="shimmer h-4 w-1/4 rounded-md" />
+                        </div>
+                        <div className="shimmer h-3 w-3/5 rounded-md" />
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-2">
+                        <div className="shimmer h-3 w-2/5 rounded-md" />
+                        <div className="shimmer h-7 w-16 rounded-full" />
+                      </div>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
 

@@ -334,9 +334,23 @@ aside.plot-panel, .price-chart {
 
 /* Shared feedback for parcel thumbnails, search, navigation and filters. */
 a:has(> .parcel-thumb), article > div:has(> .parcel-thumb) { overflow: hidden; border-radius: inherit; }
-.plot-skeleton > div {
-  background: linear-gradient(105deg, var(--bg-skeleton) 32%, var(--bg-subtle) 50%, var(--bg-skeleton) 68%);
+.plot-skeleton > div, .shimmer {
+  background: linear-gradient(105deg, var(--bg-skeleton) 32%, var(--bg-muted) 50%, var(--bg-skeleton) 68%);
   background-size: 250% 100%;
+}
+.spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  border: 2px solid color-mix(in srgb, var(--text-muted) 28%, transparent);
+  border-top-color: #fdbb30;
+  flex-shrink: 0;
+}
+.spinner-lg {
+  width: 28px;
+  height: 28px;
+  border-width: 2.5px;
 }
 @media (prefers-reduced-motion: no-preference) {
   .parcel-thumb { transition: scale 350ms ease; }
@@ -350,7 +364,8 @@ a:has(> .parcel-thumb), article > div:has(> .parcel-thumb) { overflow: hidden; b
   .hero-popover, .map-peek { animation: appear 170ms ease-out; }
   .filter-backdrop { animation: fade-in 170ms ease-out; }
   .filter-backdrop > [role="dialog"] { animation: appear 260ms cubic-bezier(.18,.78,.22,1); }
-  .plot-skeleton > div { animation: shimmer 1.6s linear infinite; }
+  .plot-skeleton > div, .shimmer { animation: shimmer 1.6s linear infinite; }
+  .spinner { animation: spin 720ms linear infinite; }
   .detail-photo { animation: fade-in 180ms ease-out; }
   .site-brand { view-transition-name: brand; }
   .site-header nav { view-transition-name: navigation; }
@@ -376,6 +391,7 @@ a:has(> .parcel-thumb), article > div:has(> .parcel-thumb) { overflow: hidden; b
 }
 @keyframes tint { 0%, 40% { opacity: .12; } 100% { opacity: 1; } }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -70% 0; } }
+@keyframes spin { to { transform: rotate(360deg); } }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes bookmark-in { from { transform: scale(.75); } 60% { transform: scale(1.18); } }
 @keyframes appear { from { transform: translateY(8px); opacity: 0; } }

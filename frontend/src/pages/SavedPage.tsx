@@ -221,13 +221,13 @@ export function SavedPage() {
             >
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
                 {Array.from({ length: Math.min(saved.length, 3) }, (_, i) => (
-                  <div key={i} className="plot-skeleton space-y-3">
-                    <div className="aspect-[16/10] rounded-2xl" />
-                    <div className="h-4 w-3/4 rounded-md" />
-                    <div className="h-3.5 w-1/2 rounded-md" />
-                    <div className="h-5 w-2/3 rounded-md" />
-                    <div className="h-3.5 w-full rounded-md" />
-                    <div className="h-3.5 w-5/6 rounded-md" />
+                  <div key={i} className="space-y-3">
+                    <div className="shimmer aspect-[16/10] rounded-2xl" />
+                    <div className="shimmer h-4 w-3/4 rounded-md" />
+                    <div className="shimmer h-3.5 w-1/2 rounded-md" />
+                    <div className="shimmer h-5 w-2/3 rounded-md" />
+                    <div className="shimmer h-3.5 w-full rounded-md" />
+                    <div className="shimmer h-3.5 w-5/6 rounded-md" />
                   </div>
                 ))}
               </div>
@@ -239,19 +239,19 @@ export function SavedPage() {
               className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6"
             >
               {Array.from({ length: skeletonCount }, (_, i) => (
-                <div key={i} className="plot-card plot-skeleton overflow-hidden">
-                  <div className="w-full aspect-[4/3]" />
+                <div key={i} className="plot-card overflow-hidden">
+                  <div className="shimmer w-full aspect-[4/3]" />
                   <div className="p-4 space-y-3">
                     <div className="flex items-center justify-between gap-3">
-                      <div className="h-4 w-2/5 rounded-md" />
-                      <div className="h-4 w-1/4 rounded-md" />
+                      <div className="shimmer h-4 w-2/5 rounded-md" />
+                      <div className="shimmer h-4 w-1/4 rounded-md" />
                     </div>
-                    <div className="h-3 w-3/5 rounded-md" />
+                    <div className="shimmer h-3 w-3/5 rounded-md" />
                     <div className="pt-2 space-y-2">
-                      <div className="h-3 w-full rounded-md" />
-                      <div className="h-3 w-4/5 rounded-md" />
+                      <div className="shimmer h-3 w-full rounded-md" />
+                      <div className="shimmer h-3 w-4/5 rounded-md" />
                     </div>
-                    <div className="h-8 w-full rounded-lg" />
+                    <div className="shimmer h-8 w-full rounded-lg" />
                   </div>
                 </div>
               ))}

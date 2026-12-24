@@ -144,8 +144,42 @@ export function PlotDetailPage() {
 
   if (loading) {
     return (
-      <div className="max-w-[1180px] mx-auto px-4 sm:px-8 pt-6 pb-16">
-        <div className="text-sm text-[var(--text-muted)]">Loading listing…</div>
+      <div
+        role="status"
+        aria-label="Loading plot details"
+        className="max-w-[1040px] mx-auto px-4 sm:px-8 pt-4 pb-16 sm:pt-5 sm:pb-20"
+      >
+        <div className="pb-4 sm:pb-5">
+          <div className="shimmer h-4 w-16 rounded-full" />
+        </div>
+        <div className="mb-5 sm:mb-7 space-y-3.5">
+          <div className="shimmer w-full aspect-[4/3] sm:aspect-[16/9] max-h-[460px] rounded-[20px]" />
+          <div className="flex items-center gap-6 pb-2.5 border-b border-[var(--border-default)]">
+            <div className="shimmer h-3.5 w-14 rounded-full" />
+            <div className="shimmer h-3.5 w-16 rounded-full" />
+            <div className="shimmer h-3.5 w-12 rounded-full" />
+          </div>
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-x-12 items-start">
+          <div className="lg:col-span-7 space-y-4">
+            <div className="shimmer h-3.5 w-40 rounded-full" />
+            <div className="shimmer h-9 w-3/4 rounded-xl" />
+            <div className="shimmer h-4 w-2/3 rounded-full" />
+            <div className="pt-4 space-y-2.5">
+              <div className="shimmer h-3.5 w-full rounded-md" />
+              <div className="shimmer h-3.5 w-5/6 rounded-md" />
+              <div className="shimmer h-3.5 w-2/3 rounded-md" />
+            </div>
+          </div>
+          <div className="plot-panel lg:col-span-4 lg:col-start-9 rounded-[20px] p-5 space-y-4">
+            <div className="space-y-2">
+              <div className="shimmer h-8 w-36 rounded-lg" />
+              <div className="shimmer h-4 w-24 rounded-full" />
+            </div>
+            <div className="shimmer h-10 w-full rounded-full" />
+            <div className="shimmer h-10 w-full rounded-full" />
+          </div>
+        </div>
       </div>
     );
   }
