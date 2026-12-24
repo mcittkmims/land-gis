@@ -10,7 +10,7 @@
     "build:cf": "VITE_DEMO_MODE=false VITE_TURNSTILE_SITE_KEY=${VITE_TURNSTILE_SITE_KEY:-0x4AAAAAAG8VWLD-7Dxeip6H} tsc && VITE_DEMO_MODE=false VITE_TURNSTILE_SITE_KEY=${VITE_TURNSTILE_SITE_KEY:-0x4AAAAAAG8VWLD-7Dxeip6H} vite build",
     "build:demo": "VITE_DEMO_MODE=true tsc && VITE_DEMO_MODE=true vite build",
     "preview": "vite preview",
-    "deploy:cf": "npm run build:cf && wrangler deploy"
+    "deploy:cf": "npm run build:cf && wrangler deploy --config ../backend/wrangler.jsonc"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",

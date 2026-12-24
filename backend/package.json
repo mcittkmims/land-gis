@@ -1,0 +1,16 @@
+{
+  "name": "land-gis-backend",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "dev": "wrangler dev",
+    "deploy": "npm --prefix ../frontend run build:cf && wrangler deploy",
+    "d1:migrate": "wrangler d1 execute land-gis-db --remote --file=./migrations/0001_init.sql"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "wrangler": "^4.176.0"
+  }
+}
