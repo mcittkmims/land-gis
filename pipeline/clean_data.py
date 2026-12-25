@@ -61,6 +61,14 @@ _AREA_TEXT_ARI_RE = re.compile(
     r"(?<![0-9])(\d+(?:[.,]\d+)?)\s*(?:de\s+)?(?:ari|ar|sote|so[țt]i|соток|сотки|сотка)\b",
     flags=re.IGNORECASE,
 )
+_AREA_TEXT_M2_RE = re.compile(
+    r"(?<![0-9])(\d+(?:[.,]\d+)?)\s*(?:m\s*²|m2|mp|м\s*²|м2|кв\.?\s*м)\b",
+    flags=re.IGNORECASE,
+)
+_BUILDING_AREA_PREFIX_RE = re.compile(
+    r"(?:cas[ăa]|c[ăa]su[țt][ăa]|vil[ăa]|cl[ăa]dir|hal[ăa]|construc[țt]i|apartament|дом|здани|помещен|строени)\w*\W{0,20}$",
+    flags=re.IGNORECASE,
+)
 
 _REPEATING_PLACEHOLDER_PRICES = {
     1111111, 2222222, 3333333, 4444444, 5555555, 6666666, 7777777, 8888888, 9999999,
@@ -354,6 +362,37 @@ def repair_huge_decimal_area(
     return area_m2, None
 
 
+def extract_area_from_text(
+    title: Optional[str],
+    description: Optional[str],
+) -> tuple[Optional[float], Optional[str]]:
+    """Fallback area extractor from title (preferred) or description for any portal.
+
+    Returns ``(area_m2, area_original)`` or ``(None, None)``. Skips ``m²`` mentions
+    immediately preceded by building words (e.g. ``casă 120 m²``) so house floor
+    area is not mistaken for land area.
+    """
+    for chunk in (title or "", description or ""):
+        if not chunk:
+            continue
+        for m in _AREA_TEXT_HA_RE.finditer(chunk):
+            val = _parse_float(m.group(1))
+            if val is not None and 0.01 <= val <= 500.0:
+                return round(val * 10_000.0, 2), f"{val:g} ha"
+        for m in _AREA_TEXT_ARI_RE.finditer(chunk):
+            val = _parse_float(m.group(1))
+            if val is not None and 0.5 <= val <= 50_000.0:
+                return round(val * 100.0, 2), f"{val:g} ari"
+        for m in _AREA_TEXT_M2_RE.finditer(chunk):
+            prefix = chunk[max(0, m.start() - 30) : m.start()]
+            if _BUILDING_AREA_PREFIX_RE.search(prefix):
+                continue
+            val = _parse_float(m.group(1))
+            if val is not None and 50.0 <= val <= 5_000_000.0:
+                return round(val, 2), f"{val:g} m²"
+    return None, None
+
+
 def is_placeholder_price(price: Optional[float], currency: Optional[str]) -> bool:
     """Return True for unambiguous placeholder or per-unit fake total prices."""
     if price is None:
@@ -383,6 +422,7 @@ def clean_listing_anomalies(conn: Any) -> dict[str, int]:
         "cleared_tiny_areas": 0,
         "fixed_decimal_areas": 0,
         "cleared_absurd_areas": 0,
+        "filled_missing_areas": 0,
         "cleared_placeholder_prices": 0,
     }
 
@@ -451,6 +491,28 @@ def clean_listing_anomalies(conn: Any) -> dict[str, int]:
                     (new_m2, new_orig, lid),
                 )
                 stats["fixed_decimal_areas"] += 1
+
+        # 3b. Fill missing area_m2 from title/description across all portals
+        cur.execute(
+            """
+            SELECT id, title, description
+            FROM listing
+            WHERE active = TRUE
+              AND (area_m2 IS NULL OR area_m2 <= 0)
+            """
+        )
+        for lid, title, description in cur.fetchall():
+            ext_m2, ext_orig = extract_area_from_text(title, description)
+            if ext_m2 is not None:
+                cur.execute(
+                    """
+                    UPDATE listing
+                    SET area_m2 = %s, area_original = %s
+                    WHERE id = %s
+                    """,
+                    (ext_m2, ext_orig, lid),
+                )
+                stats["filled_missing_areas"] += 1
 
         # 4. Clear unambiguous placeholder / per-unit fake prices
         cur.execute(

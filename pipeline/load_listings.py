@@ -13,6 +13,7 @@ from typing import Any, Optional, Union
 from psycopg2.extras import Json, execute_batch, execute_values
 
 from . import config
+from .clean_data import extract_area_from_text
 from .db import get_conn, transaction
 from .parsers import PARSERS
 
@@ -176,6 +177,11 @@ def load_snapshot(
                 }
 
             for ad in ads:
+                if ad.get("area_m2") is None or ad["area_m2"] <= 0:
+                    fb_m2, fb_orig = extract_area_from_text(ad.get("title"), ad.get("description"))
+                    if fb_m2 is not None:
+                        ad["area_m2"] = fb_m2
+                        ad["area_original"] = fb_orig
                 ext_id = ad["external_id"]
                 seen_ids.add(ext_id)
                 lat = ad["lat"]

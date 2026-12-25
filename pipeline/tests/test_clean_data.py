@@ -89,6 +89,34 @@ class TestAreaAndPriceRepairs:
             None,
         )
 
+    def test_extract_area_from_text(self):
+        # CasaMare description-only area (#11853)
+        assert clean_data.extract_area_from_text(
+            "Spre vânzare teren pentru construcție | Tohatin",
+            "Caracteristici tehnice: Suprafața totală: 3 ari Destinație: construcție",
+        ) == (300.0, "3 ari")
+        # Russian 999.md ad
+        assert clean_data.extract_area_from_text(
+            "срочно продаётся участок 6 соток", ""
+        ) == (600.0, "6 ari")
+        # Title wins over per-lot breakdown in description (#11675)
+        assert clean_data.extract_area_from_text(
+            "Teren Agricol de Vânzare – 88 Ari | Cojușna",
+            "compusă din două terenuri a câte 44 ari",
+        ) == (8800.0, "88 ari")
+        # Hectares with comma decimal
+        assert clean_data.extract_area_from_text(
+            "Teren agricol", "suprafața de 0,8337 ha"
+        ) == (8337.0, "0.8337 ha")
+        # Square meters
+        assert clean_data.extract_area_from_text(
+            "Teren pentru construcții", "Suprafața terenului 650 m²"
+        ) == (650.0, "650 m²")
+        # Skip house floor area in m²
+        assert clean_data.extract_area_from_text(
+            "Teren cu casă 120 m²", "casă 120 m² în Chișinău"
+        ) == (None, None)
+
     def test_placeholder_prices_and_buy_requests(self):
         assert clean_data.is_placeholder_price(1.0, "EUR")
         assert clean_data.is_placeholder_price(1.0, "MDL")
