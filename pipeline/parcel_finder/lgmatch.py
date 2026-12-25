@@ -58,6 +58,12 @@ def _models():
         use_fp16 = dev.type == "cuda" and os.environ.get("PF_USE_FP16", "1") != "0"
         if dev.type == "cuda":
             torch.backends.cudnn.benchmark = True
+            workers = max(1, int(os.environ.get("PF_WORKERS", "1")))
+            if workers >= 2:
+                try:
+                    torch.cuda.set_per_process_memory_fraction(round(0.88 / workers, 2))
+                except Exception:
+                    pass
             # CUDA handles dynamic shapes natively: enable LightGlue early-exit + point pruning
             lg_params = {"depth_confidence": 0.95, "width_confidence": 0.99}
         else:

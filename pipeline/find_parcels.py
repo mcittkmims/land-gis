@@ -66,6 +66,9 @@ def configure_pf_env() -> None:
     os.environ.setdefault("PF_OCR_BACKEND", str(prof["ocr_backend"]))
     os.environ.setdefault("PF_USE_FP16", "1" if prof["use_fp16"] else "0")
     os.environ.setdefault("OMP_NUM_THREADS", str(prof["omp_threads"]))
+    os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+    if "workers" in prof:
+        os.environ.setdefault("PF_WORKERS", str(prof["workers"]))
     if "max_windows" in prof:
         os.environ.setdefault("PF_L_MAXWIN", str(prof["max_windows"]))
     if "fallback_max_windows" in prof:
