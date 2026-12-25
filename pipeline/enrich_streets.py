@@ -110,7 +110,8 @@ def enrich_listing_streets(conn: Any) -> dict[str, int]:
         if int(cur.fetchone()[0]) == 0:
             return {"parcel_streets": 0, "pin_streets": 0}
 
-        # 1. Matched listings (exact_parcel / portion): nearest named road within 80 m of parcel polygon
+        # 1. Matched listings (exact_parcel / portion): up to 3 nearest distinct named roads within 120 m
+        # (so parcels on a side lane off a major arterial like Șoseaua Muncești match both streets).
         cur.execute(
             """
             WITH parcel_geoms AS (
@@ -122,40 +123,49 @@ def enrich_listing_streets(conn: Any) -> dict[str, int]:
                 GROUP BY lp.listing_id
             ),
             nearest AS (
-                SELECT pg.listing_id, r.name AS street_name
+                SELECT pg.listing_id,
+                       (
+                         SELECT string_agg(sub.name, ', ' ORDER BY sub.d)
+                         FROM (
+                           SELECT r.name, MIN(ST_Distance(r.geom::geography, pg.geom::geography)) AS d
+                           FROM osm_road r
+                           WHERE ST_DWithin(r.geom, pg.geom, 0.0018)
+                             AND ST_DWithin(r.geom::geography, pg.geom::geography, 120)
+                           GROUP BY r.name
+                           ORDER BY d ASC
+                           LIMIT 3
+                         ) sub
+                       ) AS street_name
                 FROM parcel_geoms pg
-                CROSS JOIN LATERAL (
-                    SELECT r.name
-                    FROM osm_road r
-                    WHERE ST_DWithin(r.geom, pg.geom, 0.0012)
-                      AND ST_DWithin(r.geom::geography, pg.geom::geography, 80)
-                    ORDER BY ST_Distance(r.geom::geography, pg.geom::geography) ASC
-                    LIMIT 1
-                ) r
             )
             UPDATE listing l
             SET street_name = n.street_name
             FROM nearest n
             WHERE l.id = n.listing_id
+              AND n.street_name IS NOT NULL
               AND COALESCE(l.street_name, '') <> n.street_name
             """
         )
         parcel_streets = cur.rowcount
 
-        # 2. Unmatched approximate listings: nearest named road within 40 m of seller pin
+        # 2. Unmatched approximate listings: up to 2 nearest distinct named roads within 60 m of seller pin
         cur.execute(
             """
             WITH nearest AS (
-                SELECT l.id AS listing_id, r.name AS street_name
+                SELECT l.id AS listing_id,
+                       (
+                         SELECT string_agg(sub.name, ', ' ORDER BY sub.d)
+                         FROM (
+                           SELECT r.name, MIN(ST_Distance(r.geom::geography, l.pin_geom::geography)) AS d
+                           FROM osm_road r
+                           WHERE ST_DWithin(r.geom, l.pin_geom, 0.001)
+                             AND ST_DWithin(r.geom::geography, l.pin_geom::geography, 60)
+                           GROUP BY r.name
+                           ORDER BY d ASC
+                           LIMIT 2
+                         ) sub
+                       ) AS street_name
                 FROM listing l
-                CROSS JOIN LATERAL (
-                    SELECT r.name
-                    FROM osm_road r
-                    WHERE ST_DWithin(r.geom, l.pin_geom, 0.0006)
-                      AND ST_DWithin(r.geom::geography, l.pin_geom::geography, 40)
-                    ORDER BY ST_Distance(r.geom::geography, l.pin_geom::geography) ASC
-                    LIMIT 1
-                ) r
                 WHERE l.active = TRUE
                   AND l.location_kind = 'approximate'
                   AND l.pin_geom IS NOT NULL
@@ -165,6 +175,7 @@ def enrich_listing_streets(conn: Any) -> dict[str, int]:
             SET street_name = n.street_name
             FROM nearest n
             WHERE l.id = n.listing_id
+              AND n.street_name IS NOT NULL
               AND COALESCE(l.street_name, '') <> n.street_name
             """
         )
