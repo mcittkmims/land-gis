@@ -369,6 +369,7 @@ async function buildCommonFilters(params: URLSearchParams): Promise<{
         ${foldSql('l.locality')} LIKE ? ESCAPE '\\'
         OR ${foldSql('l.district')} LIKE ? ESCAPE '\\'
         OR ${foldSql('l.commune')} LIKE ? ESCAPE '\\'
+        OR ${foldSql('l.street_name')} LIKE ? ESCAPE '\\'
         OR ${foldSql('l.title')} LIKE ? ESCAPE '\\'
         OR ${foldSql('l.description')} LIKE ? ESCAPE '\\'
         OR EXISTS (
@@ -376,7 +377,7 @@ async function buildCommonFilters(params: URLSearchParams): Promise<{
           WHERE lp2.listing_id = l.id AND LOWER(lp2.cadastral_code) LIKE ? ESCAPE '\\'
         )
       )`);
-      binds.push(like, like, like, like, like, like);
+      binds.push(like, like, like, like, like, like, like);
     }
   }
 
@@ -699,11 +700,11 @@ export async function handleD1Api(
       rem = Math.max(0, 7 - items.length);
       if (rem > 0) {
         const titleWhere = tokens
-          .map(() => `(${foldSql('locality')} LIKE ? ESCAPE '\\' OR ${foldSql('title')} LIKE ? ESCAPE '\\' OR ${foldSql('description')} LIKE ? ESCAPE '\\')`)
+          .map(() => `(${foldSql('locality')} LIKE ? ESCAPE '\\' OR ${foldSql('street_name')} LIKE ? ESCAPE '\\' OR ${foldSql('title')} LIKE ? ESCAPE '\\' OR ${foldSql('description')} LIKE ? ESCAPE '\\')`)
           .join(' AND ');
         const titleBinds = tokens.flatMap((t) => {
           const l = `%${escapeLike(t)}%`;
-          return [l, l, l];
+          return [l, l, l, l];
         });
         const titles = await db
           .prepare(`
@@ -1079,7 +1080,7 @@ export async function handleD1Sync(
       db.prepare(`
         SELECT id, price, currency, initial_price, has_price_drop,
                location_kind, cadastral_code, duplicate_group_id, group_size,
-               active, last_seen_at, lat, lon, terrain_type
+               active, last_seen_at, lat, lon, terrain_type, street_name
         FROM listing
       `),
       db.prepare('SELECT listing_id, cadastral_code, sale_type, method FROM listing_parcel'),
@@ -1136,14 +1137,14 @@ export async function handleD1Sync(
         id, portal, external_id, url, title, description, photos_json, thumbnail_url,
         area_m2, area_original, price, currency, initial_price, has_price_drop,
         terrain_type, location_kind, approx_radius_m, locality, district, commune,
-        norm_district, norm_commune, first_seen_at, last_seen_at, active,
+        norm_district, norm_commune, street_name, first_seen_at, last_seen_at, active,
         lat, lon, cadastral_code, land_use, parcel_area_m2, sale_type, parcel_geojson,
         duplicate_group_id, duplicate_reason, group_size, group_portals
       ) VALUES (
         ?, ?, ?, ?, ?, ?, ?, ?,
         ?, ?, ?, ?, ?, ?,
         ?, ?, ?, ?, ?, ?,
-        ?, ?, ?, ?, ?,
+        ?, ?, ?, ?, ?, ?,
         ?, ?, ?, ?, ?, ?, ?,
         ?, ?, ?, ?
       )
@@ -1156,7 +1157,7 @@ export async function handleD1Sync(
         r.initial_price ?? null, r.has_price_drop ? 1 : 0,
         r.terrain_type ?? null, r.location_kind ?? 'approximate', r.approx_radius_m ?? null,
         r.locality ?? null, r.district ?? null, r.commune ?? null,
-        r.norm_district ?? null, r.norm_commune ?? null,
+        r.norm_district ?? null, r.norm_commune ?? null, r.street_name ?? null,
         r.first_seen_at, r.last_seen_at, r.active ? 1 : 0,
         r.lat ?? null, r.lon ?? null, r.cadastral_code ?? null, r.land_use ?? null,
         r.parcel_area_m2 ?? null, r.sale_type ?? null, r.parcel_geojson ?? null,

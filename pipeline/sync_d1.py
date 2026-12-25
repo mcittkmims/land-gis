@@ -78,6 +78,7 @@ def _listing_fp(r: dict[str, Any]) -> tuple[Any, ...]:
         _num(r.get("lat")),
         _num(r.get("lon")),
         r.get("terrain_type"),
+        r.get("street_name"),
     )
 
 
@@ -133,6 +134,7 @@ def sync_to_d1(
                     l.locality, l.district, l.commune,
                     TRIM(regexp_replace(translate(COALESCE(l.district, ''), 'şţŞŢ', 'șțȘȚ'), '\\s+mun\\.?$', '', 'i')) AS norm_district,
                     TRIM(translate(COALESCE(l.commune, ''), 'şţŞŢ', 'șțȘȚ')) AS norm_commune,
+                    l.street_name,
                     to_char(l.first_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS first_seen_at,
                     to_char(l.last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_seen_at,
                     l.active,

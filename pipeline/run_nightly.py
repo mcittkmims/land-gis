@@ -160,6 +160,19 @@ def _step_deduplicate() -> dict[str, int]:
         conn.close()
 
 
+def _step_enrich_streets() -> dict[str, int]:
+    from . import enrich_streets as streets_mod
+    from .db import transaction
+
+    conn = get_conn()
+    try:
+        with transaction(conn):
+            streets_mod.load_osm_roads(conn)
+            return streets_mod.enrich_listing_streets(conn)
+    finally:
+        conn.close()
+
+
 def run_nightly(args: argparse.Namespace) -> dict[str, Any]:
     """Execute the nightly pipeline according to parsed CLI arguments."""
     summary: dict[str, Any] = {}
@@ -226,6 +239,9 @@ def run_nightly(args: argparse.Namespace) -> dict[str, Any]:
         log.info("Skipping step: deduplicate (--skip-dedup)")
     else:
         summary["deduplicate"] = _run_step("deduplicate", _step_deduplicate)
+
+    # 5. Enrich physical OSM street names (fast local PostGIS spatial join)
+    summary["enrich_streets"] = _run_step("enrich_streets", _step_enrich_streets)
 
     return summary
 

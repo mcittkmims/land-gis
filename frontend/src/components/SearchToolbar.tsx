@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { PageLink, usePageNavigate } from '../navigation';
+import { usePageNavigate } from '../navigation';
 import { fetchSuggestions } from '../api';
 import { useFilters } from '../filterContext';
 import { areaSummary, kindShort, portalLabel, priceSummary, terrainLabel } from '../format';
@@ -89,22 +89,13 @@ export function SearchToolbar({
       navigate(`/plot/${item.listingId}`);
       return;
     }
-    if (item.bounds) {
-      // Jump directly to the street/place on the Explore map without restricting
-      // results to ads that literally contain the street name in their text.
+    if (item.bounds && onJumpToBounds) {
+      // On Explore, jump directly to the street/place on the map.
       setFilters((cur) => ({ ...cur, q: '' }));
-      if (onJumpToBounds) {
-        onJumpToBounds(item.bounds);
-      } else {
-        try {
-          window.sessionStorage.setItem('landgis_pending_bounds', JSON.stringify(item.bounds));
-        } catch {
-          // ignore storage errors
-        }
-        navigate('/explore');
-      }
+      onJumpToBounds(item.bounds);
       return;
     }
+    // On /listings, stay on /listings and filter by the selected query (never redirect to /explore).
     setFilters((cur) => ({ ...cur, q: item.query }));
   };
 
@@ -444,7 +435,6 @@ export function SearchToolbar({
               >
                 Table
               </button>
-              <PageLink to="/explore" className="lg:hidden">Map</PageLink>
             </div>
           )}
         </div>
