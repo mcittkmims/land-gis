@@ -79,6 +79,7 @@ def _listing_fp(r: dict[str, Any]) -> tuple[Any, ...]:
         _num(r.get("lon")),
         r.get("terrain_type"),
         r.get("street_name"),
+        int(1 if r.get("is_primary") is None else bool(r.get("is_primary"))),
     )
 
 
@@ -104,7 +105,10 @@ def sync_to_d1(
                 """
                 SELECT
                   (SELECT COUNT(*) FROM listing) AS total_listings,
-                  (SELECT COUNT(*) FROM listing WHERE active = TRUE) AS active_listings,
+                  (SELECT COUNT(DISTINCT COALESCE(dgm.group_id, -l.id))
+                   FROM listing l
+                   LEFT JOIN duplicate_group_member dgm ON dgm.listing_id = l.id
+                   WHERE l.active = TRUE) AS active_listings,
                   (SELECT COUNT(*) FROM parcel) AS total_parcels
                 """
             )
@@ -135,6 +139,15 @@ def sync_to_d1(
                     TRIM(regexp_replace(translate(COALESCE(l.district, ''), 'şţŞŢ', 'șțȘȚ'), '\\s+mun\\.?$', '', 'i')) AS norm_district,
                     TRIM(translate(COALESCE(l.commune, ''), 'şţŞŢ', 'șțȘȚ')) AS norm_commune,
                     l.street_name,
+                    CASE WHEN l.active AND ROW_NUMBER() OVER (
+                        PARTITION BY COALESCE(dgm.group_id, -l.id)
+                        ORDER BY
+                            CASE WHEN l.active THEN 0 ELSE 1 END ASC,
+                            CASE l.location_kind WHEN 'exact_parcel' THEN 0 WHEN 'portion' THEN 1 WHEN 'approximate' THEN 2 ELSE 3 END ASC,
+                            CASE WHEN l.photos->>0 IS NOT NULL THEN 0 ELSE 1 END ASC,
+                            l.last_seen_at DESC,
+                            l.id DESC
+                    ) = 1 THEN 1 ELSE 0 END AS is_primary,
                     to_char(l.first_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS first_seen_at,
                     to_char(l.last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_seen_at,
                     l.active,

@@ -541,18 +541,15 @@ export async function handleD1Api(
 ): Promise<{ status: number; body: unknown }> {
   try {
     if (pathname === '/api/health') {
-      const [meta, uniq] = await db.batch([
-        db.prepare('SELECT listings, active_listings, parcels FROM meta_counts WHERE id = 1'),
-        db.prepare('SELECT COUNT(DISTINCT COALESCE(duplicate_group_id, -id)) AS cnt FROM listing WHERE active = 1'),
-      ]);
-      const m = meta.results[0] as { listings?: number; active_listings?: number; parcels?: number } | undefined;
-      const uniqActive = Number((uniq.results[0] as { cnt?: number } | undefined)?.cnt ?? m?.active_listings ?? 0);
+      const m = await db
+        .prepare('SELECT listings, active_listings, parcels FROM meta_counts WHERE id = 1')
+        .first<{ listings?: number; active_listings?: number; parcels?: number }>();
       return {
         status: 200,
         body: {
           status: 'ok',
-          listings: Number(m?.listings ?? uniqActive),
-          active_listings: uniqActive,
+          listings: Number(m?.listings ?? 0),
+          active_listings: Number(m?.active_listings ?? 0),
           parcels: Number(m?.parcels ?? 0),
         },
       };
@@ -749,9 +746,10 @@ export async function handleD1Api(
         bboxBinds.push(bbox.minLat, bbox.maxLat, bbox.minLon, bbox.maxLon);
       }
 
-      const whereSql = `WHERE l.active = 1 ${commonSql}${bboxSql}`;
-      const allBinds = [...commonBinds, ...bboxBinds];
       const collapseDups = !params.get('ids')?.trim();
+      const primarySql = collapseDups ? ' AND l.is_primary = 1' : '';
+      const whereSql = `WHERE l.active = 1${primarySql}${commonSql}${bboxSql}`;
+      const allBinds = [...commonBinds, ...bboxBinds];
 
       const priceExpr = normPriceExpr(fx);
       const sort = params.get('sort') || 'newest';
@@ -763,59 +761,28 @@ export async function handleD1Api(
         orderBy = `(CASE WHEN l.area_m2 > 0 THEN ${priceExpr} / l.area_m2 ELSE NULL END) ASC NULLS LAST, l.last_seen_at DESC, l.id DESC`;
       }
 
-      const countStmt = collapseDups
-        ? db.prepare(`SELECT COUNT(DISTINCT COALESCE(l.duplicate_group_id, -l.id)) AS cnt FROM listing l ${whereSql}`).bind(...allBinds)
+      const isUnfiltered = collapseDups && !commonSql && !bboxSql;
+      const countStmt = isUnfiltered
+        ? db.prepare('SELECT active_listings AS cnt FROM meta_counts WHERE id = 1')
         : db.prepare(`SELECT COUNT(*) AS cnt FROM listing l ${whereSql}`).bind(...allBinds);
 
-      const listSql = collapseDups
-        ? `
-          WITH deduped AS (
-            SELECT l.*,
-                   ROW_NUMBER() OVER (
-                     PARTITION BY COALESCE(l.duplicate_group_id, -l.id)
-                     ORDER BY
-                       CASE l.location_kind WHEN 'exact_parcel' THEN 0 WHEN 'portion' THEN 1 WHEN 'approximate' THEN 2 ELSE 3 END ASC,
-                       CASE WHEN l.thumbnail_url IS NOT NULL THEN 0 ELSE 1 END ASC,
-                       l.last_seen_at DESC,
-                       l.id DESC
-                   ) AS _rn
-            FROM listing l
-            ${whereSql}
-          )
-          SELECT l.id, l.portal, l.external_id, l.url, l.title,
-                 l.area_m2, l.area_original, l.price, l.currency,
-                 ROUND(${priceExpr}, 0) AS normalized_price,
-                 ? AS normalized_currency,
-                 l.terrain_type,
-                 l.location_kind, l.approx_radius_m, l.locality, l.district, l.commune,
-                 l.thumbnail_url, l.first_seen_at, l.last_seen_at, l.active,
-                 l.lat, l.lon,
-                 l.cadastral_code, l.land_use, l.parcel_area_m2, l.sale_type, l.parcel_geojson,
-                 l.duplicate_group_id, l.group_size, l.group_portals, l.initial_price
-          FROM deduped l
-          WHERE l._rn = 1
-          ORDER BY ${orderBy}
-          LIMIT ? OFFSET ?
-        `
-        : `
-          SELECT l.id, l.portal, l.external_id, l.url, l.title,
-                 l.area_m2, l.area_original, l.price, l.currency,
-                 ROUND(${priceExpr}, 0) AS normalized_price,
-                 ? AS normalized_currency,
-                 l.terrain_type,
-                 l.location_kind, l.approx_radius_m, l.locality, l.district, l.commune,
-                 l.thumbnail_url, l.first_seen_at, l.last_seen_at, l.active,
-                 l.lat, l.lon,
-                 l.cadastral_code, l.land_use, l.parcel_area_m2, l.sale_type, l.parcel_geojson,
-                 l.duplicate_group_id, l.group_size, l.group_portals, l.initial_price
-          FROM listing l
-          ${whereSql}
-          ORDER BY ${orderBy}
-          LIMIT ? OFFSET ?
-        `;
-      const listStmt = collapseDups
-        ? db.prepare(listSql).bind(...allBinds, fx.targetCurrency, size, offset)
-        : db.prepare(listSql).bind(fx.targetCurrency, ...allBinds, size, offset);
+      const listSql = `
+        SELECT l.id, l.portal, l.external_id, l.url, l.title,
+               l.area_m2, l.area_original, l.price, l.currency,
+               ROUND(${priceExpr}, 0) AS normalized_price,
+               ? AS normalized_currency,
+               l.terrain_type,
+               l.location_kind, l.approx_radius_m, l.locality, l.district, l.commune,
+               l.thumbnail_url, l.first_seen_at, l.last_seen_at, l.active,
+               l.lat, l.lon,
+               l.cadastral_code, l.land_use, l.parcel_area_m2, l.sale_type, l.parcel_geojson,
+               l.duplicate_group_id, l.group_size, l.group_portals, l.initial_price
+        FROM listing l
+        ${whereSql}
+        ORDER BY ${orderBy}
+        LIMIT ? OFFSET ?
+      `;
+      const listStmt = db.prepare(listSql).bind(fx.targetCurrency, ...allBinds, size, offset);
 
       const [countRes, listRes] = await db.batch([countStmt, listStmt]);
       const total = Number((countRes.results[0] as { cnt?: number } | undefined)?.cnt ?? 0);
@@ -952,27 +919,17 @@ export async function handleD1Api(
         const cellDeg = zoom <= 8 ? 0.15 : zoom <= 10 ? 0.05 : 0.015;
         const res = await db
           .prepare(`
-            WITH deduped AS (
-              SELECT l.lat, l.lon,
-                     ROW_NUMBER() OVER (
-                       PARTITION BY COALESCE(l.duplicate_group_id, -l.id)
-                       ORDER BY
-                         CASE l.location_kind WHEN 'exact_parcel' THEN 0 WHEN 'portion' THEN 1 WHEN 'approximate' THEN 2 ELSE 3 END ASC,
-                         l.last_seen_at DESC, l.id DESC
-                     ) AS _rn
-              FROM listing l
-              WHERE l.active = 1
-                ${commonSql}
-                AND l.lat IS NOT NULL AND l.lon IS NOT NULL
-                AND l.lat BETWEEN ? AND ?
-                AND l.lon BETWEEN ? AND ?
-            )
             SELECT COUNT(*) AS count,
-                   AVG(lat) AS lat,
-                   AVG(lon) AS lon
-            FROM deduped
-            WHERE _rn = 1
-            GROUP BY CAST(FLOOR(lat / ?) AS INTEGER), CAST(FLOOR(lon / ?) AS INTEGER)
+                   AVG(l.lat) AS lat,
+                   AVG(l.lon) AS lon
+            FROM listing l
+            WHERE l.active = 1
+              AND l.is_primary = 1
+              ${commonSql}
+              AND l.lat IS NOT NULL AND l.lon IS NOT NULL
+              AND l.lat BETWEEN ? AND ?
+              AND l.lon BETWEEN ? AND ?
+            GROUP BY CAST(FLOOR(l.lat / ?) AS INTEGER), CAST(FLOOR(l.lon / ?) AS INTEGER)
           `)
           .bind(...commonBinds, bbox.minLat, bbox.maxLat, bbox.minLon, bbox.maxLon, cellDeg, cellDeg)
           .all();
@@ -982,19 +939,6 @@ export async function handleD1Api(
       const priceExpr = normPriceExpr(fx);
       const res = await db
         .prepare(`
-          WITH deduped AS (
-            SELECT l.*,
-                   ROW_NUMBER() OVER (
-                     PARTITION BY COALESCE(l.duplicate_group_id, -l.id)
-                     ORDER BY
-                       CASE l.location_kind WHEN 'exact_parcel' THEN 0 WHEN 'portion' THEN 1 WHEN 'approximate' THEN 2 ELSE 3 END ASC,
-                       CASE WHEN l.thumbnail_url IS NOT NULL THEN 0 ELSE 1 END ASC,
-                       l.last_seen_at DESC, l.id DESC
-                   ) AS _rn
-            FROM listing l
-            WHERE l.active = 1
-              ${commonSql}
-          )
           SELECT l.id, l.portal, l.title, l.price, l.currency,
                  ROUND(${priceExpr}, 0) AS normalized_price,
                  ? AS normalized_currency,
@@ -1002,21 +946,23 @@ export async function handleD1Api(
                  l.locality, l.district, l.commune,
                  l.thumbnail_url, l.location_kind, l.approx_radius_m,
                  l.duplicate_group_id, l.group_size,
-                 lp.cadastral_code, lp.sale_type,
+                 COALESCE(lp.cadastral_code, l.cadastral_code) AS cadastral_code,
+                 COALESCE(lp.sale_type, l.sale_type) AS sale_type,
                  COALESCE(lp.centroid_lat, l.lat) AS lat,
                  COALESCE(lp.centroid_lon, l.lon) AS lon,
                  COALESCE(lp.geojson, l.parcel_geojson) AS geojson
-          FROM deduped l
+          FROM listing l
           LEFT JOIN listing_parcel lp ON lp.listing_id = l.id
-          WHERE l._rn = 1
-            AND COALESCE(lp.centroid_lat, l.lat) IS NOT NULL
-            AND COALESCE(lp.centroid_lon, l.lon) IS NOT NULL
-            AND COALESCE(lp.centroid_lat, l.lat) BETWEEN ? AND ?
-            AND COALESCE(lp.centroid_lon, l.lon) BETWEEN ? AND ?
+          WHERE l.active = 1
+            AND l.is_primary = 1
+            ${commonSql}
+            AND l.lat IS NOT NULL AND l.lon IS NOT NULL
+            AND l.lat BETWEEN ? AND ?
+            AND l.lon BETWEEN ? AND ?
           ORDER BY CASE WHEN l.location_kind IN ('exact_parcel', 'portion') THEN 0 ELSE 1 END ASC, l.last_seen_at DESC
           LIMIT 500
         `)
-        .bind(...commonBinds, fx.targetCurrency, bbox.minLat, bbox.maxLat, bbox.minLon, bbox.maxLon)
+        .bind(fx.targetCurrency, ...commonBinds, bbox.minLat, bbox.maxLat, bbox.minLon, bbox.maxLon)
         .all();
 
       // For approximate pins without a parcel polygon, build Point GeoJSON just like ST_AsGeoJSON(pin_geom)
@@ -1080,7 +1026,7 @@ export async function handleD1Sync(
       db.prepare(`
         SELECT id, price, currency, initial_price, has_price_drop,
                location_kind, cadastral_code, duplicate_group_id, group_size,
-               active, last_seen_at, lat, lon, terrain_type, street_name
+               active, last_seen_at, lat, lon, terrain_type, street_name, is_primary
         FROM listing
       `),
       db.prepare('SELECT listing_id, cadastral_code, sale_type, method FROM listing_parcel'),
@@ -1137,14 +1083,14 @@ export async function handleD1Sync(
         id, portal, external_id, url, title, description, photos_json, thumbnail_url,
         area_m2, area_original, price, currency, initial_price, has_price_drop,
         terrain_type, location_kind, approx_radius_m, locality, district, commune,
-        norm_district, norm_commune, street_name, first_seen_at, last_seen_at, active,
+        norm_district, norm_commune, street_name, is_primary, first_seen_at, last_seen_at, active,
         lat, lon, cadastral_code, land_use, parcel_area_m2, sale_type, parcel_geojson,
         duplicate_group_id, duplicate_reason, group_size, group_portals
       ) VALUES (
         ?, ?, ?, ?, ?, ?, ?, ?,
         ?, ?, ?, ?, ?, ?,
         ?, ?, ?, ?, ?, ?,
-        ?, ?, ?, ?, ?, ?,
+        ?, ?, ?, ?, ?, ?, ?,
         ?, ?, ?, ?, ?, ?, ?,
         ?, ?, ?, ?
       )
@@ -1158,6 +1104,7 @@ export async function handleD1Sync(
         r.terrain_type ?? null, r.location_kind ?? 'approximate', r.approx_radius_m ?? null,
         r.locality ?? null, r.district ?? null, r.commune ?? null,
         r.norm_district ?? null, r.norm_commune ?? null, r.street_name ?? null,
+        r.is_primary === undefined ? 1 : (r.is_primary ? 1 : 0),
         r.first_seen_at, r.last_seen_at, r.active ? 1 : 0,
         r.lat ?? null, r.lon ?? null, r.cadastral_code ?? null, r.land_use ?? null,
         r.parcel_area_m2 ?? null, r.sale_type ?? null, r.parcel_geojson ?? null,
