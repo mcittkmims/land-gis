@@ -75,7 +75,6 @@ def _listing_fp(r: dict[str, Any]) -> tuple[Any, ...]:
         r.get("duplicate_group_id"),
         int(r.get("group_size") or 1),
         int(bool(r.get("active"))),
-        r.get("last_seen_at"),
         _num(r.get("lat")),
         _num(r.get("lon")),
         r.get("terrain_type"),
