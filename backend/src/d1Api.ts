@@ -192,6 +192,145 @@ function parseOptionalNumber(raw: string | null, name: string): number | null {
   return n;
 }
 
+const SEARCH_STOP_WORDS = new Set([
+  'str', 'strada', 'sos', 'soseaua', 'bd', 'bulevard', 'bulevardul', 'blvd',
+  's', 'sat', 'satul', 'com', 'comuna', 'or', 'oras', 'orasul', 'mun', 'municipiul',
+  'r', 'rn', 'rnul', 'raion', 'raionul', 'de', 'din', 'la', 'pe',
+  'ul', 'ул', 'шоссе', 'ш', 'с', 'г',
+]);
+
+function foldDiacritics(raw: string): string {
+  return raw
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+function searchTokens(raw: string): string[] {
+  const folded = foldDiacritics(raw.slice(0, MAX_Q_LENGTH))
+    .replace(/[.,;:/\\()\-–—"'`]+/g, ' ')
+    .trim();
+  if (!folded) return [];
+  const all = folded.split(/\s+/).filter(Boolean);
+  const meaningful = all.filter((w) => !SEARCH_STOP_WORDS.has(w));
+  const chosen = meaningful.length > 0 ? meaningful : all;
+  return chosen.slice(0, 4);
+}
+
+function foldSql(expr: string): string {
+  return `REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(LOWER(COALESCE(${expr}, '')),'ș','s'),'ş','s'),'Ș','s'),'Ş','s'),'ț','t'),'ţ','t'),'Ț','t'),'Ţ','t'),'ă','a'),'Ă','a'),'â','a'),'Â','a'),'î','i'),'Î','i')`;
+}
+
+async function geocodeMoldovaPlaces(query: string): Promise<Array<{
+  query: string;
+  label: string;
+  meta: string;
+  listingId: null;
+  bounds: { minLon: number; minLat: number; maxLon: number; maxLat: number };
+}>> {
+  const q = query.trim();
+  if (q.length < 3 || /^[\d.\s-]+$/.test(q)) return [];
+  const cacheKey = new Request(
+    `https://land-gis.internal/geocode/v1?q=${encodeURIComponent(foldDiacritics(q))}`,
+    { method: 'GET' }
+  );
+  try {
+    const cache = (caches as unknown as { default?: Cache }).default;
+    if (cache) {
+      const hit = await cache.match(cacheKey);
+      if (hit) {
+        return (await hit.json()) as Array<{
+          query: string;
+          label: string;
+          meta: string;
+          listingId: null;
+          bounds: { minLon: number; minLat: number; maxLon: number; maxLat: number };
+        }>;
+      }
+    }
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=md&limit=3&accept-language=ro&addressdetails=1&q=${encodeURIComponent(q)}`;
+    const resp = await fetch(url, {
+      headers: {
+        'User-Agent': 'LandGISMoldova/1.0 (+https://land.chillguys.studio)',
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(2200),
+    });
+    if (!resp.ok) return [];
+    const raw = (await resp.json()) as Array<{
+      display_name?: string;
+      name?: string;
+      type?: string;
+      addresstype?: string;
+      boundingbox?: [string, string, string, string];
+      address?: {
+        road?: string;
+        suburb?: string;
+        city?: string;
+        town?: string;
+        village?: string;
+        municipality?: string;
+      };
+    }>;
+    const seen = new Set<string>();
+    const results: Array<{
+      query: string;
+      label: string;
+      meta: string;
+      listingId: null;
+      bounds: { minLon: number; minLat: number; maxLon: number; maxLat: number };
+    }> = [];
+    for (const r of raw) {
+      if (!r.boundingbox || r.boundingbox.length !== 4) continue;
+      let minLat = Number(r.boundingbox[0]);
+      let maxLat = Number(r.boundingbox[1]);
+      let minLon = Number(r.boundingbox[2]);
+      let maxLon = Number(r.boundingbox[3]);
+      if (![minLat, maxLat, minLon, maxLon].every(Number.isFinite)) continue;
+      // Pad very small point/short-street bboxes so nearby parcels are visible
+      if (maxLat - minLat < 0.004) {
+        const mid = (minLat + maxLat) / 2;
+        minLat = mid - 0.0025;
+        maxLat = mid + 0.0025;
+      }
+      if (maxLon - minLon < 0.006) {
+        const mid = (minLon + maxLon) / 2;
+        minLon = mid - 0.0035;
+        maxLon = mid + 0.0035;
+      }
+      const addr = r.address || {};
+      const city = addr.city || addr.town || addr.village || addr.municipality || '';
+      const primary = r.name || addr.road || (r.display_name || '').split(',')[0].trim();
+      if (!primary) continue;
+      const label = city && !foldDiacritics(primary).includes(foldDiacritics(city))
+        ? `${primary}, ${city}`
+        : primary;
+      const dedupKey = foldDiacritics(label);
+      if (seen.has(dedupKey)) continue;
+      seen.add(dedupKey);
+      const isRoad = r.addresstype === 'road' || r.type === 'residential' || r.type === 'primary' || r.type === 'secondary' || r.type === 'tertiary' || Boolean(addr.road && primary === addr.road);
+      results.push({
+        query: primary,
+        label,
+        meta: isRoad ? 'Street · Map' : 'Place · Map',
+        listingId: null,
+        bounds: { minLon, minLat, maxLon, maxLat },
+      });
+    }
+    if (cache && results.length > 0) {
+      await cache.put(
+        cacheKey,
+        new Response(JSON.stringify(results), {
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=86400' },
+        })
+      );
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+
 function normPriceExpr(fx: { fxEur: number; fxMdl: number; fxUsd: number }): string {
   return `(CASE l.currency WHEN 'EUR' THEN l.price * ${fx.fxEur} WHEN 'MDL' THEN l.price * ${fx.fxMdl} WHEN 'USD' THEN l.price * ${fx.fxUsd} ELSE NULL END)`;
 }
@@ -223,18 +362,22 @@ async function buildCommonFilters(params: URLSearchParams): Promise<{
 
   const q = params.get('q')?.trim() || '';
   if (q) {
-    const like = `%${escapeLike(q.slice(0, MAX_Q_LENGTH))}%`;
-    clauses.push(`(
-      LOWER(COALESCE(l.locality, '')) LIKE LOWER(?) ESCAPE '\\'
-      OR LOWER(COALESCE(l.district, '')) LIKE LOWER(?) ESCAPE '\\'
-      OR LOWER(COALESCE(l.commune, '')) LIKE LOWER(?) ESCAPE '\\'
-      OR LOWER(COALESCE(l.title, '')) LIKE LOWER(?) ESCAPE '\\'
-      OR EXISTS (
-        SELECT 1 FROM listing_parcel lp2
-        WHERE lp2.listing_id = l.id AND LOWER(lp2.cadastral_code) LIKE LOWER(?) ESCAPE '\\'
-      )
-    )`);
-    binds.push(like, like, like, like, like);
+    const tokens = searchTokens(q);
+    for (const tok of tokens) {
+      const like = `%${escapeLike(tok)}%`;
+      clauses.push(`(
+        ${foldSql('l.locality')} LIKE ? ESCAPE '\\'
+        OR ${foldSql('l.district')} LIKE ? ESCAPE '\\'
+        OR ${foldSql('l.commune')} LIKE ? ESCAPE '\\'
+        OR ${foldSql('l.title')} LIKE ? ESCAPE '\\'
+        OR ${foldSql('l.description')} LIKE ? ESCAPE '\\'
+        OR EXISTS (
+          SELECT 1 FROM listing_parcel lp2
+          WHERE lp2.listing_id = l.id AND LOWER(lp2.cadastral_code) LIKE ? ESCAPE '\\'
+        )
+      )`);
+      binds.push(like, like, like, like, like, like);
+    }
   }
 
   const district = params.get('district');
@@ -483,9 +626,24 @@ export async function handleD1Api(
         return { status: 200, body: { items } };
       }
 
-      const esc = escapeLike(trimmed);
+      const tokens = searchTokens(trimmed);
+      const primaryTok = tokens[0] || foldDiacritics(trimmed);
+      const esc = escapeLike(primaryTok);
       const qLike = `%${esc}%`;
       const qPrefix = `${esc}%`;
+      const rawEsc = escapeLike(trimmed.toLowerCase());
+      const rawLike = `%${rawEsc}%`;
+
+      // Run D1 suggestions and Moldova OSM street/place geocoder in parallel
+      const geoPromise = geocodeMoldovaPlaces(trimmed);
+
+      const placeWhere = tokens
+        .map(() => `(${foldSql('commune')} LIKE ? ESCAPE '\\' OR ${foldSql('district')} LIKE ? ESCAPE '\\')`)
+        .join(' AND ');
+      const placeBinds = tokens.flatMap((t) => {
+        const l = `%${escapeLike(t)}%`;
+        return [l, l];
+      });
 
       const places = await db
         .prepare(`
@@ -494,18 +652,26 @@ export async function handleD1Api(
                  COUNT(*) || ' listings' AS meta
           FROM listing
           WHERE active = 1 AND commune IS NOT NULL AND commune <> ''
-            AND (LOWER(commune) LIKE LOWER(?) ESCAPE '\\' OR LOWER(COALESCE(district, '')) LIKE LOWER(?) ESCAPE '\\')
+            AND ${placeWhere}
           GROUP BY commune, district
-          ORDER BY (CASE WHEN LOWER(commune) LIKE LOWER(?) ESCAPE '\\' THEN 0 ELSE 1 END), COUNT(*) DESC
-          LIMIT 4
+          ORDER BY (CASE WHEN ${foldSql('commune')} LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END), COUNT(*) DESC
+          LIMIT 3
         `)
-        .bind(qLike, qLike, qPrefix)
+        .bind(...placeBinds, qPrefix)
         .all();
       for (const r of places.results) {
         items.push({ query: r.query, label: r.label, meta: r.meta, listingId: null });
       }
 
-      let rem = Math.max(0, 6 - items.length);
+      // Add map street/place jumps (e.g. "Șoseaua Muncești, Chișinău") right below communes
+      const geoItems = await geoPromise;
+      const existingLabels = new Set(items.map((it) => foldDiacritics(String(it.query || ''))));
+      for (const g of geoItems) {
+        if (existingLabels.has(foldDiacritics(g.query))) continue;
+        items.push(g);
+      }
+
+      let rem = Math.max(0, 7 - items.length);
       if (rem > 0) {
         const exact = await db
           .prepare(`
@@ -514,11 +680,11 @@ export async function handleD1Api(
                    l.price, l.currency, l.area_original, l.id AS listing_id
             FROM listing_parcel lp
             JOIN listing l ON l.id = lp.listing_id
-            WHERE l.active = 1 AND LOWER(lp.cadastral_code) LIKE LOWER(?) ESCAPE '\\'
+            WHERE l.active = 1 AND LOWER(lp.cadastral_code) LIKE ? ESCAPE '\\'
             ORDER BY l.last_seen_at DESC
             LIMIT ?
           `)
-          .bind(qLike, rem)
+          .bind(rawLike, rem)
           .all();
         for (const r of exact.results) {
           items.push({
@@ -530,8 +696,15 @@ export async function handleD1Api(
         }
       }
 
-      rem = Math.max(0, 6 - items.length);
+      rem = Math.max(0, 7 - items.length);
       if (rem > 0) {
+        const titleWhere = tokens
+          .map(() => `(${foldSql('locality')} LIKE ? ESCAPE '\\' OR ${foldSql('title')} LIKE ? ESCAPE '\\' OR ${foldSql('description')} LIKE ? ESCAPE '\\')`)
+          .join(' AND ');
+        const titleBinds = tokens.flatMap((t) => {
+          const l = `%${escapeLike(t)}%`;
+          return [l, l, l];
+        });
         const titles = await db
           .prepare(`
             SELECT COALESCE(NULLIF(locality, ''), title) AS query,
@@ -540,12 +713,11 @@ export async function handleD1Api(
                    id AS listing_id
             FROM listing
             WHERE active = 1
-              AND (LOWER(COALESCE(locality, '')) LIKE LOWER(?) ESCAPE '\\'
-                   OR LOWER(COALESCE(title, '')) LIKE LOWER(?) ESCAPE '\\')
+              AND ${titleWhere}
             ORDER BY last_seen_at DESC
             LIMIT ?
           `)
-          .bind(qLike, qLike, rem)
+          .bind(...titleBinds, rem)
           .all();
         for (const r of titles.results) {
           items.push({

@@ -75,6 +75,16 @@ export function HomePage() {
       navigate(`/plot/${s.listingId}`);
       return;
     }
+    if (s.bounds) {
+      setFilters((cur) => ({ ...cur, q: '', commune: '', district: '' }));
+      try {
+        window.sessionStorage.setItem('landgis_pending_bounds', JSON.stringify(s.bounds));
+      } catch {
+        // ignore storage errors
+      }
+      navigate('/explore');
+      return;
+    }
     setFilters((cur) => ({ ...cur, q: s.query, commune: '', district: '' }));
     navigate('/explore');
   };

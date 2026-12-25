@@ -39,7 +39,26 @@ export function SearchSuggestions({ items, activeIndex, onPick }: SearchSuggesti
               idx === activeIndex ? 'is-active' : ''
             }`}
           >
-            <span className="text-sm font-medium truncate">{s.label}</span>
+            <span className="text-sm font-medium truncate flex items-center gap-1.5 min-w-0">
+              {s.bounds && (
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  className="shrink-0 text-[#fdbb30]"
+                >
+                  <path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Z" />
+                  <circle cx="12" cy="10" r="2.5" />
+                </svg>
+              )}
+              <span className="truncate">{s.label}</span>
+            </span>
             <span className="text-xs text-[var(--text-muted)] whitespace-nowrap shrink-0 tabular">
               {s.meta}
             </span>

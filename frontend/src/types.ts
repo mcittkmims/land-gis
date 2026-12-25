@@ -255,6 +255,7 @@ export interface SuggestionItem {
   label: string;
   meta: string;
   listingId: number | null;
+  bounds?: MapBounds | null;
 }
 
 export interface SavedEntry {

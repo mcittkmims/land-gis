@@ -89,6 +89,31 @@ export function ExplorePage() {
     setPrevBrowsePath('/explore');
   }, [setPrevBrowsePath]);
 
+  const jumpToBounds = useCallback((bounds: MapBounds) => {
+    seqRef.current += 1;
+    setFitBoundsCmd({ bounds, seq: seqRef.current });
+  }, []);
+
+  // Apply any pending map-place jump triggered from /listings or Home search bar.
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem('landgis_pending_bounds');
+      if (!raw) return;
+      window.sessionStorage.removeItem('landgis_pending_bounds');
+      const parsed = JSON.parse(raw) as MapBounds;
+      if (
+        parsed &&
+        [parsed.minLon, parsed.minLat, parsed.maxLon, parsed.maxLat].every(
+          (v) => typeof v === 'number' && Number.isFinite(v)
+        )
+      ) {
+        jumpToBounds(parsed);
+      }
+    } catch {
+      // ignore invalid session payload
+    }
+  }, [jumpToBounds]);
+
   // Fit the map to the selected location, terrain category, or saved plots.
   const placeIntentKey = `${filters.q.trim()}|${filters.district.trim()}|${filters.commune.trim()}|${filters.terrainTypes.join(',')}|${
     filters.savedOnly ? savedKey : ''
@@ -301,6 +326,7 @@ export function ExplorePage() {
         onExploreMapOnly={setMapOnly}
         mobileExploreView={mobileView}
         onMobileExploreView={setMobileView}
+        onJumpToBounds={jumpToBounds}
       />
 
       <div className="grid flex-1 min-h-[min(310px,65dvh)] grid-rows-1 grid-cols-1 lg:grid-cols-12">

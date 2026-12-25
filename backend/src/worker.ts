@@ -25,8 +25,8 @@ const VERSION_CACHE_PATH = '/__internal/cache-version';
 const SESSION_RATE_WINDOW_MS = 60_000;
 const SESSION_RATE_LIMIT = 20;
 const API_HOUR_WINDOW_MS = 3_600_000;
-const API_HOUR_LIMIT = 200;
-const DETAIL_HOUR_LIMIT = 45;
+const API_HOUR_LIMIT = 1200;
+const DETAIL_HOUR_LIMIT = 150;
 
 const ALLOWED_QUERY_PARAMS = new Set([
   'q',

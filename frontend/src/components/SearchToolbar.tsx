@@ -4,7 +4,7 @@ import { PageLink, usePageNavigate } from '../navigation';
 import { fetchSuggestions } from '../api';
 import { useFilters } from '../filterContext';
 import { areaSummary, kindShort, portalLabel, priceSummary, terrainLabel } from '../format';
-import { ALL_KINDS, ALL_PORTALS, type SortKey, type SuggestionItem } from '../types';
+import { ALL_KINDS, ALL_PORTALS, type MapBounds, type SortKey, type SuggestionItem } from '../types';
 import { SearchSuggestions } from './SearchSuggestions';
 import { ToolbarHost } from './Navbar';
 
@@ -24,6 +24,7 @@ interface SearchToolbarProps {
   onMobileExploreView?: (val: 'map' | 'list') => void;
   listingsView?: 'grid' | 'table';
   onListingsView?: (val: 'grid' | 'table') => void;
+  onJumpToBounds?: (bounds: MapBounds) => void;
 }
 
 export function SearchToolbar({
@@ -34,6 +35,7 @@ export function SearchToolbar({
   onMobileExploreView,
   listingsView,
   onListingsView,
+  onJumpToBounds,
 }: SearchToolbarProps) {
   const { filters, setFilters, resetFilters, setFiltersOpen } = useFilters();
   const navigate = usePageNavigate();
@@ -85,6 +87,22 @@ export function SearchToolbar({
     setAcIndex(-1);
     if (item.listingId) {
       navigate(`/plot/${item.listingId}`);
+      return;
+    }
+    if (item.bounds) {
+      // Jump directly to the street/place on the Explore map without restricting
+      // results to ads that literally contain the street name in their text.
+      setFilters((cur) => ({ ...cur, q: '' }));
+      if (onJumpToBounds) {
+        onJumpToBounds(item.bounds);
+      } else {
+        try {
+          window.sessionStorage.setItem('landgis_pending_bounds', JSON.stringify(item.bounds));
+        } catch {
+          // ignore storage errors
+        }
+        navigate('/explore');
+      }
       return;
     }
     setFilters((cur) => ({ ...cur, q: item.query }));
