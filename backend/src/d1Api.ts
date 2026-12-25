@@ -658,6 +658,7 @@ export async function handleD1Api(
             WHERE listing_id = ?
           `)
           .bind(id),
+        db.prepare('SELECT synced_at FROM meta_counts WHERE id = 1'),
       ];
       if (gid != null) {
         stmts.push(
@@ -697,10 +698,19 @@ export async function handleD1Api(
       const batchRes = await db.batch(stmts);
       const changes = batchRes[0].results;
       const parcels = batchRes[1].results;
-      let idx = 2;
+      const syncedAt = String((batchRes[2].results[0] as { synced_at?: string } | undefined)?.synced_at || '');
+      const effectiveLastSeen = (cur: unknown, isActive: boolean) => {
+        const s = String(cur || '');
+        if (isActive && syncedAt && syncedAt > s) return syncedAt;
+        return s;
+      };
+      let idx = 3;
       const duplicates =
         gid != null
-          ? batchRes[idx++].results.map((d) => ({ ...d, active: Boolean(d.active) }))
+          ? batchRes[idx++].results.map((d) => {
+              const isAct = Boolean(d.active);
+              return { ...d, active: isAct, last_seen_at: effectiveLastSeen(d.last_seen_at, isAct) };
+            })
           : [];
       let nearby: Record<string, unknown>[] = [];
       if (hasCoords) {
@@ -716,11 +726,13 @@ export async function handleD1Api(
           .map(({ _d, ...rest }) => rest);
       }
 
+      const isActive = Boolean(row.active);
       return {
         status: 200,
         body: {
           ...row,
-          active: Boolean(row.active),
+          active: isActive,
+          last_seen_at: effectiveLastSeen(row.last_seen_at, isActive),
           changes,
           parcels,
           duplicates,
