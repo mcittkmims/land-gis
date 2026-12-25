@@ -129,6 +129,14 @@ def _weak_masks(hsv):
         yield "pale-green", pale
 
 
+def _pale_green_mask(hsv):
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    (lo, hi), smin, _smax, vmin = PALE_GREEN
+    pale = ((h >= lo) & (h <= hi) & (s >= smin) & (v >= vmin)).astype(np.uint8)
+    pale = cv2.morphologyEx(pale, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    return pale
+
+
 def find_markings(img, max_candidates=4):
     H, W = img.shape[:2]
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
@@ -139,10 +147,16 @@ def find_markings(img, max_candidates=4):
         if m.sum() < 150:
             continue
         cands += _shapes(m, name, ylw, W, H)
-    if not cands and os.environ.get("PF_WEAK", "1") == "1" and is_cadastre_map(img):
+    if not cands and os.environ.get("PF_WEAK", "1") == "1":
         ymask = yellow_lines(hsv)
-        for name, m in _weak_masks(hsv):
-            cands += _shapes(m, name, ylw, W, H, weak=True, ymask=ymask)
+        if is_cadastre_map(img):
+            for name, m in _weak_masks(hsv):
+                cands += _shapes(m, name, ylw, W, H, weak=True, ymask=ymask)
+        else:
+            # Translucent green parcel fills on cropped orthophoto screenshots (e.g. O'Key Imobil, cadastru.md)
+            pale = _pale_green_mask(hsv)
+            if pale.sum() >= 150:
+                cands += _shapes(pale, "pale-green", ylw, W, H, weak=True, ymask=ymask)
     cands.sort(key=lambda c: -c["score"])
     # several near-identical shapes of one colour (zoning patterns, many fills) -> ambiguous, keep the best few
     return cands[:max_candidates]

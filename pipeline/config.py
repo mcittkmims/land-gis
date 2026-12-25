@@ -59,7 +59,7 @@ HARDWARE_PROFILES: Dict[str, Dict[str, Any]] = {
         "use_fp16": False,
         "max_windows": 60,
         "fallback_max_windows": 16,
-        "wfeat_cache": 800,
+        "wfeat_cache": 300,
         "lg_size": 768,
         "lg_kpts": 1024,
     },

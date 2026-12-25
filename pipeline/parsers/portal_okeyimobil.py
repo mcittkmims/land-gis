@@ -94,7 +94,10 @@ def parse_detail_file(path: Union[str, Path]) -> Optional[dict[str, Any]]:
     currency = "EUR"
 
     loc = data.get("location") if isinstance(data.get("location"), dict) else {}
-    commune = str(loc.get("name") or data.get("address") or "").strip() or None
+    raw_loc = str(loc.get("name") or "").strip()
+    if raw_loc.lower() in ("", "alte", "altele", "other", "другие"):
+        raw_loc = str(data.get("address") or "").strip()
+    commune = raw_loc or None
     region = loc.get("region") if isinstance(loc.get("region"), dict) else {}
     district = str(region.get("name") or "").strip() or None
     if district and district.lower() == "suburbii":
