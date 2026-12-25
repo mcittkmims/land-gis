@@ -222,6 +222,31 @@ def find_parcels(ad, ocr, use_text=True):
             if not g and os.environ.get("PF_MAPSAT", "0") == "1":
                 for code, kind in map_sat_codes(p, ad):
                     found.setdefault(code, set()).add("M:" + kind)
+    # When the ad has no pin, extract 7-digit cadastral sector codes from OCR as virtual search centers
+    if not ad.get("pin"):
+        sec_re = re.compile(r"\b(\d{7})\b")
+        secs = []
+        for p in ad["files"]:
+            for it in ocr.get(os.path.basename(p), []):
+                for m in sec_re.finditer(it["text"]):
+                    s = m.group(1)
+                    if s not in secs:
+                        secs.append(s)
+        sec_regions = []
+        for s in secs[:6]:
+            try:
+                pts = sm.sector_parcels(s) or []
+            except Exception:
+                pts = []
+            if len(pts) >= 3:
+                xs = [g.centroid.x for _, g in pts[:400]]
+                ys = [g.centroid.y for _, g in pts[:400]]
+                cx = float(sorted(xs)[len(xs) // 2])
+                cy = float(sorted(ys)[len(ys) // 2])
+                sec_regions.append((cx, cy, 1400))
+        if sec_regions:
+            ad["_sector_regions"] = sec_regions
+
     # learned matching (route L) for cadastre screenshots with imagery that nothing placed
     if not found and os.environ.get("PF_L", "1") == "1":
         for p in ad["files"]:
@@ -333,7 +358,10 @@ def lg_route(path, ad, is_map):
         return []
     if is_map and satmatch.imagery_mask(img).mean() < 255 * 0.2:
         return []                                   # a vector-only map: no imagery to match
-    if not is_map and (not satmatch.is_topdown_candidate(img) or not marking.find_markings(img)):
+    if not is_map and (
+        not satmatch.is_topdown_candidate(img)
+        or (not marking.find_markings(img) and not (not ad.get("pin") and ad.get("_sector_regions")))
+    ):
         return []
     try:
         res, pl = lgmatch.lg_codes(img, ad, is_map)
@@ -342,6 +370,26 @@ def lg_route(path, ad, is_map):
         return []
     if pl:
         print(f"    L {os.path.basename(path)} inliers={pl['inliers']} half={pl['half']} rot={pl['rot']} layer={pl.get('layer', '2020')} -> {res}", flush=True)
+        if not res and pl.get("inliers", 0) >= 100 and not ad.get("pin"):
+            try:
+                from pyproj import Transformer
+                marks = marking.find_markings(img)
+                if marks:
+                    c = marks[0]["poly"].centroid
+                    gx, gy = lgmatch.to_ground(pl, c.x, c.y)
+                    r_m = int(min(400, max(150, pl.get("half", 800) * 0.25)))
+                else:
+                    h, w = img.shape[:2]
+                    gx, gy = lgmatch.to_ground(pl, w / 2.0, h / 2.0)
+                    r_m = int(min(450, max(200, pl.get("half", 800) * 0.3)))
+                to_wgs = Transformer.from_crs("EPSG:4026", "EPSG:4326", always_xy=True)
+                lon, lat = to_wgs.transform(gx, gy)
+                if 45.0 <= lat <= 49.0 and 26.5 <= lon <= 30.5:
+                    prev = ad.get("_approx_pin")
+                    if not prev or pl["inliers"] > prev["inliers"]:
+                        ad["_approx_pin"] = {"lat": float(lat), "lon": float(lon), "radius_m": r_m, "inliers": int(pl["inliers"])}
+            except Exception:
+                pass
     return res
 
 

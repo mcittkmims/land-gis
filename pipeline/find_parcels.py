@@ -351,6 +351,7 @@ def save_result(
     has_pin: bool,
     finder_version: str,
     ensure_parcels_fn: Optional[Callable[[Any, Sequence[str]], Any]] = None,
+    approx_pin: Optional[Dict[str, Any]] = None,
 ) -> int:
     """Persist parcel matches and update listing location metadata atomically.
 
@@ -414,21 +415,42 @@ def save_result(
             location_kind = "portion"
         elif valid_matches:
             location_kind = "exact_parcel"
-        elif has_pin:
+        elif has_pin or approx_pin:
             location_kind = "approximate"
         else:
             location_kind = "village"
 
-        cur.execute(
-            """
-            UPDATE listing
-            SET location_kind = %s,
-                finder_version = %s,
-                finder_checked_at = NOW()
-            WHERE id = %s
-            """,
-            (location_kind, finder_version, listing_id),
-        )
+        if not valid_matches and not has_pin and approx_pin:
+            cur.execute(
+                """
+                UPDATE listing
+                SET location_kind = %s,
+                    pin_geom = ST_SetSRID(ST_MakePoint(%s, %s), 4326),
+                    approx_radius_m = %s,
+                    finder_version = %s,
+                    finder_checked_at = NOW()
+                WHERE id = %s
+                """,
+                (
+                    location_kind,
+                    float(approx_pin["lon"]),
+                    float(approx_pin["lat"]),
+                    int(approx_pin.get("radius_m", 300)),
+                    finder_version,
+                    listing_id,
+                ),
+            )
+        else:
+            cur.execute(
+                """
+                UPDATE listing
+                SET location_kind = %s,
+                    finder_version = %s,
+                    finder_checked_at = NOW()
+                WHERE id = %s
+                """,
+                (location_kind, finder_version, listing_id),
+            )
         cur.close()
 
     return len(valid_matches)
@@ -620,6 +642,7 @@ def _process_batch(
                     matches,
                     has_pin=(ad["pin"] is not None),
                     finder_version=row_version,
+                    approx_pin=ad.get("_approx_pin"),
                 )
                 stats["processed"] += 1
                 if written > 0:
