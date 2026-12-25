@@ -156,7 +156,7 @@ def load_snapshot(
             cur.execute(
                 """
                 SELECT id, external_id, price, currency, active,
-                       content_hash, last_seen_at, location_kind
+                       content_hash, last_seen_at, location_kind, description
                 FROM listing
                 WHERE portal = %s
                 """,
@@ -172,6 +172,7 @@ def load_snapshot(
                     "content_hash": row[5],
                     "last_seen_at": row[6],
                     "location_kind": row[7],
+                    "description": row[8],
                 }
 
             for ad in ads:
@@ -257,6 +258,13 @@ def load_snapshot(
                         (listing_id, snap_ts, "status", "inactive", "active")
                     )
                     reactivated += 1
+
+                old_desc = (prev.get("description") or "").strip()
+                new_desc = (ad.get("description") or "").strip()
+                if old_desc and new_desc != old_desc:
+                    changes_to_insert.append(
+                        (listing_id, snap_ts, "description", old_desc, new_desc or None)
+                    )
 
                 hash_changed = prev["content_hash"] != ad["content_hash"]
                 if hash_changed:

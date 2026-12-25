@@ -207,6 +207,7 @@ def sync_to_d1(
                     field, old_value, new_value
                 FROM listing_change
                 WHERE listing_id = ANY(%s)
+                  AND field IN ('price', 'status')
                 ORDER BY id
                 """,
                 (target_id_list,),

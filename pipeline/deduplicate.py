@@ -219,6 +219,7 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
         "tier1_pairs": 0,
         "portal_link_pairs": 0,
         "tier2_pairs": 0,
+        "pin_on_parcel_pairs": 0,
         "propagated_listings": 0,
         "historical_propagated": 0,
     }
@@ -288,6 +289,21 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
                     for k, v in ext_links.items()
                     if k and v is not None and str(v).strip()
                 }
+
+        # Fold past descriptions (from listing_change) into token sets so edited ads still match duplicates.
+        cur.execute(
+            """
+            SELECT lc.listing_id, lc.old_value
+            FROM listing_change lc
+            JOIN listing l ON l.id = lc.listing_id
+            WHERE l.active = TRUE
+              AND lc.field = 'description'
+              AND lc.old_value IS NOT NULL
+            """
+        )
+        for lid, old_desc in cur.fetchall():
+            if lid in tokens_by_id and old_desc:
+                tokens_by_id[lid] |= normalize_tokens(old_desc)
 
         # Load direct (non-propagated) parcel matches for active listings.
         cur.execute(
@@ -406,6 +422,40 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
                 parts.append(f"photo({photo_overlap})")
             uf.union(a_id, b_id, "+".join(parts))
             stats["tier2_pairs"] += 1
+
+        # Step C2: Pin-on-parcel — unmatched active ad whose trusted pin falls within 15 m of
+        # a matched active ad's direct parcel polygon, with matching area (±5%) and price (±10%).
+        cur.execute(
+            """
+            SELECT a.id, b.id, ROUND(ST_Distance(pr.geom::geography, a.pin_geom::geography)::numeric, 1) AS dist_m
+            FROM listing a
+            JOIN listing b ON b.active = TRUE AND b.id <> a.id
+            JOIN listing_parcel lp ON lp.listing_id = b.id AND NOT (lp.method = ANY(%s))
+            JOIN parcel pr ON pr.cadastral_code = lp.cadastral_code
+            WHERE a.active = TRUE
+              AND a.location_kind = 'approximate'
+              AND a.pin_geom IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM listing_parcel lpa WHERE lpa.listing_id = a.id)
+              AND ST_DWithin(pr.geom, a.pin_geom, 0.0003)
+              AND ST_DWithin(pr.geom::geography, a.pin_geom::geography, 15)
+              AND a.area_m2 IS NOT NULL AND b.area_m2 IS NOT NULL
+              AND a.area_m2 > 0 AND b.area_m2 > 0
+              AND ABS(a.area_m2 - b.area_m2) / GREATEST(a.area_m2, b.area_m2) <= %s
+              AND a.currency IS NOT NULL AND a.currency = b.currency
+              AND a.price IS NOT NULL AND b.price IS NOT NULL
+              AND a.price > 0 AND b.price > 0
+              AND ABS(a.price - b.price) / GREATEST(a.price, b.price) <= %s
+            ORDER BY a.id, dist_m ASC, b.id
+            """,
+            (list(PROPAGATION_METHODS), MAX_AREA_DIFF_RATIO, MAX_PRICE_DIFF_RATIO),
+        )
+        seen_pop: set[int] = set()
+        for a_id, b_id, dist_m in cur.fetchall():
+            if a_id in seen_pop:
+                continue
+            seen_pop.add(a_id)
+            uf.union(a_id, b_id, f"pin_on_parcel({dist_m}m)+area+price")
+            stats["pin_on_parcel_pairs"] += 1
 
         # Step D & E: Write duplicate groups and propagate unanimous direct parcels.
         components = uf.components()
