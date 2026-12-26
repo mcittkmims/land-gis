@@ -795,10 +795,10 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
             inactive_tokens_cache: dict[int, set[str]] = {}
             inactive_photos_cache: dict[int, set[str]] = {}
 
-            # F1: Nearby pin + area + (text or photo overlap)
+            # F1: Nearby pin + area + (text, photo basename, or perceptual dHash overlap)
             cur.execute(
                 """
-                SELECT a.id, b.id, b.title, b.description, b.photos
+                SELECT a.id, b.id, b.title, b.description, b.photos, b.photo_dhashes
                 FROM listing a
                 JOIN listing b ON b.active = FALSE
                 WHERE a.active = TRUE
@@ -813,10 +813,21 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
                 """,
                 (list(inactive_direct.keys()), MAX_DISTANCE_M, MAX_AREA_DIFF_RATIO),
             )
-            for a_id, b_id, b_title, b_desc, b_photos in cur.fetchall():
+            inactive_dhashes_cache: dict[int, list[str]] = {}
+            for a_id, b_id, b_title, b_desc, b_photos, b_dhashes in cur.fetchall():
                 if b_id not in inactive_tokens_cache:
                     inactive_tokens_cache[b_id] = normalize_tokens(f"{b_title or ''} {b_desc or ''}")
                     inactive_photos_cache[b_id] = photo_basenames(b_photos)
+                    if isinstance(b_dhashes, str):
+                        try:
+                            b_dhashes = json.loads(b_dhashes)
+                        except ValueError:
+                            b_dhashes = None
+                    inactive_dhashes_cache[b_id] = (
+                        [str(h) for h in b_dhashes if isinstance(h, str) and len(h) == 16]
+                        if isinstance(b_dhashes, list)
+                        else []
+                    )
                 text_sim = _token_jaccard(
                     tokens_by_id.get(a_id, set()),
                     inactive_tokens_cache[b_id],
@@ -824,7 +835,13 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
                 photo_overlap = len(
                     photos_by_id.get(a_id, set()) & inactive_photos_cache[b_id]
                 )
-                if text_sim < MIN_TEXT_JACCARD and photo_overlap < MIN_PHOTO_OVERLAP:
+                dhash_hit = (
+                    photo_overlap == 0
+                    and bool(dhashes_by_id.get(a_id))
+                    and bool(inactive_dhashes_cache.get(b_id))
+                    and has_dhash_match(dhashes_by_id[a_id], inactive_dhashes_cache[b_id])
+                )
+                if text_sim < MIN_TEXT_JACCARD and photo_overlap < MIN_PHOTO_OVERLAP and not dhash_hit:
                     continue
                 hist_candidates[a_id].add(frozenset(inactive_direct[b_id].items()))
 
@@ -861,10 +878,10 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
             for a_id, b_id in cur.fetchall():
                 hist_candidates[a_id].add(frozenset(inactive_direct[b_id].items()))
 
-            # F3: Historical shared Google Maps link or same-commune pinless repost (area ±3% + strong text/phone)
+            # F3: Historical shared Google Maps link or same-commune pinless repost (area ±3% + strong text/photo/dHash/phone)
             cur.execute(
                 """
-                SELECT id, title, description, photos, area_m2, price, currency, commune
+                SELECT id, title, description, photos, area_m2, price, currency, commune, photo_dhashes
                 FROM listing
                 WHERE active = FALSE AND id = ANY(%s)
                 """,
@@ -872,10 +889,21 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
             )
             inact_by_gmaps: dict[str, list[tuple[int, Optional[float]]]] = defaultdict(list)
             inact_by_commune: dict[str, list[tuple[int, float, Optional[float], Optional[str], set[str]]]] = defaultdict(list)
-            for b_id, b_title, b_desc, b_photos, b_area, b_price, b_curr, b_comm in cur.fetchall():
+            for b_id, b_title, b_desc, b_photos, b_area, b_price, b_curr, b_comm, b_dhashes in cur.fetchall():
                 if b_id not in inactive_tokens_cache:
                     inactive_tokens_cache[b_id] = normalize_tokens(f"{b_title or ''} {b_desc or ''}")
                     inactive_photos_cache[b_id] = photo_basenames(b_photos)
+                if b_id not in inactive_dhashes_cache:
+                    if isinstance(b_dhashes, str):
+                        try:
+                            b_dhashes = json.loads(b_dhashes)
+                        except ValueError:
+                            b_dhashes = None
+                    inactive_dhashes_cache[b_id] = (
+                        [str(h) for h in b_dhashes if isinstance(h, str) and len(h) == 16]
+                        if isinstance(b_dhashes, list)
+                        else []
+                    )
                 b_area_f = float(b_area) if b_area is not None and float(b_area) > 0 else None
                 for u in extract_gmaps_urls(b_desc):
                     gk = normalize_gmaps_key(u)
@@ -916,8 +944,14 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
                                 continue
                         sim = _token_jaccard(tokens_by_id.get(a_id, set()), inactive_tokens_cache[b_id])
                         p_ov = len(photos_by_id.get(a_id, set()) & inactive_photos_cache[b_id])
+                        dh_ov = (
+                            p_ov == 0
+                            and bool(dhashes_by_id.get(a_id))
+                            and bool(inactive_dhashes_cache.get(b_id))
+                            and has_dhash_match(dhashes_by_id[a_id], inactive_dhashes_cache[b_id])
+                        )
                         ph_ov = bool(a_phones & b_phones and fc != "CHISINAU" and sim >= 0.30)
-                        if sim >= 0.88 or p_ov >= MIN_PHOTO_OVERLAP or ph_ov:
+                        if sim >= 0.88 or p_ov >= MIN_PHOTO_OVERLAP or dh_ov or ph_ov:
                             hist_candidates[a_id].add(frozenset(inactive_direct[b_id].items()))
 
             for a_id, sigs in hist_candidates.items():

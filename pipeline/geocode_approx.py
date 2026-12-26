@@ -62,6 +62,33 @@ _HIGHWAY_REF_RE = re.compile(
     r"|\b([MR]\d{1,2})\b\W{0,12}(?:traseu|prima linie|chișinău|chisinau|orhei|bălți|balti|hîncești|hincesti|leu[sș]eni)",
     re.IGNORECASE,
 )
+_TRASEU_HINT_RE = re.compile(
+    r"\b(?:la\s+traseu|prima\s+linie\s+(?:la\s+)?traseu|pe\s+traseu|traseul\s+na[țt]ional|у\s+трассы|первая\s+линия\s+трасс)\b",
+    re.IGNORECASE,
+)
+_LAKE_HINT_RE = re.compile(
+    r"\b(?:l[îâa]ng[ăa]\s+(?:lac|iaz)|pe\s+malul\s+(?:lacului|iazului)|malul\s+(?:lacului|iazului)|vedere\s+(?:spre|la)\s+(?:lac|iaz)|у\s+озер|на\s+берегу\s+озер)\b",
+    re.IGNORECASE,
+)
+_CENTRU_HINT_RE = re.compile(
+    r"\b(?:centru|centrul|în\s+centru|in\s+centru|в\s+центре|центр)\b",
+    re.IGNORECASE,
+)
+_AGRI_RE = re.compile(
+    r"\b(?:extravilan|agricol\w*|arabil\w*|livad[ăa]|vi[țt][ăa]|p[ăa][șs]un\w*|сельхоз|пашн\w*)\b",
+    re.IGNORECASE,
+)
+_POI_HINTS: list[tuple[re.Pattern[str], str, Optional[str]]] = [
+    (re.compile(r"\blinella\b", re.I), "name", "LINELLA"),
+    (re.compile(r"\bmetro\b(?!\s*\d)", re.I), "name", "METRO"),
+    (re.compile(r"\bport\s+mall\b", re.I), "name", "PORT MALL"),
+    (re.compile(r"\bmegapolis\b", re.I), "name", "MEGAPOLIS"),
+    (re.compile(r"\bkaufland\b", re.I), "name", "KAUFLAND"),
+    (re.compile(r"\bl[îâa]ng[ăa]\s+prim[ăa]ri|\bprim[ăa]ria\b", re.I), "fclass", "town_hall"),
+    (re.compile(r"\bl[îâa]ng[ăa]\s+[șs]coal|\b[îi]n\s+apropiere\w*\s+(?:de\s+)?[șs]coal|\bрядом\s+со\s+школ", re.I), "fclass", "school"),
+    (re.compile(r"\bl[îâa]ng[ăa]\s+gr[ăa]dini[țt]|\bрядом\s+с\s+детским\s+сад", re.I), "fclass", "kindergarten"),
+    (re.compile(r"\bl[îâa]ng[ăa]\s+biseric|\bрядом\s+с\s+церкв", re.I), "fclass", "church"),
+]
 
 # Distinct Moldova neighborhoods / sectors / constituent sub-villages to match directly in text
 _CHISINAU_SECTORS = {
@@ -192,22 +219,69 @@ def ensure_place_schema(conn: Any) -> None:
         cur.execute(
             "CREATE INDEX IF NOT EXISTS idx_osm_place_geom ON osm_place USING GIST (geom);"
         )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS osm_highway (
+                id SERIAL PRIMARY KEY,
+                ref TEXT NOT NULL,
+                fclass TEXT,
+                geom GEOMETRY(Geometry, 4326) NOT NULL
+            );
+            """
+        )
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_osm_highway_geom ON osm_highway USING GIST (geom);"
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS osm_water (
+                id SERIAL PRIMARY KEY,
+                name TEXT,
+                fclass TEXT,
+                area_m2 DOUBLE PRECISION,
+                geom GEOMETRY(Geometry, 4326) NOT NULL
+            );
+            """
+        )
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_osm_water_geom ON osm_water USING GIST (geom);"
+        )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS osm_poi (
+                id SERIAL PRIMARY KEY,
+                name TEXT,
+                fclass TEXT NOT NULL,
+                geom GEOMETRY(Geometry, 4326) NOT NULL
+            );
+            """
+        )
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_osm_poi_geom ON osm_poi USING GIST (geom);"
+        )
 
 
 def load_osm_places(conn: Any, gpkg_path: Path = DEFAULT_GPKG_PATH, force: bool = False) -> int:
     ensure_place_schema(conn)
     with conn.cursor() as cur:
         cur.execute("SELECT COUNT(*) FROM osm_place;")
-        existing = int(cur.fetchone()[0])
-        if existing > 2000 and not force:
-            return existing
+        existing_p = int(cur.fetchone()[0])
+        cur.execute("SELECT COUNT(*) FROM osm_highway;")
+        existing_h = int(cur.fetchone()[0])
+        cur.execute("SELECT COUNT(*) FROM osm_water;")
+        existing_w = int(cur.fetchone()[0])
+        cur.execute("SELECT COUNT(*) FROM osm_poi;")
+        existing_poi = int(cur.fetchone()[0])
+        if existing_p > 5000 and existing_h > 0 and existing_w > 0 and existing_poi > 0 and not force:
+            return existing_p
 
     if not gpkg_path.exists():
         log.warning("OSM GeoPackage not found at %s; skipping osm_place load", gpkg_path)
         return 0
 
     sq = sqlite3.connect(f"file:{gpkg_path}?mode=ro", uri=True)
-    rows = sq.execute(
+    # 1. Places (allotments, residential, suburbs, neighborhoods, villages)
+    place_rows = sq.execute(
         """
         SELECT name, fclass, geom
         FROM gis_osm_landuse_a_free
@@ -215,7 +289,7 @@ def load_osm_places(conn: Any, gpkg_path: Path = DEFAULT_GPKG_PATH, force: bool 
           AND name IS NOT NULL AND TRIM(name) <> '' AND geom IS NOT NULL
         """
     ).fetchall()
-    rows += sq.execute(
+    place_rows += sq.execute(
         """
         SELECT name, fclass, geom
         FROM gis_osm_places_free
@@ -223,27 +297,80 @@ def load_osm_places(conn: Any, gpkg_path: Path = DEFAULT_GPKG_PATH, force: bool 
           AND name IS NOT NULL AND TRIM(name) <> '' AND geom IS NOT NULL
         """
     ).fetchall()
+    place_rows += sq.execute(
+        """
+        SELECT name, 'village_area' AS fclass, geom
+        FROM gis_osm_places_a_free
+        WHERE fclass IN ('village', 'town')
+          AND name IS NOT NULL AND TRIM(name) <> '' AND geom IS NOT NULL
+        """
+    ).fetchall()
+
+    # 2. Highways with ref (M1..M5, R1..R34, etc.)
+    hwy_rows = sq.execute(
+        """
+        SELECT ref, fclass, geom
+        FROM gis_osm_roads_free
+        WHERE ref IS NOT NULL AND TRIM(ref) <> '' AND geom IS NOT NULL
+          AND fclass IN ('motorway', 'trunk', 'primary', 'secondary', 'motorway_link', 'trunk_link', 'primary_link')
+        """
+    ).fetchall()
+
+    # 3. Water bodies (lakes & reservoirs)
+    water_rows = sq.execute(
+        """
+        SELECT name, fclass, geom
+        FROM gis_osm_water_a_free
+        WHERE fclass IN ('water', 'reservoir') AND geom IS NOT NULL
+        """
+    ).fetchall()
+
+    # 4. Landmarks / POIs (points + polygons)
+    poi_fclasses = ("school", "town_hall", "supermarket", "mall", "kindergarten", "hospital", "clinic", "post_office")
+    poi_placeholders = ",".join("?" * len(poi_fclasses))
+    poi_rows = sq.execute(
+        f"SELECT name, fclass, geom FROM gis_osm_pois_free WHERE fclass IN ({poi_placeholders}) AND geom IS NOT NULL",
+        poi_fclasses,
+    ).fetchall()
+    poi_rows += sq.execute(
+        f"SELECT name, fclass, geom FROM gis_osm_pois_a_free WHERE fclass IN ({poi_placeholders}) AND geom IS NOT NULL",
+        poi_fclasses,
+    ).fetchall()
+    poi_rows += sq.execute(
+        "SELECT name, 'church' AS fclass, geom FROM gis_osm_pofw_free WHERE geom IS NOT NULL"
+    ).fetchall()
     sq.close()
 
-    batch: list[tuple[str, str | None, bytes]] = []
-    for name, fclass, blob in rows:
-        wkb_bytes = _gpkg_blob_to_wkb(blob)
-        if wkb_bytes:
-            batch.append((str(name).strip(), str(fclass) if fclass else None, wkb_bytes))
+    def _insert_geom_table(table: str, cols: str, items: list[tuple[Any, ...]]) -> int:
+        with conn.cursor() as cur:
+            cur.execute(f"TRUNCATE TABLE {table} RESTART IDENTITY;")
+            chunk = 2000
+            for i in range(0, len(items), chunk):
+                execute_values(
+                    cur,
+                    f"INSERT INTO {table} ({cols}) VALUES %s",
+                    items[i : i + chunk],
+                    template="(%s, %s, ST_SetSRID(ST_GeomFromWKB(%s), 4326))",
+                )
+            cur.execute(f"ANALYZE {table};")
+        return len(items)
 
+    p_batch = [(str(n).strip(), str(fc) if fc else None, w) for n, fc, b in place_rows if (w := _gpkg_blob_to_wkb(b))]
+    h_batch = [(str(r).strip().upper(), str(fc) if fc else None, w) for r, fc, b in hwy_rows if (w := _gpkg_blob_to_wkb(b))]
+    w_batch = [(str(n).strip() if n else None, str(fc) if fc else None, w) for n, fc, b in water_rows if (w := _gpkg_blob_to_wkb(b))]
+    poi_batch = [(str(n).strip() if n else None, str(fc), w) for n, fc, b in poi_rows if (w := _gpkg_blob_to_wkb(b))]
+
+    n_p = _insert_geom_table("osm_place", "name, fclass, geom", p_batch)
+    n_h = _insert_geom_table("osm_highway", "ref, fclass, geom", h_batch)
+    n_w = _insert_geom_table("osm_water", "name, fclass, geom", w_batch)
     with conn.cursor() as cur:
-        cur.execute("TRUNCATE TABLE osm_place RESTART IDENTITY;")
-        chunk = 2000
-        for i in range(0, len(batch), chunk):
-            execute_values(
-                cur,
-                "INSERT INTO osm_place (name, fclass, geom) VALUES %s",
-                batch[i : i + chunk],
-                template="(%s, %s, ST_SetSRID(ST_GeomFromWKB(%s), 4326))",
-            )
-        cur.execute("ANALYZE osm_place;")
-    log.info("Loaded %d named Moldova OSM places/allotments/suburbs into PostGIS", len(batch))
-    return len(batch)
+        cur.execute("UPDATE osm_water SET area_m2 = ST_Area(geom::geography);")
+        cur.execute("DELETE FROM osm_water WHERE area_m2 < 4000;")
+        cur.execute("ANALYZE osm_water;")
+    n_poi = _insert_geom_table("osm_poi", "name, fclass, geom", poi_batch)
+
+    log.info("Loaded OSM layers: places=%d highways=%d water=%d pois=%d", n_p, n_h, n_w, n_poi)
+    return n_p
 
 
 def _commune_bbox_wgs84(
@@ -360,6 +487,10 @@ def geocode_village_listings(
         "street_upgraded": 0,
         "coop_upgraded": 0,
         "neighborhood_upgraded": 0,
+        "highway_upgraded": 0,
+        "lake_upgraded": 0,
+        "poi_upgraded": 0,
+        "village_center_upgraded": 0,
     }
     uat1 = clean_data.load_uat1_index()
     if uat1 is None:
@@ -411,6 +542,56 @@ def geocode_village_listings(
                 for tok in core.split():
                     if len(tok) >= 4:
                         place_token_index[tok].add(core)
+
+        cur.execute(
+            """
+            SELECT ref,
+                   ST_Y(ST_Centroid(geom)) AS lat,
+                   ST_X(ST_Centroid(geom)) AS lon,
+                   ST_YMin(geom), ST_YMax(geom), ST_XMin(geom), ST_XMax(geom)
+            FROM osm_highway
+            """
+        )
+        highways_by_ref: dict[str, list[tuple[float, float, float, float, float, float]]] = defaultdict(list)
+        all_highways: list[tuple[str, float, float, float, float, float, float]] = []
+        for ref, lat, lon, y0, y1, x0, x1 in cur.fetchall():
+            if lat is None or lon is None:
+                continue
+            for part in re.split(r"[;,/\s]+", str(ref or "").upper()):
+                if re.fullmatch(r"[MRG]\d{1,3}", part):
+                    tup = (float(lat), float(lon), float(y0), float(y1), float(x0), float(x1))
+                    highways_by_ref[part].append(tup)
+                    all_highways.append((part, *tup))
+
+        cur.execute(
+            """
+            SELECT COALESCE(name, ''), area_m2,
+                   ST_Y(ST_Centroid(geom)) AS lat,
+                   ST_X(ST_Centroid(geom)) AS lon,
+                   SQRT(GREATEST(area_m2, 5000) / PI()) AS eq_r
+            FROM osm_water
+            WHERE area_m2 >= 5000
+            """
+        )
+        waters: list[tuple[str, float, float, float, float]] = [
+            (fold_name(n), float(a), float(lat), float(lon), float(r))
+            for n, a, lat, lon, r in cur.fetchall()
+            if lat is not None and lon is not None
+        ]
+
+        cur.execute(
+            """
+            SELECT COALESCE(name, ''), fclass,
+                   ST_Y(ST_Centroid(geom)) AS lat,
+                   ST_X(ST_Centroid(geom)) AS lon
+            FROM osm_poi
+            """
+        )
+        pois: list[tuple[str, str, float, float]] = [
+            (fold_name(n), str(fc), float(lat), float(lon))
+            for n, fc, lat, lon in cur.fetchall()
+            if lat is not None and lon is not None
+        ]
 
         cur.execute(
             """
@@ -591,6 +772,100 @@ def geocode_village_listings(
                             rad = int(max(300, min(700, round(eq_r + 120, -1))))
                             placed = (lat_c, lon_c, rad, "neighborhood")
                             break
+
+            # 5. Highway / Traseu inside the listing's commune (explicit ref like R6/M2/M5, OR
+            #    "la traseu / prima linie traseu" when a single M/R highway crosses that commune)
+            if placed is None and bbox is not None and fc != "CHISINAU":
+                minx, miny, maxx, maxy = bbox
+                hrefs = extract_highway_refs(full_text)
+                h_segs = []
+                for ref in hrefs:
+                    h_segs = [s for s in highways_by_ref.get(ref, ()) if minx <= s[1] <= maxx and miny <= s[0] <= maxy]
+                    if h_segs:
+                        break
+                if not h_segs and _TRASEU_HINT_RE.search(full_text):
+                    in_comm = [h for h in all_highways if h[0].startswith(("M", "R")) and minx <= h[2] <= maxx and miny <= h[1] <= maxy]
+                    distinct_refs = {h[0] for h in in_comm}
+                    if len(distinct_refs) == 1:
+                        h_segs = [h[1:] for h in in_comm]
+                if h_segs:
+                    s_miny = min(s[2] for s in h_segs)
+                    s_maxy = max(s[3] for s in h_segs)
+                    s_minx = min(s[4] for s in h_segs)
+                    s_maxx = max(s[5] for s in h_segs)
+                    span_m = _haversine_m(s_miny, s_minx, s_maxy, s_maxx)
+                    if span_m <= 3600.0:
+                        lat_c = sum(s[0] for s in h_segs) / len(h_segs)
+                        lon_c = sum(s[1] for s in h_segs) / len(h_segs)
+                        rad = int(max(300, min(700, round(span_m / 2.0 + 100, -1))))
+                        placed = (lat_c, lon_c, rad, "highway")
+
+            # 6. Named POI / landmark inside listing's commune (Linella, Metro, Port Mall, primărie, școală, etc.)
+            if placed is None and bbox is not None:
+                minx, miny, maxx, maxy = bbox
+                for rx, mode, target_val in _POI_HINTS:
+                    if not rx.search(full_text):
+                        continue
+                    if mode == "name":
+                        hits = [p for p in pois if target_val in p[0] and minx <= p[3] <= maxx and miny <= p[2] <= maxy]
+                    else:
+                        hits = [p for p in pois if p[1] == target_val and minx <= p[3] <= maxx and miny <= p[2] <= maxy]
+                    if len(hits) == 1:
+                        placed = (hits[0][2], hits[0][3], 350, "poi")
+                        break
+
+            # 7. Lake / Reservoir ("lângă lac" / "pe malul lacului") when 1 dominant lake exists in commune
+            if placed is None and bbox is not None and _LAKE_HINT_RE.search(full_text):
+                minx, miny, maxx, maxy = bbox
+                lakes = sorted(
+                    (w for w in waters if minx <= w[3] <= maxx and miny <= w[2] <= maxy),
+                    key=lambda w: -w[1],
+                )
+                if lakes and (len(lakes) == 1 or lakes[0][1] >= 4.0 * lakes[1][1]):
+                    lat_c, lon_c, eq_r = lakes[0][2], lakes[0][3], lakes[0][4]
+                    if eq_r <= 1200.0:
+                        rad = int(max(350, min(750, round(eq_r + 150, -1))))
+                        placed = (lat_c, lon_c, rad, "lake")
+
+            # 8. Un-prefixed distinctive multi-word street name in locality/title (e.g. "Alexandru cel Bun")
+            if placed is None and bbox is not None:
+                minx, miny, maxx, maxy = bbox
+                head_folded = fold_name(f"{locality or ''} {title or ''}")
+                head_toks = {t for t in head_folded.split() if len(t) >= 4}
+                if len(head_toks) >= 2:
+                    cand_roads: set[str] = set()
+                    for t in head_toks:
+                        for rn in road_token_index.get(t, ()):
+                            if " " in rn and len(rn) >= 10 and rn in head_folded:
+                                cand_roads.add(rn)
+                    for rn in sorted(cand_roads, key=len, reverse=True):
+                        segs = [s for s in roads_by_name[rn] if minx <= s[1] <= maxx and miny <= s[0] <= maxy]
+                        if segs:
+                            s_miny = min(s[2] for s in segs)
+                            s_maxy = max(s[3] for s in segs)
+                            s_minx = min(s[4] for s in segs)
+                            s_maxx = max(s[5] for s in segs)
+                            span_m = _haversine_m(s_miny, s_minx, s_maxy, s_maxx)
+                            if span_m <= 2800.0:
+                                lat_c = sum(s[0] for s in segs) / len(segs)
+                                lon_c = sum(s[1] for s in segs) / len(segs)
+                                rad = int(max(200, min(550, round(span_m / 2.0 + 100, -1))))
+                                placed = (lat_c, lon_c, rad, "street")
+                                break
+
+            # 9. Explicit small-village center ("centru" / "în centrul satului") for non-agricultural plots
+            #    when the OSM built-up village polygon has equivalent radius <= 900 m.
+            if placed is None and bbox is not None and fc and fc != "CHISINAU":
+                if _CENTRU_HINT_RE.search(full_text) and not _AGRI_RE.search(full_text):
+                    minx, miny, maxx, maxy = bbox
+                    v_areas = [
+                        p for p in places_by_name.get(fc, ())
+                        if p[3] == "village_area" and minx <= p[1] <= maxx and miny <= p[0] <= maxy and p[2] <= 900.0
+                    ]
+                    if len(v_areas) == 1:
+                        lat_c, lon_c, eq_r, _ = v_areas[0]
+                        rad = int(max(350, min(750, round(eq_r * 0.85, -1))))
+                        placed = (lat_c, lon_c, rad, "village_center")
 
             if placed is not None:
                 lat_p, lon_p, rad_p, kind_tag = placed

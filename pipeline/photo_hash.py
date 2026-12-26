@@ -147,8 +147,9 @@ def backfill_active_dhashes(
     limit: Optional[int] = None,
     workers: int = 12,
     portals: Optional[Sequence[str]] = None,
+    include_matched_inactive: bool = True,
 ) -> dict[str, int]:
-    """Download and hash the first 3 photos for active listings missing ``photo_dhashes``."""
+    """Download and hash the first 3 photos for active (and matched inactive) listings missing ``photo_dhashes``."""
     ensure_dhash_schema(conn)
     params: list[Any] = []
     portal_sql = ""
@@ -156,17 +157,25 @@ def backfill_active_dhashes(
         portal_sql = " AND portal = ANY(%s)"
         params.append(list(portals))
 
+    scope_sql = (
+        "(active = TRUE OR EXISTS (SELECT 1 FROM listing_parcel lp WHERE lp.listing_id = listing.id))"
+        if include_matched_inactive
+        else "active = TRUE"
+    )
+
     with conn.cursor() as cur:
         cur.execute(
             f"""
             SELECT id, photos
             FROM listing
-            WHERE active = TRUE
+            WHERE {scope_sql}
               AND photo_dhashes IS NULL
               AND jsonb_array_length(COALESCE(photos, '[]'::jsonb)) > 0
               {portal_sql}
             ORDER BY
-              CASE WHEN portal <> '999' THEN 0 ELSE 1 END,
+              CASE WHEN active = TRUE AND portal <> '999' THEN 0
+                   WHEN active = TRUE THEN 1
+                   ELSE 2 END,
               id DESC
             """,
             tuple(params),
