@@ -30,7 +30,7 @@ if "psycopg2" not in sys.modules:
         sys.modules["psycopg2"] = fake_pg
         sys.modules["psycopg2.extras"] = fake_extras
 
-from pipeline import clean_data, deduplicate
+from pipeline import clean_data, deduplicate, geocode_approx, photo_hash
 from pipeline.parcel_finder import gmaps, locality, marking, pf2, satmatch
 from pipeline.parsers import portal_accesimobil, portal_okeyimobil, portal_realist
 
@@ -192,6 +192,53 @@ def test_parsers_okeyimobil_and_area_priority() -> None:
         rrec = portal_realist.parse_detail_file(rp)
         assert rrec is not None
         assert rrec["area_m2"] == 600.0
+
+
+def test_geocode_approx_extractors() -> None:
+    assert "TRICOLORULUI" in geocode_approx.extract_street_candidates(
+        "Durlești, str. Tricolorului 14, teren 5 ari"
+    )
+    assert "MUNCESTI" in geocode_approx.extract_street_candidates(
+        "Teren amplasat pe șos. Muncești, prima linie"
+    )
+    assert "ALEXANDRU CEL BUN" in geocode_approx.extract_street_candidates(
+        "Teren în Cimișlia, str. Alexandru cel Bun 127"
+    )
+    assert "IZVORAS" in geocode_approx.extract_coop_candidates(
+        "Spre vânzare teren Î.P. Izvoraș, Dumbrava"
+    )
+    assert "ZAREA" in geocode_approx.extract_coop_candidates(
+        'Lot pomicol Î.P. „Zarea”, Colonița'
+    )
+    assert "STRUGURAS" in geocode_approx.extract_coop_candidates(
+        "Suruceni, strada I.P. Struguraș, 6 ari"
+    )
+
+
+def test_photo_dhash_resilience() -> None:
+    rng = np.random.default_rng(42)
+    base = np.zeros((300, 400, 3), dtype=np.uint8)
+    # Create a structured gradient + parcel-like scene
+    for y in range(300):
+        base[y, :, 1] = int(40 + y * 0.6)
+    cv2.rectangle(base, (40, 40), (200, 180), (180, 140, 90), -1)
+    cv2.circle(base, (310, 210), 60, (60, 200, 220), -1)
+    h1 = photo_hash.compute_dhash_from_bgr(base)
+    assert h1 and len(h1) == 16
+
+    # Re-encode as compressed JPEG + resize + add corner watermark (like portal re-upload)
+    resized = cv2.resize(base, (640, 480))
+    cv2.putText(resized, "PROIMOBIL", (480, 460), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
+    ok, buf = cv2.imencode(".jpg", resized, [cv2.IMWRITE_JPEG_QUALITY, 65])
+    assert ok
+    h2 = photo_hash.compute_dhash_from_bytes(buf.tobytes())
+    assert h2 and photo_hash.hamming_hex(h1, h2) <= 4
+    assert photo_hash.has_dhash_match([h1], [h2])
+
+    # Completely different random image must NOT match
+    other = rng.integers(0, 255, size=(300, 400, 3), dtype=np.uint8)
+    h3 = photo_hash.compute_dhash_from_bgr(other)
+    assert h3 and not photo_hash.has_dhash_match([h1], [h3])
 
 
 if __name__ == "__main__":

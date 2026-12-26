@@ -162,13 +162,17 @@ def _step_deduplicate() -> dict[str, int]:
 
 def _step_enrich_streets() -> dict[str, int]:
     from . import enrich_streets as streets_mod
+    from . import geocode_approx
     from .db import transaction
 
     conn = get_conn()
     try:
         with transaction(conn):
             streets_mod.load_osm_roads(conn)
-            return streets_mod.enrich_listing_streets(conn)
+            geocode_approx.load_osm_places(conn)
+            geo_stats = geocode_approx.geocode_village_listings(conn)
+            street_stats = streets_mod.enrich_listing_streets(conn)
+            return {**geo_stats, **street_stats}
     finally:
         conn.close()
 

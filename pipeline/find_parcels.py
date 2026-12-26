@@ -52,7 +52,8 @@ _LISTING_SELECT_COLS = """
     district,
     commune,
     locality,
-    location_kind
+    location_kind,
+    approx_radius_m
 """
 
 
@@ -147,6 +148,7 @@ def build_ad_dict(row: Dict[str, Any], photo_files: Optional[Sequence[str]] = No
         "locality": bool(commune or locality_name),
         "text": text_json,
         "files": list(photo_files or []),
+        "_approx_radius_m": row.get("approx_radius_m"),
     }
 
 
@@ -629,6 +631,20 @@ def _process_batch(
                                 photos_raw = []
                         photo_dir = os.path.join(tmp_dir, str(listing_id))  # type: ignore[arg-type]
                         photo_paths = download_photos(photos_raw, photo_dir, listing_id)
+                        # Compute 64-bit perceptual dHashes while photos are already on disk
+                        if photo_paths:
+                            try:
+                                from pipeline.photo_hash import compute_dhashes_from_files
+                                dhashes = compute_dhashes_from_files(photo_paths, max_photos=3)
+                                if dhashes:
+                                    with transaction(conn):
+                                        with conn.cursor() as cur:
+                                            cur.execute(
+                                                "UPDATE listing SET photo_dhashes = %s::jsonb WHERE id = %s",
+                                                (json.dumps(dhashes), listing_id),
+                                            )
+                            except Exception:  # noqa: BLE001
+                                pass
                         ocr = run_ocr(photo_paths)
                         ad["files"] = photo_paths
                         found = pf2_mod.find_parcels(ad, ocr)

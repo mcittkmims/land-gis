@@ -34,6 +34,7 @@ from typing import Any, Iterable, Optional
 from . import clean_data, config
 from .db import get_conn, transaction
 from .parcel_finder.gmaps import extract_gmaps_urls, normalize_gmaps_key
+from .photo_hash import has_dhash_match
 
 log = logging.getLogger(__name__)
 
@@ -261,6 +262,7 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
         "pin_on_parcel_pairs": 0,
         "pinless_commune_pairs": 0,
         "propagated_listings": 0,
+        "propagated_approx_pins": 0,
         "historical_propagated": 0,
     }
 
@@ -281,13 +283,16 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
             """
         )
         cur.execute("DELETE FROM duplicate_group")
+        cur.execute("ALTER TABLE listing ADD COLUMN IF NOT EXISTS photo_dhashes JSONB")
 
         # Load active listings.
         cur.execute(
             """
             SELECT id, portal, external_id, title, description, photos,
                    area_m2, price, currency, location_kind, external_links,
-                   commune, (pin_geom IS NOT NULL) AS has_pin
+                   commune, (pin_geom IS NOT NULL) AS has_pin,
+                   ST_Y(pin_geom) AS pin_lat, ST_X(pin_geom) AS pin_lon,
+                   approx_radius_m, photo_dhashes
             FROM listing
             WHERE active = TRUE
             ORDER BY id
@@ -297,10 +302,12 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
         prices_by_id: dict[int, tuple[Optional[float], Optional[str]]] = {}
         tokens_by_id: dict[int, set[str]] = {}
         photos_by_id: dict[int, set[str]] = {}
+        dhashes_by_id: dict[int, list[str]] = {}
         gmaps_keys_by_id: dict[int, set[str]] = {}
         phones_by_id: dict[int, set[str]] = {}
         commune_by_id: dict[int, str] = {}
         pinless_ids: set[int] = set()
+        approx_pin_by_id: dict[int, tuple[float, float, int]] = {}
         portal_by_id: dict[int, str] = {}
         by_key: dict[tuple[str, str], int] = {}
         ext_links_by_id: dict[int, dict[str, str]] = {}
@@ -319,12 +326,23 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
                 ext_links,
                 commune,
                 has_pin,
+                pin_lat,
+                pin_lon,
+                approx_rad,
+                raw_dhashes,
             ) = row
             areas[lid] = float(area_m2) if area_m2 is not None else None
             prices_by_id[lid] = (float(price) if price is not None else None, currency)
             combined_text = f"{title or ''} {description or ''}"
             tokens_by_id[lid] = normalize_tokens(combined_text)
             photos_by_id[lid] = photo_basenames(photos)
+            if isinstance(raw_dhashes, str):
+                try:
+                    raw_dhashes = json.loads(raw_dhashes)
+                except ValueError:
+                    raw_dhashes = None
+            if isinstance(raw_dhashes, list) and raw_dhashes:
+                dhashes_by_id[lid] = [str(h) for h in raw_dhashes if isinstance(h, str) and len(h) == 16]
             gm_keys = {
                 k for u in extract_gmaps_urls(description)
                 if (k := normalize_gmaps_key(u))
@@ -339,6 +357,8 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
                 commune_by_id[lid] = fc
             if not has_pin or loc_kind == "village":
                 pinless_ids.add(lid)
+            elif loc_kind == "approximate" and pin_lat is not None and pin_lon is not None:
+                approx_pin_by_id[lid] = (float(pin_lat), float(pin_lon), int(approx_rad or 500))
             portal_by_id[lid] = portal
             by_key[(portal, str(external_id))] = lid
             if isinstance(ext_links, str):
@@ -513,7 +533,13 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
             photo_overlap = len(
                 photos_by_id.get(a_id, set()) & photos_by_id.get(b_id, set())
             )
-            if text_sim < MIN_TEXT_JACCARD and photo_overlap < MIN_PHOTO_OVERLAP:
+            dhash_hit = (
+                photo_overlap == 0
+                and bool(dhashes_by_id.get(a_id))
+                and bool(dhashes_by_id.get(b_id))
+                and has_dhash_match(dhashes_by_id[a_id], dhashes_by_id[b_id])
+            )
+            if text_sim < MIN_TEXT_JACCARD and photo_overlap < MIN_PHOTO_OVERLAP and not dhash_hit:
                 continue
 
             parts = [f"nearby({int(round(dist_m))}m)+area+price"]
@@ -521,6 +547,8 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
                 parts.append(f"text({text_sim:.2f})")
             if photo_overlap >= MIN_PHOTO_OVERLAP:
                 parts.append(f"photo({photo_overlap})")
+            elif dhash_hit:
+                parts.append("dhash")
             uf.union(a_id, b_id, "+".join(parts))
             stats["tier2_pairs"] += 1
 
@@ -608,9 +636,15 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
                     photo_overlap = len(
                         photos_by_id.get(a_id, set()) & photos_by_id.get(b_id, set())
                     )
+                    dhash_hit = (
+                        photo_overlap == 0
+                        and bool(dhashes_by_id.get(a_id))
+                        and bool(dhashes_by_id.get(b_id))
+                        and has_dhash_match(dhashes_by_id[a_id], dhashes_by_id[b_id])
+                    )
                     # Guard against agency boilerplate templates (e.g. Proimobil/Carpatics using identical
                     # generic copy for multiple different plots in the same commune):
-                    #   - photo overlap >= 1 is strong on its own (same commune + area ±3% + price ±5%)
+                    #   - photo overlap >= 1 or perceptual dHash match is strong on its own
                     #   - text-only match requires DIFFERENT portals, exact area (±1%), exact price (±1%),
                     #     and near-verbatim text (>= 0.88) with >= 18 tokens (rules out short generic templates)
                     #   - phone match requires non-capital commune, exact area (±1%), exact price (±2%),
@@ -635,6 +669,7 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
                     )
                     if (
                         photo_overlap < MIN_PHOTO_OVERLAP
+                        and not dhash_hit
                         and not verbatim_text_match
                         and not phone_match
                     ):
@@ -646,6 +681,8 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
                         parts.append(f"text({text_sim:.2f})")
                     if photo_overlap >= MIN_PHOTO_OVERLAP:
                         parts.append(f"photo({photo_overlap})")
+                    elif dhash_hit:
+                        parts.append("dhash")
                     uf.union(a_id, b_id, "+".join(parts))
                     stats["pinless_commune_pairs"] += 1
 
@@ -678,6 +715,33 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
                         group_id,
                         members,
                     )
+                elif len(distinct_direct_sigs) == 0:
+                    # No exact parcel yet, but propagate a trusted approximate pin to pinless
+                    # (village) twins in this group when all approximate members agree within 500 m.
+                    approx_members = [approx_pin_by_id[m] for m in members if m in approx_pin_by_id]
+                    village_members = [m for m in members if m in pinless_ids]
+                    if approx_members and village_members:
+                        approx_members.sort(key=lambda t: t[2])  # tightest radius first
+                        best_lat, best_lon, best_rad = approx_members[0]
+                        all_close = all(
+                            ((lat - best_lat) * 111_170.0) ** 2
+                            + ((lon - best_lon) * 111_320.0 * 0.68) ** 2
+                            <= 500.0 ** 2
+                            for lat, lon, _ in approx_members
+                        )
+                        if all_close:
+                            for vid in village_members:
+                                cur.execute(
+                                    """
+                                    UPDATE listing
+                                    SET location_kind = 'approximate',
+                                        pin_geom = ST_SetSRID(ST_MakePoint(%s, %s), 4326),
+                                        approx_radius_m = %s
+                                    WHERE id = %s AND location_kind = 'village'
+                                    """,
+                                    (best_lon, best_lat, best_rad, vid),
+                                )
+                                stats["propagated_approx_pins"] += cur.rowcount
                 continue
 
             shared_parcels = sorted(next(iter(distinct_direct_sigs)))

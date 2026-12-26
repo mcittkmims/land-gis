@@ -339,6 +339,17 @@ def find_parcels(ad, ocr, use_text=True):
     strong = {c for c, ms in found.items() if len(route(ms)) >= 2 or "text" in route(ms)}
     if strong:
         found = {c: ms for c, ms in found.items() if c in strong}
+    # Fallback approximate circle from OCR'd 7-digit cadastral sector when exact matching failed on a pinless ad
+    if not found and not ad.get("pin") and not ad.get("_approx_pin") and ad.get("_sector_regions"):
+        try:
+            from pyproj import Transformer
+            cx, cy, _r = ad["_sector_regions"][0]
+            to_wgs = Transformer.from_crs("EPSG:4026", "EPSG:4326", always_xy=True)
+            lon, lat = to_wgs.transform(cx, cy)
+            if 45.0 <= lat <= 49.0 and 26.5 <= lon <= 30.5:
+                ad["_approx_pin"] = {"lat": float(lat), "lon": float(lon), "radius_m": 600, "inliers": 0}
+        except Exception:
+            pass
     return {c: sorted(m) for c, m in found.items()}
 
 
@@ -467,24 +478,33 @@ def lg_route(path, ad, is_map):
         return []
     if pl:
         print(f"    L {os.path.basename(path)} inliers={pl['inliers']} half={pl['half']} rot={pl['rot']} layer={pl.get('layer', '2020')} -> {res}", flush=True)
-        if not res and pl.get("inliers", 0) >= 75 and not ad.get("pin"):
+        can_set_approx = (not ad.get("pin") and pl.get("inliers", 0) >= 75) or (
+            pl.get("inliers", 0) >= 150 and (ad.get("_approx_radius_m") or 999) >= 500
+        )
+        if not res and can_set_approx:
             try:
                 from pyproj import Transformer
                 marks = marking.find_markings(img)
                 if marks:
                     c = marks[0]["poly"].centroid
                     gx, gy = lgmatch.to_ground(pl, c.x, c.y)
-                    r_m = int(min(400, max(150, pl.get("half", 800) * 0.25)))
+                    r_m = int(min(350, max(150, pl.get("half", 800) * 0.25)))
                 else:
                     h, w = img.shape[:2]
                     gx, gy = lgmatch.to_ground(pl, w / 2.0, h / 2.0)
-                    r_m = int(min(450, max(200, pl.get("half", 800) * 0.3)))
+                    r_m = int(min(400, max(200, pl.get("half", 800) * 0.3)))
                 to_wgs = Transformer.from_crs("EPSG:4026", "EPSG:4326", always_xy=True)
                 lon, lat = to_wgs.transform(gx, gy)
                 if 45.0 <= lat <= 49.0 and 26.5 <= lon <= 30.5:
                     prev = ad.get("_approx_pin")
                     if not prev or pl["inliers"] > prev["inliers"]:
-                        ad["_approx_pin"] = {"lat": float(lat), "lon": float(lon), "radius_m": r_m, "inliers": int(pl["inliers"])}
+                        ad["_approx_pin"] = {
+                            "lat": float(lat),
+                            "lon": float(lon),
+                            "radius_m": r_m,
+                            "inliers": int(pl["inliers"]),
+                            "override": bool(ad.get("pin") and pl.get("inliers", 0) >= 150),
+                        }
             except Exception:
                 pass
     return res
