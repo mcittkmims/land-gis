@@ -14,7 +14,7 @@ _ROOT = str(Path(__file__).resolve().parent.parent.parent)
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from pipeline import config, db, deduplicate as dedup, run_nightly
+from pipeline import ai_dedup, config, db, deduplicate as dedup, run_nightly
 
 
 # ---------------------------------------------------------------------------
@@ -88,6 +88,92 @@ class TestFormatReason:
         formatted = dedup.format_reason(huge, max_len=120)
         assert len(formatted) <= 120
         assert "more)" in formatted
+
+
+class TestBoilerplateAndVetoHelpers:
+    def test_strip_boilerplate_makes_proimobil_and_carpatics_match(self):
+        pro = (
+            "Achiziția acestui imobil reprezintă o investiție sigură și de durată!\n"
+            "https://proimobil.md/terenuri-in-chisinau/vinzare-suburbie-bacioi-afanasie-chiochiu-e0ffe\n"
+            "Spre vânzare se oferă teren pentru construcții, situat în Băcioi, str. Afanasie Chiochiu."
+        )
+        carp = (
+            "Spre vânzare se oferă\xa0teren pentru construcții, situat\xa0în Băcioi, str. Afanasie Chiochiu."
+        )
+        ta = dedup.normalize_clean_tokens(pro)
+        tb = dedup.normalize_clean_tokens(carp)
+        assert ta == tb
+        assert "afanasie" in ta
+        assert "chiochiu" in ta
+        assert "proimobil" not in ta
+
+    def test_specific_listing_urls_and_conflict_veto(self):
+        rev_a = dedup.extract_specific_listing_urls(
+            "https://revolutionestate.md/oferta/teren-pentru-constructii-str-alexandru-lapusneanu-cricova/?_locale=user Biroul de Imobiliare"
+        )
+        rev_b = dedup.extract_specific_listing_urls(
+            "https://revolutionestate.md/oferta/teren-pentru-constructii-str-8-martie-posta-veche/?_locale=user Biroul de Imobiliare"
+        )
+        assert dedup.has_conflicting_listing_url(rev_a, rev_b) is True
+
+        # Same air.md URL must NOT conflict and must extract identically
+        air_a = dedup.extract_specific_listing_urls("https://air.md/detail/6a3005110e203c36dc0ed2b2 Teren Ciocana")
+        air_b = dedup.extract_specific_listing_urls("https://air.md/detail/6a3005110e203c36dc0ed2b2/ Teren Ciocana")
+        assert air_a == air_b
+        assert "air.md" in air_a
+        assert dedup.has_conflicting_listing_url(air_a, air_b) is False
+
+        # Bare category URLs must be ignored
+        bare = dedup.extract_specific_listing_urls("https://proimobil.md/terenuri-in-chisinau www.topestate.md")
+        assert bare == {}
+
+    def test_detect_template_bodies_flags_agency_bios_but_not_true_reposts(self):
+        bio = "biroul de imobiliare revolution estate ofera servicii complete de intermediere imobiliara"
+        repost = "crangul privighetorilor 24 ari cu un potential extraordinar intr o zona verde linistita"
+        clean_bodies = {1: bio, 2: bio, 3: repost, 4: repost}
+        areas = {1: 600.0, 2: 1500.0, 3: 2400.0, 4: 2400.0}
+        prices = {
+            1: (110000.0, "EUR"),
+            2: (25000.0, "EUR"),
+            3: (28800.0, "EUR"),
+            4: (28800.0, "EUR"),
+        }
+        flagged = dedup.detect_template_bodies(clean_bodies, areas, prices)
+        assert flagged == {1, 2}
+
+    def test_compute_rare_tokens_excludes_high_df_and_digits(self):
+        corpus = {i: {"teren", "vanzare", "600", f"unique{i}"} for i in range(1, 30)}
+        corpus[1].add("crangul")
+        corpus[2].add("crangul")
+        rare = dedup.compute_rare_tokens(corpus, max_df_ratio=0.10, min_max_df=3)
+        assert "teren" not in rare[1]
+        assert "600" not in rare[1]
+        assert "crangul" in rare[1]
+        assert "crangul" in rare[2]
+
+    def test_ai_dedup_offline_fails_open_without_caching(self):
+        sample_batch = [
+            {
+                "pair_id": "1_2",
+                "listing_a": 1,
+                "listing_b": 2,
+                "hash_a": "aaaa",
+                "hash_b": "bbbb",
+                "cat": "cross_lang",
+                "dist_m": 10,
+                "a": {"id": 1},
+                "b": {"id": 2},
+            }
+        ]
+        # Non-existent binary -> returns None (fail-open; caller leaves pairs unmatched)
+        res = ai_dedup.verify_batch_with_agy(
+            sample_batch, agy_bin="/nonexistent/path/to/agy_offline_test"
+        )
+        assert res is None
+        h1 = dedup.listing_ai_hash("Teren", "Desc A", 600.0, 50000.0, "EUR", "Durlesti", "Str. 1")
+        h2 = dedup.listing_ai_hash("Teren", "Desc A", 600.0, 50000.0, "EUR", "Durlesti", "Str. 1")
+        h3 = dedup.listing_ai_hash("Teren", "Desc B", 600.0, 50000.0, "EUR", "Durlesti", "Str. 1")
+        assert h1 == h2 and len(h1) == 16 and h1 != h3
 
 
 class TestRunNightlyStandalone:
@@ -631,6 +717,73 @@ class TestDeduplicateIntegration:
         assert _parcels_for_listing(tx_conn, src) == [(p1, "duplicate_group", "whole")]
         assert _location_kind(tx_conn, src) == "exact_parcel"
         assert _groups_for_ids(tx_conn, [bad_src, bad_dst]) == []
+
+    def test_cached_ai_verdict_merges_and_respects_hash_and_parcel_veto(self, tx_conn):
+        ai_dedup.ensure_ai_verdict_table(tx_conn)
+        portal = f"td_ai_{uuid.uuid4().hex[:8]}"
+        p1 = _insert_parcel(tx_conn, f"TDDP{uuid.uuid4().hex[:8]}")
+        p2 = _insert_parcel(tx_conn, f"TDDP{uuid.uuid4().hex[:8]}")
+        p3 = _insert_parcel(tx_conn, f"TDDP{uuid.uuid4().hex[:8]}")
+
+        # RO <-> RU pair with zero text overlap -> merged ONLY via cached 'same_plot' verdict
+        a = _insert_listing(
+            tx_conn,
+            portal=portal,
+            title="2 ari centru",
+            description="Vanzare centru Ion Doncev 16 cladire 36m2",
+            area_m2=200,
+            price=65900,
+            lat=47.0800,
+        )
+        b = _insert_listing(
+            tx_conn,
+            portal=portal,
+            title="2 сотки центр",
+            description="Продажа центр Ион Дончев 16 строение 36м2",
+            area_m2=200,
+            price=65900,
+            lat=47.0800,
+            location_kind="approximate",
+        )
+        _link_direct_parcel(tx_conn, a, p1, "whole")
+
+        # Conflicting parcel pair MUST be vetoed even if cached as same_plot
+        c = _insert_listing(
+            tx_conn, portal=portal, title="Conflict A", description="Unique alpha", area_m2=700, price=40000, lat=47.0900
+        )
+        d = _insert_listing(
+            tx_conn, portal=portal, title="Conflict B", description="Unique beta", area_m2=700, price=40000, lat=47.0900
+        )
+        _link_direct_parcel(tx_conn, c, p3, "whole")
+        _link_direct_parcel(tx_conn, d, p2, "whole")
+
+        ha = dedup.listing_ai_hash("2 ari centru", "Vanzare centru Ion Doncev 16 cladire 36m2", 200.0, 65900.0, "EUR", None, None)
+        hb = dedup.listing_ai_hash("2 сотки центр", "Продажа центр Ион Дончев 16 строение 36м2", 200.0, 65900.0, "EUR", None, None)
+        hc = dedup.listing_ai_hash("Conflict A", "Unique alpha", 700.0, 40000.0, "EUR", None, None)
+        hd = dedup.listing_ai_hash("Conflict B", "Unique beta", 700.0, 40000.0, "EUR", None, None)
+
+        lo1, hi1, hlo1, hhi1 = (a, b, ha, hb) if a < b else (b, a, hb, ha)
+        lo2, hi2, hlo2, hhi2 = (c, d, hc, hd) if c < d else (d, c, hd, hc)
+        with tx_conn.cursor() as cur:
+            cur.executemany(
+                """
+                INSERT INTO dedup_ai_verdict (listing_a, listing_b, hash_a, hash_b, verdict, reason, model)
+                VALUES (%s, %s, %s, %s, 'same_plot', %s, 'Gemini Helium (Medium)')
+                """,
+                [
+                    (lo1, hi1, hlo1, hhi1, "Exact RO/RU translation Ion Doncev 16"),
+                    (lo2, hi2, hlo2, hhi2, "Stale false positive test"),
+                ],
+            )
+
+        stats = dedup.deduplicate(tx_conn, manage_transaction=False)
+        assert stats["ai_verified_pairs"] >= 1
+        groups = _groups_for_ids(tx_conn, [a, b])
+        assert len(groups) == 1
+        assert groups[0][2] == sorted([a, b])
+        assert "ai_verified(" in groups[0][1]
+        assert _parcels_for_listing(tx_conn, b) == [(p1, "duplicate_group", "whole")]
+        assert _groups_for_ids(tx_conn, [c, d]) == []
 
 
 def test_demote_default_pins_cleans_whole_city_and_centroid_stacks(tx_conn):

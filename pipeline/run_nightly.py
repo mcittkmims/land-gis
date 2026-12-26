@@ -160,6 +160,19 @@ def _step_deduplicate() -> dict[str, int]:
         conn.close()
 
 
+def _step_ai_dedup(max_pairs: int, model: Optional[str]) -> dict[str, int]:
+    from . import ai_dedup as ai_mod
+
+    conn = get_conn()
+    try:
+        kwargs: dict[str, Any] = {"max_pairs": max_pairs}
+        if model:
+            kwargs["model"] = model
+        return ai_mod.verify_borderline_pairs(conn, **kwargs)
+    finally:
+        conn.close()
+
+
 def _step_enrich_streets() -> dict[str, int]:
     from . import enrich_streets as streets_mod
     from . import geocode_approx
@@ -238,11 +251,24 @@ def run_nightly(args: argparse.Namespace) -> dict[str, Any]:
             ),
         )
 
-    # 4. Deduplicate
+    # 4. Deduplicate (+ optional cached AI verification for uncached borderline pairs)
     if args.skip_dedup:
         log.info("Skipping step: deduplicate (--skip-dedup)")
     else:
         summary["deduplicate"] = _run_step("deduplicate", _step_deduplicate)
+        if not getattr(args, "skip_ai_dedup", False):
+            ai_stats = _run_step(
+                "ai_dedup",
+                lambda: _step_ai_dedup(
+                    max_pairs=getattr(args, "ai_dedup_limit", 60),
+                    model=getattr(args, "ai_dedup_model", None),
+                ),
+            )
+            summary["ai_dedup"] = ai_stats
+            if ai_stats.get("same_plot", 0) > 0:
+                summary["deduplicate_post_ai"] = _run_step(
+                    "deduplicate_post_ai", _step_deduplicate
+                )
 
     # 5. Enrich physical OSM street names (fast local PostGIS spatial join)
     summary["enrich_streets"] = _run_step("enrich_streets", _step_enrich_streets)
@@ -314,6 +340,22 @@ def build_parser() -> argparse.ArgumentParser:
         "--skip-dedup",
         action="store_true",
         help="Skip the deduplicate step.",
+    )
+    parser.add_argument(
+        "--skip-ai-dedup",
+        action="store_true",
+        help="Skip AI borderline duplicate verification (cached verdicts still apply).",
+    )
+    parser.add_argument(
+        "--ai-dedup-limit",
+        type=int,
+        default=60,
+        help="Max uncached borderline pairs to send to agy CLI per nightly run (default: 60).",
+    )
+    parser.add_argument(
+        "--ai-dedup-model",
+        default=None,
+        help="Override agy --model for AI borderline dedup (default: Gemini Helium (Medium)).",
     )
     parser.add_argument(
         "--max-pages",
