@@ -39,7 +39,10 @@ _STREET_EXTRACT_RE = re.compile(
     re.IGNORECASE,
 )
 _STREET_STOP_RE = re.compile(
-    r"\b(?:nr|no|km|m|ari|ar|ha|eur|euro|lei|mdl|pret|preț|teren|lot|casa|casă|vanzare|vânzare|vinde|ofer|langa|lângă|aproape|sector|zona|com|sat|or|mun|chisinau|chișinău|straseni|ialoveni|orhei|criuleni)\b",
+    r"\b(?:nr|no|km|m|ari|ar|ha|eur|euro|lei|mdl|pret|preț|teren\w*|lot\w*|casa|casă|vanzare|vânzare|vinde|ofer\w*|"
+    r"suprafat\w*|suprafaț\w*|total\w*|amplasat\w*|situat\w*|deschidere|prima|linie|toate|comunicat\w*|"
+    r"langa|lângă|aproape|sector\w*|zona|zonă|com|sat|or|mun|chisinau|chișinău|straseni|strășeni|ialoveni|orhei|criuleni|"
+    r"cu|in|în|din|la|pe|pentru|direct|acces|drum|asfalt\w*|construc\w*|agricol\w*|pomicol\w*)\b",
     re.IGNORECASE,
 )
 _ROAD_PREFIX_STRIP_RE = re.compile(
@@ -47,12 +50,34 @@ _ROAD_PREFIX_STRIP_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Garden co-op (Întovărășire Pomicolă) extraction
+# Garden co-op (Întovărășire Pomicolă) extraction — require word boundary after short prefixes so
+# "ipotecar" / "строительство" never false-match.
 _COOP_EXTRACT_RE = re.compile(
-    r"(?<!\w)(?:î\.?\s*p\.?|i\.?\s*p\.?|întovărășir\w*\s+pomicol\w*|intovarasir\w*\s+pomicol\w*|с/?т|сот)"
+    r"(?<!\w)(?:î\.?\s*p\.?(?!\w)|i\.?\s*p\.?(?!\w)|întovărășir\w*\s+pomicol\w*|intovarasir\w*\s+pomicol\w*|с/т(?!\w)|с\.т\.?(?!\w)|сот(?!\w))"
     r"[\s:«\"'„“\-]*([A-Za-zĂÂÎȘȚăâîșțŞŢşţА-Яа-яЁё][A-Za-zĂÂÎȘȚăâîșțŞŢşţА-Яа-яЁё0-9\s\-]{2,32})",
     re.IGNORECASE,
 )
+_HIGHWAY_REF_RE = re.compile(
+    r"(?:traseu\w*|drum\w*|șos\.|sos\.|șoseaua|soseaua|magistral\w*|трасс\w*)\W{0,18}\b([MR]\s?\d{1,2})\b"
+    r"|\b([MR]\d{1,2})\b\W{0,12}(?:traseu|prima linie|chișinău|chisinau|orhei|bălți|balti|hîncești|hincesti|leu[sș]eni)",
+    re.IGNORECASE,
+)
+
+# Distinct Moldova neighborhoods / sectors / constituent sub-villages to match directly in text
+_CHISINAU_SECTORS = {
+    "TELECENTRU": (46.9985, 28.8240, 900),
+    "SCULENI": (47.0435, 28.8075, 900),
+    "POSTA VECHE": (47.0585, 28.8420, 900),
+    "SCHINOASA": (46.9795, 28.8170, 750),
+    "MALINA MICA": (47.0010, 28.8455, 700),
+    "PETRICANI": (47.0510, 28.8210, 800),
+    "CIOCANA": (47.0445, 28.8885, 1200),
+    "BUIUCANI": (47.0320, 28.7860, 1200),
+    "BOTANICA": (46.9860, 28.8620, 1200),
+    "RISCANI": (47.0470, 28.8565, 1100),
+    "CENTRU": (47.0225, 28.8355, 1000),
+    "POIANA DOMNEASCA": (47.0235, 28.7535, 550),
+}
 _COOP_PREFIX_STRIP_RE = re.compile(
     r"^(?:IP|I P|INTOVARASIREA POMICOLA|INTOVARASIRE POMICOLA|SOT|PK SOT|ST)\s+",
     re.IGNORECASE,
@@ -76,27 +101,51 @@ def fold_name(raw: Optional[str]) -> str:
 
 
 def extract_street_candidates(text: Optional[str]) -> list[str]:
-    """Extract normalized street-core names (e.g. ``'TRICOLORULUI'``, ``'MUNCESTI'``)."""
+    """Extract normalized street-core names (e.g. ``'TRICOLORULUI'``, ``'MUNCESTI'``).
+
+    Handles intersections (``str. Poștei și str. Tudor``) and trailing prose so
+    both full names and clean shorter prefixes are returned.
+    """
     if not text:
         return []
     out: list[str] = []
     seen: set[str] = set()
     for m in _STREET_EXTRACT_RE.finditer(text):
-        seg = re.split(r"[,;!?()\n\r/|*]+", m.group(1), maxsplit=1)[0].strip()
-        stop = _STREET_STOP_RE.search(seg)
-        if stop:
-            seg = seg[: stop.start()].strip()
-        # Strip trailing house numbers (e.g. "Alexandru cel Bun 127")
-        seg = re.sub(r"\s+\d+[A-Za-z]?(?:/\d+)?$", "", seg).strip()
-        folded = _ROAD_PREFIX_STRIP_RE.sub("", fold_name(seg)).strip()
-        words = [w for w in folded.split() if len(w) >= 2]
-        if not words or len(folded) < 4:
-            continue
-        # Cap at 4 words so trailing prose doesn't corrupt the street name
-        core = " ".join(words[:4])
-        if core not in seen:
-            seen.add(core)
-            out.append(core)
+        raw_seg = re.split(r"[,;!?()\n\r/|*]+", m.group(1), maxsplit=1)[0].strip()
+        # Split on " și " / " si " / " и " unless it's "Ștefan cel Mare și Sfânt"
+        sub_segs = (
+            [raw_seg]
+            if re.search(r"cel\s+mare\s+[sș]i\s+sf", raw_seg, re.I)
+            else re.split(r"\s+(?:și|si|и)\s+(?:str\.?|strada|șos\.?|sos\.?|bd\.?)?", raw_seg, flags=re.I)
+        )
+        for seg in sub_segs:
+            seg = seg.strip()
+            stop = _STREET_STOP_RE.search(seg)
+            if stop:
+                seg = seg[: stop.start()].strip()
+            seg = re.sub(r"\s+\d+[A-Za-z]?(?:/\d+)?$", "", seg).strip()
+            folded = _ROAD_PREFIX_STRIP_RE.sub("", fold_name(seg)).strip()
+            words = [w for w in folded.split() if len(w) >= 2]
+            if not words or len(folded) < 4:
+                continue
+            for k in range(min(len(words), 4), 0, -1):
+                core = " ".join(words[:k])
+                if len(core) >= 4 and (k >= 2 or len(core) >= 5) and core not in seen:
+                    seen.add(core)
+                    out.append(core)
+    return out
+
+
+def extract_highway_refs(text: Optional[str]) -> list[str]:
+    if not text:
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for m in _HIGHWAY_REF_RE.finditer(text):
+        ref = re.sub(r"\s+", "", (m.group(1) or m.group(2) or "").upper())
+        if ref and ref not in seen:
+            seen.add(ref)
+            out.append(ref)
     return out
 
 
@@ -150,7 +199,7 @@ def load_osm_places(conn: Any, gpkg_path: Path = DEFAULT_GPKG_PATH, force: bool 
     with conn.cursor() as cur:
         cur.execute("SELECT COUNT(*) FROM osm_place;")
         existing = int(cur.fetchone()[0])
-        if existing > 0 and not force:
+        if existing > 2000 and not force:
             return existing
 
     if not gpkg_path.exists():
@@ -162,7 +211,15 @@ def load_osm_places(conn: Any, gpkg_path: Path = DEFAULT_GPKG_PATH, force: bool 
         """
         SELECT name, fclass, geom
         FROM gis_osm_landuse_a_free
-        WHERE fclass IN ('allotments', 'residential')
+        WHERE fclass IN ('allotments', 'residential', 'industrial', 'commercial')
+          AND name IS NOT NULL AND TRIM(name) <> '' AND geom IS NOT NULL
+        """
+    ).fetchall()
+    rows += sq.execute(
+        """
+        SELECT name, fclass, geom
+        FROM gis_osm_places_free
+        WHERE fclass IN ('suburb', 'neighbourhood', 'quarter', 'hamlet', 'locality', 'village')
           AND name IS NOT NULL AND TRIM(name) <> '' AND geom IS NOT NULL
         """
     ).fetchall()
@@ -185,7 +242,7 @@ def load_osm_places(conn: Any, gpkg_path: Path = DEFAULT_GPKG_PATH, force: bool 
                 template="(%s, %s, ST_SetSRID(ST_GeomFromWKB(%s), 4326))",
             )
         cur.execute("ANALYZE osm_place;")
-    log.info("Loaded %d named Moldova OSM allotments/residential places into PostGIS", len(batch))
+    log.info("Loaded %d named Moldova OSM places/allotments/suburbs into PostGIS", len(batch))
     return len(batch)
 
 
@@ -296,8 +353,14 @@ def geocode_village_listings(
     *,
     parcels_sqlite: Path = config.PARCELS_SQLITE,
 ) -> dict[str, int]:
-    """Upgrade ``location_kind = 'village'`` listings via sector, OSM street, and co-op matching."""
-    stats = {"sector_upgraded": 0, "street_upgraded": 0, "coop_upgraded": 0}
+    """Upgrade ``location_kind = 'village'`` listings via sector, OSM street/intersection, co-op, and neighborhood matching."""
+    stats = {
+        "sector_upgraded": 0,
+        "intersection_upgraded": 0,
+        "street_upgraded": 0,
+        "coop_upgraded": 0,
+        "neighborhood_upgraded": 0,
+    }
     uat1 = clean_data.load_uat1_index()
     if uat1 is None:
         return stats
@@ -317,25 +380,37 @@ def geocode_village_listings(
             """
         )
         roads_by_name: dict[str, list[tuple[float, float, float, float, float, float]]] = defaultdict(list)
+        road_token_index: dict[str, set[str]] = defaultdict(set)
         for name, lat, lon, y0, y1, x0, x1 in cur.fetchall():
             core = _ROAD_PREFIX_STRIP_RE.sub("", fold_name(name)).strip()
             if len(core) >= 4 and lat is not None and lon is not None:
                 roads_by_name[core].append((float(lat), float(lon), float(y0), float(y1), float(x0), float(x1)))
+                for tok in core.split():
+                    if len(tok) >= 4:
+                        road_token_index[tok].add(core)
 
         cur.execute(
             """
-            SELECT name,
+            SELECT name, fclass,
                    ST_Y(ST_Centroid(geom)) AS lat,
                    ST_X(ST_Centroid(geom)) AS lon,
-                   SQRT(GREATEST(ST_Area(geom::geography), 10000) / PI()) AS eq_r
+                   CASE
+                     WHEN GeometryType(geom) IN ('POLYGON', 'MULTIPOLYGON')
+                     THEN SQRT(GREATEST(ST_Area(geom::geography), 10000) / PI())
+                     ELSE 400.0
+                   END AS eq_r
             FROM osm_place
             """
         )
-        places_by_name: dict[str, list[tuple[float, float, float]]] = defaultdict(list)
-        for name, lat, lon, eq_r in cur.fetchall():
+        places_by_name: dict[str, list[tuple[float, float, float, str]]] = defaultdict(list)
+        place_token_index: dict[str, set[str]] = defaultdict(set)
+        for name, fclass, lat, lon, eq_r in cur.fetchall():
             core = _COOP_PREFIX_STRIP_RE.sub("", fold_name(name)).strip()
             if len(core) >= 4 and lat is not None and lon is not None:
-                places_by_name[core].append((float(lat), float(lon), float(eq_r or 300.0)))
+                places_by_name[core].append((float(lat), float(lon), float(eq_r or 350.0), str(fclass or "")))
+                for tok in core.split():
+                    if len(tok) >= 4:
+                        place_token_index[tok].add(core)
 
         cur.execute(
             """
@@ -348,6 +423,28 @@ def geocode_village_listings(
             """
         )
         targets = cur.fetchall()
+
+    def _find_road_segs_in_bbox(sc: str, minx: float, miny: float, maxx: float, maxy: float):
+        # 1. Exact core match
+        segs = [s for s in roads_by_name.get(sc, ()) if minx <= s[1] <= maxx and miny <= s[0] <= maxy]
+        if segs:
+            return segs
+        # 2. Unique token-subset match inside this commune (e.g. "31 AUGUST" -> "31 AUGUST 1989",
+        #    "STEFAN CEL MARE" -> "STEFAN CEL MARE SI SFINT", "EMINESCU" -> "MIHAI EMINESCU")
+        sc_toks = [t for t in sc.split() if len(t) >= 4]
+        if not sc_toks:
+            return []
+        cand_names = set(road_token_index.get(sc_toks[0], ()))
+        for t in sc_toks[1:]:
+            cand_names &= road_token_index.get(t, set())
+        matched_names = []
+        all_segs = []
+        for cname in cand_names:
+            c_segs = [s for s in roads_by_name[cname] if minx <= s[1] <= maxx and miny <= s[0] <= maxy]
+            if c_segs:
+                matched_names.append(cname)
+                all_segs.extend(c_segs)
+        return all_segs if len(matched_names) == 1 else []
 
     sq_con = None
     sq_cur = None
@@ -365,6 +462,7 @@ def geocode_village_listings(
             bbox = _commune_bbox_wgs84(uat1, portal, district, commune)
             fc = clean_data._fold_admin(commune)
             full_text = f"{locality or ''}\n{title or ''}\n{desc or ''}"
+            folded_full = fold_name(full_text)
             placed: Optional[tuple[float, float, int, str]] = None
 
             # 1. Explicit 7-digit cadastral sector in text
@@ -380,29 +478,55 @@ def geocode_village_listings(
                             placed = (lat, lon, rad, "sector")
                             break
 
-            # 2. Local OSM street inside listing's UAT1 commune
+            # 2. Local OSM street (and street intersection!) inside listing's UAT1 commune
             if placed is None and bbox is not None:
                 minx, miny, maxx, maxy = bbox
-                for sc in extract_street_candidates(full_text):
-                    segs = [
-                        s for s in roads_by_name.get(sc, ())
-                        if minx <= s[1] <= maxx and miny <= s[0] <= maxy
-                    ]
-                    if not segs:
-                        continue
-                    lat_c = sum(s[0] for s in segs) / len(segs)
-                    lon_c = sum(s[1] for s in segs) / len(segs)
-                    s_miny = min(s[2] for s in segs)
-                    s_maxy = max(s[3] for s in segs)
-                    s_minx = min(s[4] for s in segs)
-                    s_maxx = max(s[5] for s in segs)
-                    span_m = _haversine_m(s_miny, s_minx, s_maxy, s_maxx)
-                    if span_m <= 2800.0:
-                        rad = int(max(200, min(500, round(span_m / 2.0 + 100, -1))))
-                        placed = (lat_c, lon_c, rad, "street")
-                        break
+                # Narrow Chișinău city bbox to stated sector if present (allows matching long arterials!)
+                eff_bbox = (minx, miny, maxx, maxy)
+                if fc == "CHISINAU":
+                    for sec_name, (slat, slon, srad) in _CHISINAU_SECTORS.items():
+                        if sec_name in folded_full and sec_name != "POIANA DOMNEASCA":
+                            d_deg = (srad + 800) / 111_000.0
+                            eff_bbox = (slon - d_deg * 1.4, slat - d_deg, slon + d_deg * 1.4, slat + d_deg)
+                            break
 
-            # 3. Garden co-op (Î.P.) via OSM allotments/residential or self-learned matched clusters
+                matched_roads: list[tuple[str, list[tuple[float, float, float, float, float, float]]]] = []
+                for sc in extract_street_candidates(full_text):
+                    segs = _find_road_segs_in_bbox(sc, *eff_bbox)
+                    if segs:
+                        matched_roads.append((sc, segs))
+
+                # 2a. Street intersection: two distinct roads passing within 200 m -> tight 150 m circle!
+                if len(matched_roads) >= 2:
+                    best_pair = None
+                    for i in range(len(matched_roads)):
+                        for j in range(i + 1, len(matched_roads)):
+                            if matched_roads[i][0] in matched_roads[j][0] or matched_roads[j][0] in matched_roads[i][0]:
+                                continue
+                            for sa in matched_roads[i][1][:40]:
+                                for sb in matched_roads[j][1][:40]:
+                                    d = _haversine_m(sa[0], sa[1], sb[0], sb[1])
+                                    if d <= 200.0 and (best_pair is None or d < best_pair[0]):
+                                        best_pair = (d, (sa[0] + sb[0]) / 2.0, (sa[1] + sb[1]) / 2.0)
+                    if best_pair is not None:
+                        placed = (best_pair[1], best_pair[2], 180, "intersection")
+
+                # 2b. Single matched street within commune (or Chișinău sector)
+                if placed is None:
+                    for _sc, segs in matched_roads:
+                        lat_c = sum(s[0] for s in segs) / len(segs)
+                        lon_c = sum(s[1] for s in segs) / len(segs)
+                        s_miny = min(s[2] for s in segs)
+                        s_maxy = max(s[3] for s in segs)
+                        s_minx = min(s[4] for s in segs)
+                        s_maxx = max(s[5] for s in segs)
+                        span_m = _haversine_m(s_miny, s_minx, s_maxy, s_maxx)
+                        if span_m <= 3200.0:
+                            rad = int(max(200, min(600, round(span_m / 2.0 + 100, -1))))
+                            placed = (lat_c, lon_c, rad, "street")
+                            break
+
+            # 3. Garden co-op (Î.P.) via self-learned clusters OR OSM allotments/places (exact or unique token)
             if placed is None and (bbox is not None or fc):
                 for cc in extract_coop_candidates(full_text):
                     if fc and (fc, cc) in learned_coops:
@@ -415,10 +539,57 @@ def geocode_village_listings(
                             p for p in places_by_name.get(cc, ())
                             if minx <= p[1] <= maxx and miny <= p[0] <= maxy
                         ]
+                        if not phits:
+                            ctoks = [t for t in cc.split() if len(t) >= 4]
+                            if ctoks:
+                                cnames = set(place_token_index.get(ctoks[0], ()))
+                                for t in ctoks[1:]:
+                                    cnames &= place_token_index.get(t, set())
+                                for cn in cnames:
+                                    phits.extend(
+                                        p for p in places_by_name[cn]
+                                        if minx <= p[1] <= maxx and miny <= p[0] <= maxy
+                                    )
                         if len(phits) == 1:
-                            lat_c, lon_c, eq_r = phits[0]
+                            lat_c, lon_c, eq_r, _fc = phits[0]
                             rad = int(max(250, min(550, round(eq_r + 100, -1))))
                             placed = (lat_c, lon_c, rad, "coop")
+                            break
+
+            # 4. Named Chișinău sector / sub-neighborhood (e.g. Poiana Domnească, Telecentru, Schinoasa,
+            #    Sculeni, Poșta Veche) or named constituent sub-village inside a multi-village commune
+            #    (e.g. Cheltuitori inside Tohatin, Dobrogea/Revaca inside Sîngera, Bîc/Humulești inside Bubuieci)
+            if placed is None:
+                if fc in ("CHISINAU", "DURLESTI", "CODRU"):
+                    for sec_name, (slat, slon, srad) in _CHISINAU_SECTORS.items():
+                        if sec_name == "CENTRU" and fc != "CHISINAU":
+                            continue
+                        if sec_name in ("BUIUCANI", "CIOCANA", "BOTANICA", "RISCANI", "CENTRU") and fc != "CHISINAU":
+                            continue
+                        if re.search(rf"\b{re.escape(sec_name)}\b", folded_full):
+                            # Check locality/title (avoid matching "la 5 minute de Botanica" in description)
+                            head_folded = fold_name(f"{locality or ''} {title or ''}")
+                            if re.search(rf"\b{re.escape(sec_name)}\b", head_folded) or sec_name == "POIANA DOMNEASCA":
+                                placed = (slat, slon, srad, "neighborhood")
+                                break
+                if placed is None and bbox is not None and fc:
+                    minx, miny, maxx, maxy = bbox
+                    head_folded = fold_name(f"{locality or ''} {title or ''}")
+                    # Match distinct OSM sub-village / residential zone name appearing in locality/title
+                    # (different from the commune name itself)
+                    for pname, plist in places_by_name.items():
+                        if pname == fc or len(pname) < 5:
+                            continue
+                        if not re.search(rf"\b{re.escape(pname)}\b", head_folded):
+                            continue
+                        phits = [
+                            p for p in plist
+                            if minx <= p[1] <= maxx and miny <= p[0] <= maxy and p[3] in ("allotments", "residential", "suburb", "neighbourhood", "quarter", "hamlet", "village")
+                        ]
+                        if len(phits) == 1:
+                            lat_c, lon_c, eq_r, _fcl = phits[0]
+                            rad = int(max(300, min(700, round(eq_r + 120, -1))))
+                            placed = (lat_c, lon_c, rad, "neighborhood")
                             break
 
             if placed is not None:

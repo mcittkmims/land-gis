@@ -199,7 +199,7 @@ class Uat1Index:
             if loc in self.by_district:
                 return self.by_district[loc]
 
-        if dist and dist != loc:
+        if dist:
             candidate_dists = [dist]
             if dist in ("COMRAT", "CEADIR LUNGA", "CIADIR LUNGA", "VULCANESTI"):
                 candidate_dists.append("GAGAUZIA")
@@ -208,16 +208,24 @@ class Uat1Index:
                 matched.extend(self.by_dist_and_name.get((d_key, loc), ()))
             if matched:
                 return matched
-            return []
+            # Chișinău city sectors (Buiucani, Ciocana, Botanica, Rîșcani, Centru, Telecentru, Sculeni)
+            if dist == "CHISINAU" and loc in (
+                "BUIUCANI", "CIOCANA", "BOTANICA", "RISCANI", "CENTRU",
+                "TELECENTRU", "SCULENI", "POSTA VECHE", "SCHINOASA",
+            ):
+                return self.by_dist_and_name.get(("CHISINAU", "CHISINAU"), [])
 
-        # No district provided (or district == commune, e.g. Carpatics suburbs):
-        # only match if the locality name is unambiguous (belongs to a single district).
+        # Fallback: no district, dist == loc (Carpatics suburbs), or portal put a nearby
+        # town like Ialoveni/Strășeni under Chișinău. Match if unambiguous by name.
         candidates = self.by_name.get(loc, [])
         if not candidates:
             return []
         distinct_districts = {_fold_admin(e["d"]) for e in candidates}
         if len(distinct_districts) == 1:
             return candidates
+        # If dist matches one of the candidate districts, prefer that exact district
+        if dist and dist in distinct_districts:
+            return [e for e in candidates if _fold_admin(e["d"]) == dist]
         return []
 
     def distance_m(

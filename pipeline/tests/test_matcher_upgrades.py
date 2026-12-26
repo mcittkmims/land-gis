@@ -213,6 +213,18 @@ def test_geocode_approx_extractors() -> None:
     assert "STRUGURAS" in geocode_approx.extract_coop_candidates(
         "Suruceni, strada I.P. Struguraș, 6 ari"
     )
+    # Must NOT false-match "ipotecar" or Russian "строительство"
+    assert geocode_approx.extract_coop_candidates("Posibil credit ipotecar, строительство дома") == []
+    # Street stop-words & intersections
+    cands_st = geocode_approx.extract_street_candidates("str. Ștefan cel Mare suprafață totală 6 ari")
+    assert "STEFAN CEL MARE" in cands_st and not any("SUPRAFATA" in c for c in cands_st)
+    cands_int = geocode_approx.extract_street_candidates("str. Poștei și str. Tudor Vladimirescu")
+    assert "POSTEI" in cands_int and "TUDOR VLADIMIRESCU" in cands_int
+    # District capitals & Chișinău sectors in Uat1Index
+    idx = clean_data.load_uat1_index()
+    assert idx.match_entries("999", "Hîncești", "Hîncești")
+    assert idx.match_entries("proimobil", "Chișinău", "Ialoveni")
+    assert idx.match_entries("okeyimobil", "Chișinău", "Buiucani")
 
 
 def test_photo_dhash_resilience() -> None:
