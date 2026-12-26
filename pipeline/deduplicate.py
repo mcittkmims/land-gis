@@ -285,9 +285,13 @@ def listing_ai_hash(
     price: Optional[float],
     currency: Optional[str],
     commune: Optional[str],
-    street_name: Optional[str],
 ) -> str:
-    """Deterministic 16-hex content hash shared with ``pipeline.ai_dedup``."""
+    """Deterministic 16-hex content hash of scraped ad fields shared with ``pipeline.ai_dedup``.
+
+    Intentionally excludes pipeline-derived fields such as ``street_name`` (populated by
+    ``enrich_streets`` after parcel propagation) so post-dedup enrichment never invalidates
+    cached AI verdicts.
+    """
     area_s = f"{float(area_m2):.1f}" if area_m2 is not None else ""
     price_s = f"{float(price):.1f}" if price is not None else ""
     payload = "\x1f".join(
@@ -298,7 +302,6 @@ def listing_ai_hash(
             price_s,
             (currency or "").strip().upper(),
             (commune or "").strip(),
-            (street_name or "").strip(),
         ]
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
@@ -558,7 +561,7 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
             if surls:
                 spec_urls_by_id[lid] = surls
             ai_hash_by_id[lid] = listing_ai_hash(
-                title, description, areas[lid], prices_by_id[lid][0], currency, commune, street_name
+                title, description, areas[lid], prices_by_id[lid][0], currency, commune
             )
             photos_by_id[lid] = photo_basenames(photos)
             if isinstance(raw_dhashes, str):

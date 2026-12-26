@@ -256,7 +256,7 @@ def find_borderline_candidates(
                 "surls": dedup.extract_specific_listing_urls(desc_s),
                 "direct": direct_map.get(int(lid), {}),
                 "ai_hash": listing_ai_hash(
-                    title, desc_s, area_f, price_f, currency, commune, street_name
+                    title, desc_s, area_f, price_f, currency, commune
                 ),
             }
         )
@@ -557,15 +557,17 @@ def verify_borderline_pairs(
                     cur.executemany(
                         """
                         INSERT INTO dedup_ai_verdict (
-                            listing_a, listing_b, hash_a, hash_b, verdict, reason, model, verified_at
+                            listing_a, listing_b, hash_a, hash_b, verdict, reason, model,
+                            vision_checked, verified_at
                         )
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, NOW())
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, FALSE, NOW())
                         ON CONFLICT (listing_a, listing_b) DO UPDATE SET
                             hash_a = EXCLUDED.hash_a,
                             hash_b = EXCLUDED.hash_b,
                             verdict = EXCLUDED.verdict,
                             reason = EXCLUDED.reason,
                             model = EXCLUDED.model,
+                            vision_checked = FALSE,
                             verified_at = NOW()
                         """,
                         to_upsert,
@@ -827,7 +829,7 @@ def find_vision_candidates(
             "surls": dedup.extract_specific_listing_urls(desc_s),
             "direct": direct_map.get(int(lid), {}),
             "ai_hash": listing_ai_hash(
-                title, desc_s, area_f, price_f, currency, commune, street_name
+                title, desc_s, area_f, price_f, currency, commune
             ),
         }
         by_id[int(lid)] = item
@@ -919,7 +921,12 @@ def find_vision_candidates(
                 if _hard_veto(a, b):
                     continue
                 pdiff = abs(a["price"] - b["price"]) / max(a["price"], b["price"])
-                if pdiff > 0.35:
+                ari = (a["area"] or 0.0) / 100.0
+                per_ar = (ari >= 2.0) and (
+                    abs(a["price"] * ari - b["price"]) / max(b["price"], 1.0) <= 0.12
+                    or abs(b["price"] * ari - a["price"]) / max(a["price"], 1.0) <= 0.12
+                )
+                if pdiff > 0.35 and not per_ar:
                     continue
                 if not has_dhash_match(a["dhashes"], b["dhashes"]):
                     continue

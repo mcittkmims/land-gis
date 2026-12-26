@@ -170,9 +170,9 @@ class TestBoilerplateAndVetoHelpers:
             sample_batch, agy_bin="/nonexistent/path/to/agy_offline_test"
         )
         assert res is None
-        h1 = dedup.listing_ai_hash("Teren", "Desc A", 600.0, 50000.0, "EUR", "Durlesti", "Str. 1")
-        h2 = dedup.listing_ai_hash("Teren", "Desc A", 600.0, 50000.0, "EUR", "Durlesti", "Str. 1")
-        h3 = dedup.listing_ai_hash("Teren", "Desc B", 600.0, 50000.0, "EUR", "Durlesti", "Str. 1")
+        h1 = dedup.listing_ai_hash("Teren", "Desc A", 600.0, 50000.0, "EUR", "Durlesti")
+        h2 = dedup.listing_ai_hash("Teren", "Desc A", 600.0, 50000.0, "EUR", "Durlesti")
+        h3 = dedup.listing_ai_hash("Teren", "Desc B", 600.0, 50000.0, "EUR", "Durlesti")
         assert h1 == h2 and len(h1) == 16 and h1 != h3
 
 
@@ -757,10 +757,10 @@ class TestDeduplicateIntegration:
         _link_direct_parcel(tx_conn, c, p3, "whole")
         _link_direct_parcel(tx_conn, d, p2, "whole")
 
-        ha = dedup.listing_ai_hash("2 ari centru", "Vanzare centru Ion Doncev 16 cladire 36m2", 200.0, 65900.0, "EUR", None, None)
-        hb = dedup.listing_ai_hash("2 сотки центр", "Продажа центр Ион Дончев 16 строение 36м2", 200.0, 65900.0, "EUR", None, None)
-        hc = dedup.listing_ai_hash("Conflict A", "Unique alpha", 700.0, 40000.0, "EUR", None, None)
-        hd = dedup.listing_ai_hash("Conflict B", "Unique beta", 700.0, 40000.0, "EUR", None, None)
+        ha = dedup.listing_ai_hash("2 ari centru", "Vanzare centru Ion Doncev 16 cladire 36m2", 200.0, 65900.0, "EUR", None)
+        hb = dedup.listing_ai_hash("2 сотки центр", "Продажа центр Ион Дончев 16 строение 36м2", 200.0, 65900.0, "EUR", None)
+        hc = dedup.listing_ai_hash("Conflict A", "Unique alpha", 700.0, 40000.0, "EUR", None)
+        hd = dedup.listing_ai_hash("Conflict B", "Unique beta", 700.0, 40000.0, "EUR", None)
 
         lo1, hi1, hlo1, hhi1 = (a, b, ha, hb) if a < b else (b, a, hb, ha)
         lo2, hi2, hlo2, hhi2 = (c, d, hc, hd) if c < d else (d, c, hd, hc)
