@@ -608,26 +608,41 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
                     photo_overlap = len(
                         photos_by_id.get(a_id, set()) & photos_by_id.get(b_id, set())
                     )
-                    # Phone-only match (without high text similarity or photo overlap) requires tighter
-                    # area (±2%) and price (±3%) plus non-capital commune (to avoid merging distinct
-                    # subdivision plots listed by the same agency).
+                    # Guard against agency boilerplate templates (e.g. Proimobil/Carpatics using identical
+                    # generic copy for multiple different plots in the same commune):
+                    #   - photo overlap >= 1 is strong on its own (same commune + area ±3% + price ±5%)
+                    #   - text-only match requires DIFFERENT portals, exact area (±1%), exact price (±1%),
+                    #     and near-verbatim text (>= 0.88) with >= 18 tokens (rules out short generic templates)
+                    #   - phone match requires non-capital commune, exact area (±1%), exact price (±2%),
+                    #     and either cross-portal or moderate text similarity (>= 0.30)
+                    area_diff = abs(area_a - area_b) / max(area_a, area_b)
+                    price_diff = abs(pa - pb) / max(pa, pb)
+                    diff_portal = portal_by_id.get(a_id) != portal_by_id.get(b_id)
+                    min_toks = min(len(tokens_by_id.get(a_id, ())), len(tokens_by_id.get(b_id, ())))
+                    verbatim_text_match = bool(
+                        diff_portal
+                        and area_diff <= 0.01
+                        and price_diff <= 0.01
+                        and text_sim >= 0.88
+                        and min_toks >= 18
+                    )
                     phone_match = bool(
                         shared_phones
                         and _comm != "CHISINAU"
-                        and abs(area_a - area_b) / max(area_a, area_b) <= 0.02
-                        and abs(pa - pb) / max(pa, pb) <= 0.03
-                        and text_sim >= 0.20
+                        and area_diff <= 0.01
+                        and price_diff <= 0.02
+                        and (diff_portal or text_sim >= 0.30)
                     )
                     if (
-                        text_sim < PINLESS_MIN_TEXT_JACCARD
-                        and photo_overlap < MIN_PHOTO_OVERLAP
+                        photo_overlap < MIN_PHOTO_OVERLAP
+                        and not verbatim_text_match
                         and not phone_match
                     ):
                         continue
                     parts = ["same_commune+area+price"]
                     if phone_match:
                         parts.append("phone")
-                    if text_sim >= PINLESS_MIN_TEXT_JACCARD:
+                    if verbatim_text_match:
                         parts.append(f"text({text_sim:.2f})")
                     if photo_overlap >= MIN_PHOTO_OVERLAP:
                         parts.append(f"photo({photo_overlap})")
@@ -837,8 +852,8 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
                                 continue
                         sim = _token_jaccard(tokens_by_id.get(a_id, set()), inactive_tokens_cache[b_id])
                         p_ov = len(photos_by_id.get(a_id, set()) & inactive_photos_cache[b_id])
-                        ph_ov = bool(a_phones & b_phones and fc != "CHISINAU" and sim >= 0.20)
-                        if sim >= PINLESS_MIN_TEXT_JACCARD or p_ov >= MIN_PHOTO_OVERLAP or ph_ov:
+                        ph_ov = bool(a_phones & b_phones and fc != "CHISINAU" and sim >= 0.30)
+                        if sim >= 0.88 or p_ov >= MIN_PHOTO_OVERLAP or ph_ov:
                             hist_candidates[a_id].add(frozenset(inactive_direct[b_id].items()))
 
             for a_id, sigs in hist_candidates.items():
