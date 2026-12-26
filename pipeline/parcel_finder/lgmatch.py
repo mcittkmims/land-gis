@@ -240,7 +240,7 @@ def halves_for(img, ad):
     if marks and ad.get("area"):
         h, w = img.shape[:2]
         foot = max(h, w) * math.sqrt(ad["area"] / max(marks[0]["poly"].area, 1.0))
-        return sorted(HALVES, key=lambda hh: abs(math.log(2 * hh / foot)))[:2]
+        return sorted(HALVES, key=lambda hh: abs(math.log(2 * hh / foot)))[:3]
     return (800, 400, 1600, 200)
 
 
@@ -352,9 +352,11 @@ def map_answer(img, pl, ad):
 
 
 def photo_answer(img, pl, ad):
-    """Other top-down photos: straight-down views only, and the answer's area must match the ad."""
+    """Other top-down / oblique drone photos: projective homography placement verified by area & IoU."""
     ad_area = ad.get("area")
-    if not ad_area or tilt(pl, img) > 1.6:
+    t_val = tilt(pl, img)
+    # Allow mildly oblique drone shots (tilt up to 2.4) when LightGlue has a strong lock (>= 50 inliers)
+    if not ad_area or t_val > (2.4 if pl.get("inliers", 0) >= 50 else 1.6):
         return []
     vw = view(pl, img)
     if not vw.is_valid or vw.area > 2.5e7:
@@ -364,6 +366,7 @@ def photo_answer(img, pl, ad):
         geoms = dict(georef.region_parcels(*vw.bounds))
         if b[0] in geoms and georef._area_ok(ad_area, geoms[b[0]].area):
             return [(b[0], "whole")]
+    min_whole_iou = 0.6 if t_val > 1.6 else 0.5
     for m in marking.find_markings(img):
         gp = Polygon([to_ground(pl, u, v) for u, v in m["poly"].exterior.coords])
         gp = gp if gp.is_valid else gp.buffer(0)
@@ -381,7 +384,7 @@ def photo_answer(img, pl, ad):
             continue
         geoms = dict(pool)
         u = unary_union([geoms[c] for c in codes])
-        if gp.intersection(u).area / gp.union(u).area < (0.5 if kind == "whole" else 0.8):
+        if gp.intersection(u).area / gp.union(u).area < (min_whole_iou if kind == "whole" else 0.8):
             continue
         if not georef._area_ok(ad_area, u.area):
             continue

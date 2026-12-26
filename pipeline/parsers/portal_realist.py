@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 from typing import Any, Optional, Union
 
+from pipeline.clean_data import extract_area_from_text
 from pipeline.parsers.portal_999 import compute_content_hash
 
 _LD_RE = re.compile(r'<script[^>]+application/ld\+json[^>]*>(.*?)</script>', re.S | re.I)
@@ -85,7 +86,9 @@ def parse_detail_file(path: Union[str, Path]) -> Optional[dict[str, Any]]:
         raw_imgs = [raw_imgs]
     photos = [u.strip() for u in raw_imgs if isinstance(u, str) and u.strip()]
 
-    area_m2, area_original = _parse_area(f"{title or ''} {description or ''}")
+    area_m2, area_original = extract_area_from_text(title, description)
+    if area_m2 is None:
+        area_m2, area_original = _parse_area(f"{title or ''} {description or ''}")
 
     price = _to_decimal(offers.get("price"))
     raw_cur = str(offers.get("priceCurrency") or "EUR").strip().upper()

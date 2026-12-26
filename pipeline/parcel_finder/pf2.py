@@ -22,9 +22,9 @@ C73 = re.compile(r"(?<![\d.])(\d{7})[ .,\-/](\d{3,4})(?:\.\d{2,3})?(?![\d])")
 BARE11 = re.compile(r"(?<![+\d.])(\d{11})(?!\d)")
 BARE10 = re.compile(r"(?<![+\d.])(\d{10})(?!\d)")
 CANY = re.compile(r"(?:cadastr\w*|кадастр\w*)[^0-9]{0,25}(\d{7})[ .,\-/]?(\d{3,4})(?!\d)", re.I)
-PHOTO_NUM = [re.compile(r"(?<!\d)(\d{7})\s*[.,]\s*(\d{3,4})(?!\d)"),
+PHOTO_NUM = [re.compile(r"(?<!\d)(\d{7})\s*[.,:/_]\s*(\d{3,4})(?!\d)"),
              re.compile(r"(?<![\d.])(\d{7})[ \-]?(\d{3,4})(?![\d])"),          # 0124301151, 0124301 151 (v4d)
-             re.compile(r"(?<!\d)(\d{7})\D{0,12}parcel\w*\D{0,3}(\d{1,4})(?!\d)", re.I)]
+             re.compile(r"(?<!\d)(\d{7})\D{0,18}parcel\w*\D{0,4}(\d{1,4})(?!\d)", re.I)]
 
 
 KEYWORD = re.compile(r"cadastr\w*|кадастр\w*", re.I)
@@ -106,14 +106,25 @@ def parcel_geom(code):
 
 
 def label_pin(labels, ad, poly_px):
-    """A2: parcels with this label near the pin; exactly one must match area and shape."""
-    if not ad.get("pin") or not labels:
+    """A2: parcels with this label near the pin (or within the ad's commune territory when pinless);
+    accept only if exactly one also matches area and shape."""
+    if not labels:
         return None
-    x, y = sm.TO_MD.transform(ad["pin"]["lon"], ad["pin"]["lat"])
-    r = 3000
+    if ad.get("pin"):
+        x, y = sm.TO_MD.transform(ad["pin"]["lon"], ad["pin"]["lat"])
+        r = 3000
+        bx0, by0, bx1, by1 = x - r, y - r, x + r, y + r
+        cache_tag = f"{x:.0f}_{y:.0f}"
+    else:
+        import locality
+        t = locality.territory(ad)
+        if not t:
+            return None
+        bx0, by0, bx1, by1 = t["geom"].bounds
+        cache_tag = f"terr_{bx0:.0f}_{by0:.0f}_{bx1:.0f}_{by1:.0f}"
     likes = " OR ".join(f"codcadastral LIKE '_______{l.zfill(4)}'" for l in sorted(set(labels)))
-    feats = sm.wfs({"CQL_FILTER": f"({likes}) AND BBOX(geom,{x-r},{y-r},{x+r},{y+r})", "count": "2000"},
-                   f"lp2_{'_'.join(sorted(set(labels)))}_{x:.0f}_{y:.0f}") or []
+    feats = sm.wfs({"CQL_FILTER": f"({likes}) AND BBOX(geom,{bx0:.0f},{by0:.0f},{bx1:.0f},{by1:.0f})", "count": "2000"},
+                   f"lp2_{'_'.join(sorted(set(labels)))}_{cache_tag}") or []
     ok = []
     for f in feats:
         g = shape(f["geometry"])
@@ -208,10 +219,19 @@ def find_parcels(ad, ocr, use_text=True):
             found.setdefault(c, set()).add("text")
     pcodes = set()
     for p in ad["files"]:
-        for it in ocr.get(os.path.basename(p), []):
+        items_p = ocr.get(os.path.basename(p), [])
+        joined_texts = []
+        for it in items_p:
+            clean_t = it["text"].replace("O", "0").replace("o", "0")
+            joined_texts.append(clean_t)
             for rx in PHOTO_NUM:
-                for m in rx.finditer(it["text"]):
+                for m in rx.finditer(clean_t):
                     pcodes.add(m.group(1) + m.group(2).zfill(4))
+        # Also scan joined OCR text of the photo so "0121122" + "Parcela: 101" across boxes matches
+        if joined_texts:
+            blob = " ".join(joined_texts)
+            for m in PHOTO_NUM[2].finditer(blob):
+                pcodes.add(m.group(1) + m.group(2).zfill(4))
     # a printed number counts if its area matches the ad, or if it explains the sale as several parcels
     # (areas add up to the ad's area) or as a portion (one parcel larger than the ad) - and it lies near the pin
     info = parcel_info(pcodes)

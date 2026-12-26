@@ -45,12 +45,49 @@ PROPAGATION_FINDER_VERSION = "dedup"
 MAX_DISTANCE_M = 400
 MAX_AREA_DIFF_RATIO = 0.05
 MAX_PRICE_DIFF_RATIO = 0.10
+PINLESS_AREA_DIFF_RATIO = 0.03
+PINLESS_PRICE_DIFF_RATIO = 0.05
+PINLESS_MIN_TEXT_JACCARD = 0.55
 PORTION_AREA_DIFF_RATIO = 0.15
 MIN_TEXT_JACCARD = 0.45
 MIN_PHOTO_OVERLAP = 1
 MAX_REASON_LEN = 500
 
 _TOKEN_RE = re.compile(r"[^\W_]{3,}", flags=re.UNICODE)
+_MD_PHONE_RE = re.compile(
+    r"(?<!\d)(?:\+?373[\s.\-()]*|0)?([67]\d)[\s.\-()]*(\d{3})[\s.\-()]*(\d{3})(?!\d)"
+)
+_DESC_PORTAL_LINKS = (
+    ("999", re.compile(r"999\.md/(?:ro|ru)/(\d+)", re.I)),
+    ("okeyimobil", re.compile(r"okeyimobil\.md/properties/(\d+)", re.I)),
+    ("accesimobil", re.compile(r"accesimobil\.md/[^\s\"'<>]*?id(\d+)\b", re.I)),
+    ("realist", re.compile(r"realist\.md/[^\s\"'<>]*?-cp(\d+)\b", re.I)),
+    ("casamare", re.compile(r"casamare\.md/[^\s\"'<>]*?-(\d+)/?(?:\b|$)", re.I)),
+)
+
+
+def extract_md_phones(text: Optional[str]) -> set[str]:
+    """Extract canonical 8-digit Moldovan mobile phone numbers (e.g. ``61265395``)."""
+    if not text:
+        return set()
+    out: set[str] = set()
+    for m in _MD_PHONE_RE.finditer(text):
+        # Skip matches embedded inside 10-11 digit cadastral codes (already preceded by digits
+        # is guarded by (?<!\d), also ensure the match doesn't look like a decimal or code).
+        out.add(m.group(1) + m.group(2) + m.group(3))
+    return out
+
+
+def extract_desc_portal_links(text: Optional[str]) -> dict[str, str]:
+    """Extract cross-portal listing IDs pasted in listing descriptions."""
+    if not text:
+        return {}
+    links: dict[str, str] = {}
+    for portal, rx in _DESC_PORTAL_LINKS:
+        m = rx.search(text)
+        if m:
+            links[portal] = m.group(1)
+    return links
 
 
 def normalize_tokens(text: Optional[str]) -> set[str]:
@@ -222,6 +259,7 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
         "gmaps_link_pairs": 0,
         "tier2_pairs": 0,
         "pin_on_parcel_pairs": 0,
+        "pinless_commune_pairs": 0,
         "propagated_listings": 0,
         "historical_propagated": 0,
     }
@@ -248,7 +286,8 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
         cur.execute(
             """
             SELECT id, portal, external_id, title, description, photos,
-                   area_m2, price, currency, location_kind, external_links
+                   area_m2, price, currency, location_kind, external_links,
+                   commune, (pin_geom IS NOT NULL) AS has_pin
             FROM listing
             WHERE active = TRUE
             ORDER BY id
@@ -259,6 +298,9 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
         tokens_by_id: dict[int, set[str]] = {}
         photos_by_id: dict[int, set[str]] = {}
         gmaps_keys_by_id: dict[int, set[str]] = {}
+        phones_by_id: dict[int, set[str]] = {}
+        commune_by_id: dict[int, str] = {}
+        pinless_ids: set[int] = set()
         portal_by_id: dict[int, str] = {}
         by_key: dict[tuple[str, str], int] = {}
         ext_links_by_id: dict[int, dict[str, str]] = {}
@@ -273,8 +315,10 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
                 area_m2,
                 price,
                 currency,
-                _loc_kind,
+                loc_kind,
                 ext_links,
+                commune,
+                has_pin,
             ) = row
             areas[lid] = float(area_m2) if area_m2 is not None else None
             prices_by_id[lid] = (float(price) if price is not None else None, currency)
@@ -287,6 +331,14 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
             }
             if gm_keys:
                 gmaps_keys_by_id[lid] = gm_keys
+            ph = extract_md_phones(combined_text)
+            if ph:
+                phones_by_id[lid] = ph
+            fc = clean_data._fold_admin(commune)
+            if fc:
+                commune_by_id[lid] = fc
+            if not has_pin or loc_kind == "village":
+                pinless_ids.add(lid)
             portal_by_id[lid] = portal
             by_key[(portal, str(external_id))] = lid
             if isinstance(ext_links, str):
@@ -294,12 +346,16 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
                     ext_links = json.loads(ext_links)
                 except ValueError:
                     ext_links = {}
-            if isinstance(ext_links, dict) and ext_links:
-                ext_links_by_id[lid] = {
-                    str(k): str(v).strip()
-                    for k, v in ext_links.items()
-                    if k and v is not None and str(v).strip()
-                }
+            merged_links: dict[str, str] = {}
+            if isinstance(ext_links, dict):
+                for k, v in ext_links.items():
+                    if k and v is not None and str(v).strip():
+                        merged_links[str(k)] = str(v).strip()
+            for dp, did in extract_desc_portal_links(description).items():
+                if dp != portal:
+                    merged_links.setdefault(dp, did)
+            if merged_links:
+                ext_links_by_id[lid] = merged_links
 
         # Fold past descriptions (from listing_change) into token sets so edited ads still match duplicates.
         cur.execute(
@@ -502,7 +558,84 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
             uf.union(a_id, b_id, f"pin_on_parcel({dist_m}m)+area+price")
             stats["pin_on_parcel_pairs"] += 1
 
+        # Step C3: Pinless / same-commune high-confidence dedup (covers Proimobil, OkeyImobil,
+        # and village-only ads that Step C skips because pin_geom is NULL or demoted).
+        by_commune: dict[str, list[int]] = defaultdict(list)
+        for lid, comm in commune_by_id.items():
+            a_val = areas.get(lid)
+            p_val, cur_code = prices_by_id.get(lid, (None, None))
+            if a_val and a_val > 0 and p_val and p_val > 0 and cur_code:
+                by_commune[comm].append(lid)
+
+        for _comm, lids in by_commune.items():
+            if len(lids) < 2:
+                continue
+            # Sort by area so we only compare close-area pairs in O(N log N)
+            lids.sort(key=lambda x: areas[x] or 0.0)
+            n = len(lids)
+            for i in range(n):
+                a_id = lids[i]
+                area_a = areas[a_id] or 0.0
+                pa, ca = prices_by_id[a_id]
+                a_pinless = a_id in pinless_ids
+                for j in range(i + 1, n):
+                    b_id = lids[j]
+                    area_b = areas[b_id] or 0.0
+                    if area_b > area_a * (1.0 + PINLESS_AREA_DIFF_RATIO) + 1e-6:
+                        break
+                    if abs(area_a - area_b) / max(area_a, area_b) > PINLESS_AREA_DIFF_RATIO:
+                        continue
+                    pb, cb = prices_by_id[b_id]
+                    if ca != cb or not pa or not pb:
+                        continue
+                    if abs(pa - pb) / max(pa, pb) > PINLESS_PRICE_DIFF_RATIO:
+                        continue
+                    # Only needed when at least one listing has no trusted pin, OR both share an explicit phone
+                    shared_phones = phones_by_id.get(a_id, set()) & phones_by_id.get(b_id, set())
+                    if not (a_pinless or (b_id in pinless_ids) or shared_phones):
+                        continue
+                    a_direct = direct_map.get(a_id)
+                    b_direct = direct_map.get(b_id)
+                    if a_direct and b_direct:
+                        if frozenset(a_direct.keys()) != frozenset(b_direct.keys()):
+                            continue
+                        if not _sale_types_compatible(a_direct, b_direct, area_a, area_b):
+                            continue
+                    text_sim = _token_jaccard(
+                        tokens_by_id.get(a_id, set()),
+                        tokens_by_id.get(b_id, set()),
+                    )
+                    photo_overlap = len(
+                        photos_by_id.get(a_id, set()) & photos_by_id.get(b_id, set())
+                    )
+                    # Phone-only match (without high text similarity or photo overlap) requires tighter
+                    # area (±2%) and price (±3%) plus non-capital commune (to avoid merging distinct
+                    # subdivision plots listed by the same agency).
+                    phone_match = bool(
+                        shared_phones
+                        and _comm != "CHISINAU"
+                        and abs(area_a - area_b) / max(area_a, area_b) <= 0.02
+                        and abs(pa - pb) / max(pa, pb) <= 0.03
+                        and text_sim >= 0.20
+                    )
+                    if (
+                        text_sim < PINLESS_MIN_TEXT_JACCARD
+                        and photo_overlap < MIN_PHOTO_OVERLAP
+                        and not phone_match
+                    ):
+                        continue
+                    parts = ["same_commune+area+price"]
+                    if phone_match:
+                        parts.append("phone")
+                    if text_sim >= PINLESS_MIN_TEXT_JACCARD:
+                        parts.append(f"text({text_sim:.2f})")
+                    if photo_overlap >= MIN_PHOTO_OVERLAP:
+                        parts.append(f"photo({photo_overlap})")
+                    uf.union(a_id, b_id, "+".join(parts))
+                    stats["pinless_commune_pairs"] += 1
+
         # Step D & E: Write duplicate groups and propagate unanimous direct parcels.
+        propagated_ids: set[int] = set()
         components = uf.components()
         for members, reasons in components:
             reason_str = format_reason(reasons)
@@ -557,6 +690,7 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
                     "UPDATE listing SET location_kind = %s WHERE id = %s",
                     (target_location_kind, lid),
                 )
+                propagated_ids.add(lid)
                 stats["propagated_listings"] += 1
 
         # Step F: Historical parcel inheritance from expired/inactive matched ads.
@@ -578,6 +712,11 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
             inactive_direct[lid][code] = sale_type
 
         if inactive_direct:
+            hist_candidates: dict[int, set[frozenset[tuple[str, str]]]] = defaultdict(set)
+            inactive_tokens_cache: dict[int, set[str]] = {}
+            inactive_photos_cache: dict[int, set[str]] = {}
+
+            # F1: Nearby pin + area + (text or photo overlap)
             cur.execute(
                 """
                 SELECT a.id, b.id, b.title, b.description, b.photos
@@ -595,9 +734,6 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
                 """,
                 (list(inactive_direct.keys()), MAX_DISTANCE_M, MAX_AREA_DIFF_RATIO),
             )
-            hist_candidates: dict[int, set[frozenset[tuple[str, str]]]] = defaultdict(set)
-            inactive_tokens_cache: dict[int, set[str]] = {}
-            inactive_photos_cache: dict[int, set[str]] = {}
             for a_id, b_id, b_title, b_desc, b_photos in cur.fetchall():
                 if b_id not in inactive_tokens_cache:
                     inactive_tokens_cache[b_id] = normalize_tokens(f"{b_title or ''} {b_desc or ''}")
@@ -612,6 +748,98 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
                 if text_sim < MIN_TEXT_JACCARD and photo_overlap < MIN_PHOTO_OVERLAP:
                     continue
                 hist_candidates[a_id].add(frozenset(inactive_direct[b_id].items()))
+
+            # F2: Historical pin-on-parcel — active approximate pin <= 15 m from an expired
+            # matched ad's direct parcel polygon + area (±5%) + same currency & price (±10%).
+            cur.execute(
+                """
+                SELECT a.id, b.id
+                FROM listing a
+                JOIN listing b ON b.active = FALSE AND b.id = ANY(%s)
+                JOIN listing_parcel lp ON lp.listing_id = b.id AND NOT (lp.method = ANY(%s))
+                JOIN parcel pr ON pr.cadastral_code = lp.cadastral_code
+                WHERE a.active = TRUE
+                  AND a.location_kind = 'approximate'
+                  AND a.pin_geom IS NOT NULL
+                  AND NOT EXISTS (SELECT 1 FROM listing_parcel lpa WHERE lpa.listing_id = a.id)
+                  AND ST_DWithin(pr.geom, a.pin_geom, 0.0003)
+                  AND ST_DWithin(pr.geom::geography, a.pin_geom::geography, 15)
+                  AND a.area_m2 IS NOT NULL AND b.area_m2 IS NOT NULL
+                  AND a.area_m2 > 0 AND b.area_m2 > 0
+                  AND ABS(a.area_m2 - b.area_m2) / GREATEST(a.area_m2, b.area_m2) <= %s
+                  AND a.currency IS NOT NULL AND a.currency = b.currency
+                  AND a.price IS NOT NULL AND b.price IS NOT NULL
+                  AND a.price > 0 AND b.price > 0
+                  AND ABS(a.price - b.price) / GREATEST(a.price, b.price) <= %s
+                """,
+                (
+                    list(inactive_direct.keys()),
+                    list(PROPAGATION_METHODS),
+                    MAX_AREA_DIFF_RATIO,
+                    MAX_PRICE_DIFF_RATIO,
+                ),
+            )
+            for a_id, b_id in cur.fetchall():
+                hist_candidates[a_id].add(frozenset(inactive_direct[b_id].items()))
+
+            # F3: Historical shared Google Maps link or same-commune pinless repost (area ±3% + strong text/phone)
+            cur.execute(
+                """
+                SELECT id, title, description, photos, area_m2, price, currency, commune
+                FROM listing
+                WHERE active = FALSE AND id = ANY(%s)
+                """,
+                (list(inactive_direct.keys()),),
+            )
+            inact_by_gmaps: dict[str, list[tuple[int, Optional[float]]]] = defaultdict(list)
+            inact_by_commune: dict[str, list[tuple[int, float, Optional[float], Optional[str], set[str]]]] = defaultdict(list)
+            for b_id, b_title, b_desc, b_photos, b_area, b_price, b_curr, b_comm in cur.fetchall():
+                if b_id not in inactive_tokens_cache:
+                    inactive_tokens_cache[b_id] = normalize_tokens(f"{b_title or ''} {b_desc or ''}")
+                    inactive_photos_cache[b_id] = photo_basenames(b_photos)
+                b_area_f = float(b_area) if b_area is not None and float(b_area) > 0 else None
+                for u in extract_gmaps_urls(b_desc):
+                    gk = normalize_gmaps_key(u)
+                    if gk:
+                        inact_by_gmaps[gk].append((b_id, b_area_f))
+                fc = clean_data._fold_admin(b_comm)
+                if fc and b_area_f:
+                    inact_by_commune[fc].append(
+                        (
+                            b_id,
+                            b_area_f,
+                            float(b_price) if b_price is not None else None,
+                            b_curr,
+                            extract_md_phones(f"{b_title or ''} {b_desc or ''}"),
+                        )
+                    )
+
+            unmatched_active = [
+                lid for lid in areas
+                if not direct_map.get(lid) and lid not in propagated_ids and lid not in hist_candidates
+            ]
+            for a_id in unmatched_active:
+                area_a = areas.get(a_id)
+                for gk in gmaps_keys_by_id.get(a_id, ()):
+                    for b_id, b_area_f in inact_by_gmaps.get(gk, ()):
+                        if area_a and b_area_f and abs(area_a - b_area_f) / max(area_a, b_area_f) > MAX_AREA_DIFF_RATIO:
+                            continue
+                        hist_candidates[a_id].add(frozenset(inactive_direct[b_id].items()))
+                if a_id in pinless_ids and area_a and area_a > 0:
+                    fc = commune_by_id.get(a_id)
+                    pa, ca = prices_by_id.get(a_id, (None, None))
+                    a_phones = phones_by_id.get(a_id, set())
+                    for b_id, b_area, b_price, b_curr, b_phones in inact_by_commune.get(fc or "", ()):
+                        if abs(area_a - b_area) / max(area_a, b_area) > PINLESS_AREA_DIFF_RATIO:
+                            continue
+                        if pa and b_price and ca and ca == b_curr:
+                            if abs(pa - b_price) / max(pa, b_price) > MAX_PRICE_DIFF_RATIO:
+                                continue
+                        sim = _token_jaccard(tokens_by_id.get(a_id, set()), inactive_tokens_cache[b_id])
+                        p_ov = len(photos_by_id.get(a_id, set()) & inactive_photos_cache[b_id])
+                        ph_ov = bool(a_phones & b_phones and fc != "CHISINAU" and sim >= 0.20)
+                        if sim >= PINLESS_MIN_TEXT_JACCARD or p_ov >= MIN_PHOTO_OVERLAP or ph_ov:
+                            hist_candidates[a_id].add(frozenset(inactive_direct[b_id].items()))
 
             for a_id, sigs in hist_candidates.items():
                 if len(sigs) != 1:

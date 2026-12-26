@@ -96,6 +96,13 @@ def parse_detail_file(path: Union[str, Path]) -> Optional[dict[str, Any]]:
     loc = data.get("location") if isinstance(data.get("location"), dict) else {}
     raw_loc = str(loc.get("name") or "").strip()
     if raw_loc.lower() in ("", "alte", "altele", "other", "другие"):
+        raw_loc = ""
+    if not raw_loc and title:
+        # e.g. "Teren Vânzare, Sângera, 118 ari" -> "Sângera"
+        parts_t = [p.strip() for p in title.split(",") if p.strip()]
+        if len(parts_t) >= 2 and not re.search(r"\d", parts_t[1]):
+            raw_loc = parts_t[1]
+    if not raw_loc:
         raw_loc = str(data.get("address") or "").strip()
     commune = raw_loc or None
     region = loc.get("region") if isinstance(loc.get("region"), dict) else {}

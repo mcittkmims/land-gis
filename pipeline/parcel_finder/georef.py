@@ -246,7 +246,7 @@ def georeference(img, items, ad, debug=False, region=None):
 def _labels(items):
     out = []
     for it in items:
-        t = it["text"].strip().replace("O", "0")
+        t = it["text"].strip().strip(".,;:|()[]").replace("O", "0").replace("o", "0")
         if re.fullmatch(r"\d{3,4}", t):
             out.append((it["x"] + it["w"] / 2, it["y"] + it["h"] / 2, t.zfill(4)))
     return out
@@ -362,6 +362,8 @@ def marked_parcels(img, geo=None, min_cover=0.6, ad_area=None, to_px=None, view=
         if name == "green":                  # e-Cadastru draws buildings in teal-green (hue ~75): leave them out;
             specs = [((45, 70), 90, 110)]     # thin selection lines are paler (S ~110); only boundaries are checked
         vivid |= marking.colour_mask(hsv, specs)
+    if not marking.is_cadastre_map(img):
+        vivid |= marking.colour_mask(hsv, marking.YELLOW_NON_MAP)
     vivid = cv2.dilate(vivid, np.ones((5, 5), np.uint8))   # tolerate a few pixels of placement error
     pool = region_parcels(*view.bounds)
     res = []

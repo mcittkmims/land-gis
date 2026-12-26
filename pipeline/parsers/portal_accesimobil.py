@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 from typing import Any, Optional, Union
 
+from pipeline.clean_data import extract_area_from_text
 from pipeline.parsers.portal_999 import compute_content_hash
 
 _TAG_RE = re.compile(r"<[^>]+>")
@@ -104,6 +105,8 @@ def parse_detail_file(path: Union[str, Path]) -> Optional[dict[str, Any]]:
             commune = ptext
         elif ("teren" in pname or "supraf" in pname) and ptext and area_m2 is None:
             area_m2, area_original = _parse_area(ptext)
+    if area_m2 is None:
+        area_m2, area_original = extract_area_from_text(title, description)
     if area_m2 is None:
         area_m2, area_original = _parse_area(f"{title or ''} {description or ''}")
 

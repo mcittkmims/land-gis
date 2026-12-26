@@ -80,7 +80,9 @@ _REPEATING_PLACEHOLDER_PRICES = {
 def _fold_admin(value: Optional[str]) -> str:
     if not value:
         return ""
-    decomposed = unicodedata.normalize("NFKD", value)
+    # Normalize Romanian â/Â -> î/Î so Sângera == Sîngera, Hâncești == Hîncești, Bâc == Bîc
+    txt = str(value).replace("â", "î").replace("Â", "Î")
+    decomposed = unicodedata.normalize("NFKD", txt)
     ascii_only = "".join(ch for ch in decomposed if not unicodedata.combining(ch)).upper()
     cleaned = _WS_RE.sub(" ", _NON_ALNUM_RE.sub(" ", ascii_only)).strip()
     return _WS_RE.sub(" ", _PREFIX_STRIP_RE.sub("", cleaned)).strip()
@@ -170,11 +172,14 @@ class Uat1Index:
         self.by_dist_and_name: dict[tuple[str, str], list[dict[str, Any]]] = {}
 
         for entry in entries:
-            dist = entry["d"]
+            dist = _fold_admin(entry["d"])
             self.by_district.setdefault(dist, []).append(entry)
             for name in entry["n"]:
-                self.by_name.setdefault(name, []).append(entry)
-                self.by_dist_and_name.setdefault((dist, name), []).append(entry)
+                fname = _fold_admin(name)
+                if not fname:
+                    continue
+                self.by_name.setdefault(fname, []).append(entry)
+                self.by_dist_and_name.setdefault((dist, fname), []).append(entry)
 
     def match_entries(
         self,
@@ -194,7 +199,7 @@ class Uat1Index:
             if loc in self.by_district:
                 return self.by_district[loc]
 
-        if dist:
+        if dist and dist != loc:
             candidate_dists = [dist]
             if dist in ("COMRAT", "CEADIR LUNGA", "CIADIR LUNGA", "VULCANESTI"):
                 candidate_dists.append("GAGAUZIA")
@@ -205,12 +210,12 @@ class Uat1Index:
                 return matched
             return []
 
-        # No district provided: only match if the locality name is unambiguous
-        # (belongs to a single district).
+        # No district provided (or district == commune, e.g. Carpatics suburbs):
+        # only match if the locality name is unambiguous (belongs to a single district).
         candidates = self.by_name.get(loc, [])
         if not candidates:
             return []
-        distinct_districts = {e["d"] for e in candidates}
+        distinct_districts = {_fold_admin(e["d"]) for e in candidates}
         if len(distinct_districts) == 1:
             return candidates
         return []

@@ -147,14 +147,21 @@ def match(photo_feats, tile_feats):
 
 
 def is_topdown_candidate(img):
-    """Skip only obvious ground-level photos (sky in the top band); everything else is tried."""
+    """Skip obvious ground-level photos (sky in the top band); allow high oblique drone shots
+    that have a drawn parcel outline/marking and less than 45% sky in the top band."""
     if marking.is_cadastre_map(img):
         return True
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     top = hsv[: img.shape[0] // 5]
     sky = ((top[..., 0] > 90) & (top[..., 0] < 130) & (top[..., 2] > 140) & (top[..., 1] > 40)).mean() + \
           ((top[..., 1] < 30) & (top[..., 2] > 200)).mean()
-    return sky < 0.2
+    if sky < 0.2:
+        return True
+    if sky < 0.45:
+        marks = marking.find_markings(img, max_candidates=2)
+        if any(m["kind"] == "outline" or m["colour"] in ("yellow", "red", "orange") for m in marks):
+            return True
+    return False
 
 
 def _full(r, f):

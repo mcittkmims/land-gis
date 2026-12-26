@@ -20,6 +20,10 @@ COLOURS = {
     "purple": [((131, 169), 110, 120)],
 }
 
+# Vivid yellow markings (e.g. O'Key Imobil / drone polygons & circles): safe ONLY on non-cadastre photos
+# where e-Cadastru's yellow parcel grid is absent.
+YELLOW_NON_MAP = [((20, 38), 150, 170)]
+
 
 import os
 if os.environ.get("PF_COLOURS"):
@@ -76,17 +80,20 @@ def _shapes(m, name, ylw, W, H, weak=False, ymask=None):
     cnts, _ = cv2.findContours(mc, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     for c in cnts:
         area = cv2.contourArea(c)
-        if area < 400 or area > 0.45 * W * H:
+        if area < 250 or area > 0.45 * W * H:
             continue
         hull = cv2.convexHull(c)
         solidity = area / max(cv2.contourArea(hull), 1)
         filled = cv2.drawContours(np.zeros_like(m), [c], -1, 1, -1)
         ratio = cv2.countNonZero(filled & m) / area
         kind = "outline" if ratio < 0.4 else "fill" if ratio > 0.6 else ("fill" if weak else None)
-        if kind is None or solidity < 0.8:
+        min_sol = 0.65 if kind == "outline" else 0.8
+        if kind is None or solidity < min_sol:
             continue
-        poly, nv = _poly(hull if kind == "outline" else c)
-        if poly is None or nv > 12:
+        # Keep true concave contour for L-shaped / corner outlines instead of flattening to convex hull
+        use_contour = c if (kind != "outline" or solidity < 0.85) else hull
+        poly, nv = _poly(use_contour)
+        if poly is None or nv > 14:
             continue
         x, y, w, h = cv2.boundingRect(c)
         elong = max(w, h) / max(min(w, h), 1)
@@ -137,26 +144,48 @@ def _pale_green_mask(hsv):
     return pale
 
 
-def find_markings(img, max_candidates=4):
+def _overlaps_existing(poly, existing, min_iou=0.6):
+    for e in existing:
+        try:
+            inter = poly.intersection(e["poly"]).area
+            if inter > 0 and inter / max(poly.union(e["poly"]).area, 1e-9) >= min_iou:
+                return True
+        except Exception:  # noqa: BLE001
+            continue
+    return False
+
+
+def find_markings(img, max_candidates=6):
     H, W = img.shape[:2]
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
-    ylw = cv2.dilate(yellow_lines(hsv), np.ones((7, 7), np.uint8))
+    ymask = yellow_lines(hsv)
+    ylw = cv2.dilate(ymask, np.ones((7, 7), np.uint8))
+    cad_map = is_cadastre_map(img)
     cands = []
     for name, specs in COLOURS.items():
         m = colour_mask(hsv, specs)
         if m.sum() < 150:
             continue
         cands += _shapes(m, name, ylw, W, H)
-    if not cands and os.environ.get("PF_WEAK", "1") == "1":
-        ymask = yellow_lines(hsv)
-        if is_cadastre_map(img):
+    # Yellow polygons/outlines on drone & satellite photos (non-cadastre only)
+    if not cad_map and (not os.environ.get("PF_COLOURS") or "yellow" in os.environ.get("PF_COLOURS", "").split(",")):
+        ym = colour_mask(hsv, YELLOW_NON_MAP)
+        if ym.sum() >= 150:
+            cands += _shapes(ym, "yellow", ylw, W, H)
+    # Always append non-overlapping weak/pale-green fallbacks ranked below vivid shapes so a stray
+    # UI icon or pin never suppresses a translucent e-Cadastru parcel highlight.
+    if os.environ.get("PF_WEAK", "1") == "1":
+        weak_cands = []
+        if cad_map:
             for name, m in _weak_masks(hsv):
-                cands += _shapes(m, name, ylw, W, H, weak=True, ymask=ymask)
+                weak_cands += _shapes(m, name, ylw, W, H, weak=True, ymask=ymask)
         else:
-            # Translucent green parcel fills on cropped orthophoto screenshots (e.g. O'Key Imobil, cadastru.md)
             pale = _pale_green_mask(hsv)
             if pale.sum() >= 150:
-                cands += _shapes(pale, "pale-green", ylw, W, H, weak=True, ymask=ymask)
+                weak_cands += _shapes(pale, "pale-green", ylw, W, H, weak=True, ymask=ymask)
+        for wc in weak_cands:
+            if not _overlaps_existing(wc["poly"], cands):
+                cands.append(wc)
     cands.sort(key=lambda c: -c["score"])
     # several near-identical shapes of one colour (zoning patterns, many fills) -> ambiguous, keep the best few
     return cands[:max_candidates]
