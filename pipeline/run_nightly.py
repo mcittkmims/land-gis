@@ -160,15 +160,21 @@ def _step_deduplicate() -> dict[str, int]:
         conn.close()
 
 
-def _step_ai_dedup(max_pairs: int, model: Optional[str]) -> dict[str, int]:
+def _step_ai_dedup(
+    max_pairs: int, vision_max_pairs: int, model: Optional[str]
+) -> dict[str, Any]:
     from . import ai_dedup as ai_mod
 
     conn = get_conn()
     try:
-        kwargs: dict[str, Any] = {"max_pairs": max_pairs}
+        kwargs: dict[str, Any] = {}
         if model:
             kwargs["model"] = model
-        return ai_mod.verify_borderline_pairs(conn, **kwargs)
+        text_stats = ai_mod.verify_borderline_pairs(conn, max_pairs=max_pairs, **kwargs)
+        vision_stats = ai_mod.verify_vision_pairs(
+            conn, max_pairs=vision_max_pairs, **kwargs
+        )
+        return {"text": text_stats, "vision": vision_stats}
     finally:
         conn.close()
 
@@ -261,11 +267,16 @@ def run_nightly(args: argparse.Namespace) -> dict[str, Any]:
                 "ai_dedup",
                 lambda: _step_ai_dedup(
                     max_pairs=getattr(args, "ai_dedup_limit", 60),
+                    vision_max_pairs=getattr(args, "ai_vision_limit", 30),
                     model=getattr(args, "ai_dedup_model", None),
                 ),
             )
             summary["ai_dedup"] = ai_stats
-            if ai_stats.get("same_plot", 0) > 0:
+            new_same = (
+                (ai_stats.get("text") or {}).get("same_plot", 0)
+                + (ai_stats.get("vision") or {}).get("same_plot", 0)
+            )
+            if new_same > 0:
                 summary["deduplicate_post_ai"] = _run_step(
                     "deduplicate_post_ai", _step_deduplicate
                 )
@@ -350,7 +361,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--ai-dedup-limit",
         type=int,
         default=60,
-        help="Max uncached borderline pairs to send to agy CLI per nightly run (default: 60).",
+        help="Max uncached text borderline pairs to send to agy CLI per nightly run (default: 60).",
+    )
+    parser.add_argument(
+        "--ai-vision-limit",
+        type=int,
+        default=30,
+        help="Max uncached dHash/uncertain vision pairs to send to agy CLI per nightly run (default: 30).",
     )
     parser.add_argument(
         "--ai-dedup-model",
