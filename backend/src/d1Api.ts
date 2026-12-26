@@ -7,7 +7,9 @@ export interface D1PreparedStatement {
 
 export interface D1Database {
   prepare(query: string): D1PreparedStatement;
-  batch<T = Record<string, unknown>>(statements: D1PreparedStatement[]): Promise<Array<{ results: T[] }>>;
+  batch<T = Record<string, unknown>>(
+    statements: D1PreparedStatement[]
+  ): Promise<Array<{ results: T[]; meta?: Record<string, unknown> }>>;
 }
 
 interface RateSnapshot {
@@ -1043,43 +1045,46 @@ export async function handleD1Sync(
     };
   }
 
+  const sumRowsWritten = (results: Array<{ meta?: Record<string, unknown> }>): number =>
+    results.reduce((acc, r) => acc + Number(r.meta?.rows_written ?? 0), 0);
+
   if (action === 'delete_listings') {
     const ids = Array.isArray(body.ids) ? (body.ids as number[]).filter((n) => Number.isInteger(n) && n > 0) : [];
-    if (!ids.length) return { ok: true, action, count: 0 };
+    if (!ids.length) return { ok: true, action, count: 0, rows_written: 0 };
     const stmts: D1PreparedStatement[] = [];
     for (const id of ids) {
       stmts.push(db.prepare('DELETE FROM listing_parcel WHERE listing_id = ?').bind(id));
       stmts.push(db.prepare('DELETE FROM listing_change WHERE listing_id = ?').bind(id));
       stmts.push(db.prepare('DELETE FROM listing WHERE id = ?').bind(id));
     }
-    await db.batch(stmts);
-    return { ok: true, action, count: ids.length };
+    const batchRes = await db.batch(stmts);
+    return { ok: true, action, count: ids.length, rows_written: sumRowsWritten(batchRes) };
   }
 
   if (action === 'delete_parcels') {
     const keys = Array.isArray(body.keys) ? (body.keys as Array<[number, string]>) : [];
-    if (!keys.length) return { ok: true, action, count: 0 };
+    if (!keys.length) return { ok: true, action, count: 0, rows_written: 0 };
     const stmts = keys.map(([lid, code]) =>
       db.prepare('DELETE FROM listing_parcel WHERE listing_id = ? AND cadastral_code = ?').bind(lid, code)
     );
-    await db.batch(stmts);
-    return { ok: true, action, count: keys.length };
+    const batchRes = await db.batch(stmts);
+    return { ok: true, action, count: keys.length, rows_written: sumRowsWritten(batchRes) };
   }
 
   if (action === 'clear_all') {
-    await db.batch([
+    const batchRes = await db.batch([
       db.prepare('DELETE FROM listing_parcel'),
       db.prepare('DELETE FROM listing_change'),
       db.prepare('DELETE FROM listing'),
     ]);
-    return { ok: true, action, count: 0 };
+    return { ok: true, action, count: 0, rows_written: sumRowsWritten(batchRes) };
   }
 
   if (action === 'upsert_listings') {
     const rows = Array.isArray(body.rows) ? (body.rows as Record<string, unknown>[]) : [];
-    if (!rows.length) return { ok: true, action, count: 0 };
+    if (!rows.length) return { ok: true, action, count: 0, rows_written: 0 };
     const sql = `
-      INSERT OR REPLACE INTO listing (
+      INSERT INTO listing (
         id, portal, external_id, url, title, description, photos_json, thumbnail_url,
         area_m2, area_original, price, currency, initial_price, has_price_drop,
         terrain_type, location_kind, approx_radius_m, locality, district, commune,
@@ -1094,6 +1099,44 @@ export async function handleD1Sync(
         ?, ?, ?, ?, ?, ?, ?,
         ?, ?, ?, ?
       )
+      ON CONFLICT(id) DO UPDATE SET
+        portal = excluded.portal,
+        external_id = excluded.external_id,
+        url = excluded.url,
+        title = excluded.title,
+        description = excluded.description,
+        photos_json = excluded.photos_json,
+        thumbnail_url = excluded.thumbnail_url,
+        area_m2 = excluded.area_m2,
+        area_original = excluded.area_original,
+        price = excluded.price,
+        currency = excluded.currency,
+        initial_price = excluded.initial_price,
+        has_price_drop = excluded.has_price_drop,
+        terrain_type = excluded.terrain_type,
+        location_kind = excluded.location_kind,
+        approx_radius_m = excluded.approx_radius_m,
+        locality = excluded.locality,
+        district = excluded.district,
+        commune = excluded.commune,
+        norm_district = excluded.norm_district,
+        norm_commune = excluded.norm_commune,
+        street_name = excluded.street_name,
+        is_primary = excluded.is_primary,
+        first_seen_at = excluded.first_seen_at,
+        last_seen_at = excluded.last_seen_at,
+        active = excluded.active,
+        lat = excluded.lat,
+        lon = excluded.lon,
+        cadastral_code = excluded.cadastral_code,
+        land_use = excluded.land_use,
+        parcel_area_m2 = excluded.parcel_area_m2,
+        sale_type = excluded.sale_type,
+        parcel_geojson = excluded.parcel_geojson,
+        duplicate_group_id = excluded.duplicate_group_id,
+        duplicate_reason = excluded.duplicate_reason,
+        group_size = excluded.group_size,
+        group_portals = excluded.group_portals
     `;
     const stmts = rows.map((r) =>
       db.prepare(sql).bind(
@@ -1112,18 +1155,29 @@ export async function handleD1Sync(
         r.group_size ?? 1, r.group_portals ?? null
       )
     );
-    await db.batch(stmts);
-    return { ok: true, action, count: rows.length };
+    const batchRes = await db.batch(stmts);
+    return { ok: true, action, count: rows.length, rows_written: sumRowsWritten(batchRes) };
   }
 
   if (action === 'upsert_parcels') {
     const rows = Array.isArray(body.rows) ? (body.rows as Record<string, unknown>[]) : [];
-    if (!rows.length) return { ok: true, action, count: 0 };
+    if (!rows.length) return { ok: true, action, count: 0, rows_written: 0 };
     const sql = `
-      INSERT OR REPLACE INTO listing_parcel (
+      INSERT INTO listing_parcel (
         listing_id, cadastral_code, method, sale_type, finder_version, matched_at,
         area_m2, land_use, snapshot_date, geojson, centroid_lat, centroid_lon
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(listing_id, cadastral_code) DO UPDATE SET
+        method = excluded.method,
+        sale_type = excluded.sale_type,
+        finder_version = excluded.finder_version,
+        matched_at = excluded.matched_at,
+        area_m2 = excluded.area_m2,
+        land_use = excluded.land_use,
+        snapshot_date = excluded.snapshot_date,
+        geojson = excluded.geojson,
+        centroid_lat = excluded.centroid_lat,
+        centroid_lon = excluded.centroid_lon
     `;
     const stmts = rows.map((r) =>
       db.prepare(sql).bind(
@@ -1133,29 +1187,35 @@ export async function handleD1Sync(
         r.geojson ?? null, r.centroid_lat ?? null, r.centroid_lon ?? null
       )
     );
-    await db.batch(stmts);
-    return { ok: true, action, count: rows.length };
+    const batchRes = await db.batch(stmts);
+    return { ok: true, action, count: rows.length, rows_written: sumRowsWritten(batchRes) };
   }
 
   if (action === 'upsert_changes') {
     const rows = Array.isArray(body.rows) ? (body.rows as Record<string, unknown>[]) : [];
-    if (!rows.length) return { ok: true, action, count: 0 };
+    if (!rows.length) return { ok: true, action, count: 0, rows_written: 0 };
     const sql = `
-      INSERT OR REPLACE INTO listing_change (id, listing_id, changed_at, field, old_value, new_value)
+      INSERT INTO listing_change (id, listing_id, changed_at, field, old_value, new_value)
       VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO NOTHING
     `;
     const stmts = rows.map((r) =>
       db.prepare(sql).bind(r.id, r.listing_id, r.changed_at, r.field, r.old_value ?? null, r.new_value ?? null)
     );
-    await db.batch(stmts);
-    return { ok: true, action, count: rows.length };
+    const batchRes = await db.batch(stmts);
+    return { ok: true, action, count: rows.length, rows_written: sumRowsWritten(batchRes) };
   }
 
   if (action === 'set_meta') {
-    await db
+    const res = await db
       .prepare(`
-        INSERT OR REPLACE INTO meta_counts (id, listings, active_listings, parcels, synced_at)
+        INSERT INTO meta_counts (id, listings, active_listings, parcels, synced_at)
         VALUES (1, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          listings = excluded.listings,
+          active_listings = excluded.active_listings,
+          parcels = excluded.parcels,
+          synced_at = excluded.synced_at
       `)
       .bind(
         Number(body.listings || 0),
@@ -1164,7 +1224,7 @@ export async function handleD1Sync(
         String(body.synced_at || new Date().toISOString())
       )
       .run();
-    return { ok: true, action, count: 1 };
+    return { ok: true, action, count: 1, rows_written: Number(res.meta?.rows_written ?? 0) };
   }
 
   throw new HttpError(400, `Unknown sync action: ${action}`);

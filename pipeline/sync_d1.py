@@ -154,7 +154,11 @@ def sync_to_d1(
                     COALESCE(ST_Y(mp.centroid), CASE WHEN l.location_kind <> 'village' THEN ST_Y(l.pin_geom) ELSE NULL END) AS lat,
                     COALESCE(ST_X(mp.centroid), CASE WHEN l.location_kind <> 'village' THEN ST_X(l.pin_geom) ELSE NULL END) AS lon,
                     mp.cadastral_code, mp.land_use, mp.parcel_area_m2, mp.sale_type, mp.parcel_geojson,
-                    dgm.group_id AS duplicate_group_id,
+                    CASE WHEN dgm.group_id IS NOT NULL THEN (
+                        SELECT MIN(m_id.listing_id)
+                        FROM duplicate_group_member m_id
+                        WHERE m_id.group_id = dgm.group_id
+                    ) ELSE NULL END AS duplicate_group_id,
                     dg.reason AS duplicate_reason,
                     COALESCE((SELECT COUNT(*) FROM duplicate_group_member m2 WHERE m2.group_id = dgm.group_id), 1) AS group_size,
                     CASE WHEN dgm.group_id IS NOT NULL THEN (
@@ -291,20 +295,27 @@ def sync_to_d1(
         len(changes_to_upsert),
     )
 
+    rows_written = 0
+
     for chunk in _chunks(listings_to_delete, 50):
-        _post_sync(resolved_url, resolved_token, {"action": "delete_listings", "ids": chunk})
+        res = _post_sync(resolved_url, resolved_token, {"action": "delete_listings", "ids": chunk})
+        rows_written += int(res.get("rows_written") or 0)
 
     for chunk in _chunks(listings_to_upsert, 150):
-        _post_sync(resolved_url, resolved_token, {"action": "upsert_listings", "rows": chunk})
+        res = _post_sync(resolved_url, resolved_token, {"action": "upsert_listings", "rows": chunk})
+        rows_written += int(res.get("rows_written") or 0)
 
     for chunk in _chunks(parcels_to_delete, 100):
-        _post_sync(resolved_url, resolved_token, {"action": "delete_parcels", "keys": chunk})
+        res = _post_sync(resolved_url, resolved_token, {"action": "delete_parcels", "keys": chunk})
+        rows_written += int(res.get("rows_written") or 0)
 
     for chunk in _chunks(parcels_to_upsert, 250):
-        _post_sync(resolved_url, resolved_token, {"action": "upsert_parcels", "rows": chunk})
+        res = _post_sync(resolved_url, resolved_token, {"action": "upsert_parcels", "rows": chunk})
+        rows_written += int(res.get("rows_written") or 0)
 
     for chunk in _chunks(changes_to_upsert, 500):
-        _post_sync(resolved_url, resolved_token, {"action": "upsert_changes", "rows": chunk})
+        res = _post_sync(resolved_url, resolved_token, {"action": "upsert_changes", "rows": chunk})
+        rows_written += int(res.get("rows_written") or 0)
 
     meta_res = _post_sync(
         resolved_url,
@@ -318,6 +329,7 @@ def sync_to_d1(
             "purge": True,
         },
     )
+    rows_written += int(meta_res.get("rows_written") or 0)
 
     elapsed = round(time.monotonic() - t0, 1)
     summary = {
@@ -327,6 +339,7 @@ def sync_to_d1(
         "parcels_synced": len(parcels_to_upsert),
         "parcels_deleted": len(parcels_to_delete),
         "changes_synced": len(changes_to_upsert),
+        "d1_rows_written": rows_written,
         "active_listings": active_listings,
         "total_parcels": total_parcels,
         "cacheVersion": meta_res.get("cacheVersion"),
