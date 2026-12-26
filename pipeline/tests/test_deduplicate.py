@@ -166,10 +166,20 @@ class TestBoilerplateAndVetoHelpers:
             }
         ]
         # Non-existent binary -> returns None (fail-open; caller leaves pairs unmatched)
-        res = ai_dedup.verify_batch_with_agy(
-            sample_batch, agy_bin="/nonexistent/path/to/agy_offline_test"
+        assert (
+            ai_dedup.verify_batch_with_agy(
+                sample_batch, agy_bin="/nonexistent/path/to/agy_offline_test"
+            )
+            is None
         )
-        assert res is None
+        assert (
+            ai_dedup.verify_vision_batch_with_agy(
+                sample_batch, agy_bin="/nonexistent/path/to/agy_offline_test"
+            )
+            is None
+        )
+        assert ai_dedup._is_per_ar_pair(600.0, 10000.0, 60000.0)
+        assert not ai_dedup._is_per_ar_pair(600.0, 20000.0, 60000.0)
         h1 = dedup.listing_ai_hash("Teren", "Desc A", 600.0, 50000.0, "EUR", "Durlesti")
         h2 = dedup.listing_ai_hash("Teren", "Desc A", 600.0, 50000.0, "EUR", "Durlesti")
         h3 = dedup.listing_ai_hash("Teren", "Desc B", 600.0, 50000.0, "EUR", "Durlesti")
