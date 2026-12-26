@@ -51,7 +51,8 @@ _LISTING_SELECT_COLS = """
     pin_zoom,
     district,
     commune,
-    locality
+    locality,
+    location_kind
 """
 
 
@@ -118,7 +119,9 @@ def build_ad_dict(row: Dict[str, Any], photo_files: Optional[Sequence[str]] = No
     area_m2 = row.get("area_m2")
 
     pin = None
-    if lat is not None and lon is not None:
+    # Ignore previously demoted bogus seller pins (location_kind == 'village')
+    # so they don't mislead the matcher or block OCR-sector / Google-Maps pin upgrades.
+    if lat is not None and lon is not None and row.get("location_kind") != "village":
         pin = {"lat": float(lat), "lon": float(lon), "zoom": pin_zoom}
 
     controls: List[Dict[str, Any]] = []
@@ -420,7 +423,7 @@ def save_result(
         else:
             location_kind = "village"
 
-        if not valid_matches and not has_pin and approx_pin:
+        if not valid_matches and approx_pin and (not has_pin or approx_pin.get("override")):
             cur.execute(
                 """
                 UPDATE listing
@@ -610,9 +613,12 @@ def _process_batch(
                 if text_only:
                     found = find_text_and_gps_only(ad, pf2_mod)
                 else:
-                    # Short-circuit on explicit text cadastral codes to avoid downloading photos.
+                    # Short-circuit on explicit text cadastral codes or exact GPS/Google Maps parcel hits.
                     pre = find_text_and_gps_only(ad, pf2_mod)
-                    if pre and any("text" in tags for tags in pre.values()):
+                    if pre and any(
+                        "text" in tags or any(t.startswith("GPS:") for t in tags)
+                        for tags in pre.values()
+                    ):
                         found = pre
                     else:
                         photos_raw = row.get("photos")

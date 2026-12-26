@@ -95,6 +95,8 @@ def search_region(ad, items):
     for it in items:
         t = it["text"].replace(" ", "").replace("O", "0").replace("o", "0")
         sectors |= set(re.findall(r"(?<!\d)(\d{7})(?!\d)", t))
+    if not sectors and ad.get("_ocr_sectors"):
+        sectors |= set(ad["_ocr_sectors"])
     boxes = []
     for s in sectors:
         ps = sm.sector_parcels(s) or []

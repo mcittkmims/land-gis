@@ -18,22 +18,51 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import screenshot_match as sm  # noqa: E402
 import marking  # noqa: E402
 
-C73 = re.compile(r"(?<![\d.])(\d{7})[ .](\d{3,4})(?:\.\d{2,3})?(?![\d])")
-CANY = re.compile(r"(?:cadastr\w*|кадастр\w*)[^0-9]{0,25}(\d{7})[ .\-]?(\d{3,4})(?!\d)", re.I)
+C73 = re.compile(r"(?<![\d.])(\d{7})[ .,\-/](\d{3,4})(?:\.\d{2,3})?(?![\d])")
+BARE11 = re.compile(r"(?<![+\d.])(\d{11})(?!\d)")
+BARE10 = re.compile(r"(?<![+\d.])(\d{10})(?!\d)")
+CANY = re.compile(r"(?:cadastr\w*|кадастр\w*)[^0-9]{0,25}(\d{7})[ .,\-/]?(\d{3,4})(?!\d)", re.I)
 PHOTO_NUM = [re.compile(r"(?<!\d)(\d{7})\s*[.,]\s*(\d{3,4})(?!\d)"),
              re.compile(r"(?<![\d.])(\d{7})[ \-]?(\d{3,4})(?![\d])"),          # 0124301151, 0124301 151 (v4d)
              re.compile(r"(?<!\d)(\d{7})\D{0,12}parcel\w*\D{0,3}(\d{1,4})(?!\d)", re.I)]
 
 
 KEYWORD = re.compile(r"cadastr\w*|кадастр\w*", re.I)
-CODE = re.compile(r"(?<![\d.])(\d{7})[ .\-]?(\d{3,4})(?![\d])")
+CODE = re.compile(r"(?<![\d.])(\d{7})[ .,\-/]?(\d{3,4})(?![\d])")
+
+# Phone number prefixes that should never be mistaken for bare cadastral codes
+_PHONE_PREFIXES = ("373", "00373", "380", "407", "06", "07", "022", "023", "024", "025", "026", "027", "028", "029")
+
+
+def _extract_raw_text(text):
+    """Unpack JSON-wrapped text_payload into plain title+description so JSON IDs/URLs are excluded."""
+    if not text:
+        return ""
+    if text.lstrip().startswith("{"):
+        try:
+            obj = json.loads(text)
+            if isinstance(obj, dict) and ("title" in obj or "description" in obj):
+                return f"{obj.get('title') or ''}\n{obj.get('description') or ''}"
+        except ValueError:
+            pass
+    return text
 
 
 def text_codes(text):
-    codes = {m.group(1) + m.group(2).zfill(4) for m in C73.finditer(text)}
-    for k in KEYWORD.finditer(text):                    # "Codurile cadastrale 0111305256 si 0111302256"
-        for m in CODE.finditer(text[k.end():k.end() + 160]):
+    raw = _extract_raw_text(text)
+    codes = {m.group(1) + m.group(2).zfill(4) for m in C73.finditer(raw)}
+    for k in KEYWORD.finditer(raw):                    # "Codurile cadastrale 0111305256 si 0111302256"
+        for m in CODE.finditer(raw[k.end():k.end() + 240]):
             codes.add(m.group(1) + m.group(2).zfill(4))
+    # Bare 11-digit and 10-digit (7-digit sector + 3-digit parcel without leading 0) codes
+    for m in BARE11.finditer(raw):
+        val = m.group(1)
+        if not val.startswith(_PHONE_PREFIXES):
+            codes.add(val)
+    for m in BARE10.finditer(raw):
+        val = m.group(1)
+        if not val.startswith(_PHONE_PREFIXES):
+            codes.add(val[:7] + "0" + val[7:])
     return sorted(codes)
 
 
@@ -212,40 +241,48 @@ def find_parcels(ad, ocr, use_text=True):
     texts = [ad.get("text", "")] + [it["text"] for p in ad["files"] for it in ocr.get(os.path.basename(p), [])]
     for c, kind in gps_codes(ad, texts):
         found.setdefault(c, set()).add("GPS:" + kind)
+    # Extract 7-digit cadastral sector codes from OCR across ALL photos of this ad.
+    # Always extract (even when a seller pin exists, because pins can be kilometres off or demoted),
+    # and accept rural/extravilan sectors with >= 1 parcel (not just >= 3).
+    sec_re = re.compile(r"\b(\d{7})\b")
+    secs = []
     for p in ad["files"]:
-        for r in screenshot_codes(p, ocr.get(os.path.basename(p), []), ad):
+        for it in ocr.get(os.path.basename(p), []):
+            t = it["text"].replace(" ", "").replace("O", "0").replace("o", "0")
+            for m in sec_re.finditer(t):
+                s = m.group(1)
+                if s not in secs:
+                    secs.append(s)
+    sec_regions = []
+    valid_secs = []
+    for s in secs[:6]:
+        try:
+            pts = sm.sector_parcels(s) or []
+        except Exception:
+            pts = []
+        if len(pts) >= 1:
+            valid_secs.append(s)
+            xs = [g.centroid.x for _, g in pts[:400]]
+            ys = [g.centroid.y for _, g in pts[:400]]
+            cx = float(sorted(xs)[len(xs) // 2])
+            cy = float(sorted(ys)[len(ys) // 2])
+            sec_regions.append((cx, cy, 1400))
+    if sec_regions:
+        ad["_sector_regions"] = sec_regions
+    if valid_secs:
+        ad["_ocr_sectors"] = valid_secs
+
+    for p in ad["files"]:
+        items_p = ocr.get(os.path.basename(p), [])
+        for r in screenshot_codes(p, items_p, ad):
             found.setdefault(r["code"], set()).add(r["route"].split()[0] + ":" + r["colour"])
         if not os.environ.get("PF_NO_GEOREF"):
-            g = georef_codes(p, ocr.get(os.path.basename(p), []), ad)
+            g = georef_codes(p, items_p, ad)
             for code, kind in g:
                 found.setdefault(code, set()).add("G:" + kind)
             if not g and os.environ.get("PF_MAPSAT", "0") == "1":
                 for code, kind in map_sat_codes(p, ad):
                     found.setdefault(code, set()).add("M:" + kind)
-    # When the ad has no pin, extract 7-digit cadastral sector codes from OCR as virtual search centers
-    if not ad.get("pin"):
-        sec_re = re.compile(r"\b(\d{7})\b")
-        secs = []
-        for p in ad["files"]:
-            for it in ocr.get(os.path.basename(p), []):
-                for m in sec_re.finditer(it["text"]):
-                    s = m.group(1)
-                    if s not in secs:
-                        secs.append(s)
-        sec_regions = []
-        for s in secs[:6]:
-            try:
-                pts = sm.sector_parcels(s) or []
-            except Exception:
-                pts = []
-            if len(pts) >= 3:
-                xs = [g.centroid.x for _, g in pts[:400]]
-                ys = [g.centroid.y for _, g in pts[:400]]
-                cx = float(sorted(xs)[len(xs) // 2])
-                cy = float(sorted(ys)[len(ys) // 2])
-                sec_regions.append((cx, cy, 1400))
-        if sec_regions:
-            ad["_sector_regions"] = sec_regions
 
     # learned matching (route L) for cadastre screenshots with imagery that nothing placed
     if not found and os.environ.get("PF_L", "1") == "1":
@@ -289,30 +326,70 @@ COORD = re.compile(r"(?<!\d)(4[5-8]\.\d{4,})\s*[,;]?\s*(2[6-9]\.\d{4,})(?!\d)")
 
 
 def gps_codes(ad, texts):
-    import georef
+    import georef, gmaps, locality
     out = []
     pin = sm.TO_MD.transform(ad["pin"]["lon"], ad["pin"]["lat"]) if ad.get("pin") else None
+    terr = locality.territory(ad) if not pin else None
     seen = set()
-    for t in texts:
-        for m in COORD.finditer(t or ""):
-            lat, lon = float(m.group(1)), float(m.group(2))
-            if (lat, lon) in seen:
-                continue
-            seen.add((lat, lon))
-            x, y = sm.TO_MD.transform(lon, lat)
-            # the point must roughly agree with the ad's pin (pins are often hundreds of metres off)
-            if not pin or Point(x, y).distance(Point(*pin)) > 1000:
-                continue
-            pool = georef.region_parcels(x - 60, y - 60, x + 60, y + 60)
-            hit = [(c, g) for c, g in pool if g.contains(Point(x, y))]
-            if len(hit) != 1:
-                continue
+
+    def _check_point(lat, lon, source):
+        key = (round(lat, 6), round(lon, 6))
+        if key in seen:
+            return
+        seen.add(key)
+        x, y = sm.TO_MD.transform(lon, lat)
+        pt = Point(x, y)
+        # Validate location agreement: within 3 km of seller pin (or 10 km of commune territory when pinless)
+        if pin:
+            max_dist = 3000 if source == "gmaps" else 1000
+            if pt.distance(Point(*pin)) > max_dist:
+                # Allow Google Maps link to override a wildly misplaced seller pin if it agrees with the commune
+                t2 = locality.territory(ad)
+                if not (source == "gmaps" and t2 and t2["geom"].distance(pt) <= 5000):
+                    return
+        elif terr:
+            if terr["geom"].distance(pt) > 10000:
+                return
+        pool = georef.region_parcels(x - 60, y - 60, x + 60, y + 60)
+        hit = [(c, g) for c, g in pool if g.contains(pt)]
+        matched = False
+        if len(hit) == 1:
             c, g = hit[0]
-            if g.boundary.distance(Point(x, y)) < 3:                   # on a shared boundary: could be either side
-                continue
-            a = ad.get("area")
-            kind = "whole" if area_ok(a, [g.area]) in (True, None) else ("portion" if a and g.area > a else "part-of-several")
-            out.append((c, kind))
+            min_edge = 2.0 if source == "gmaps" else 3.0
+            if g.boundary.distance(pt) >= min_edge:
+                a = ad.get("area")
+                a_ok = area_ok(a, [g.area])
+                # For Google Maps links, require area agreement (or portion) when ad_area is known
+                if source == "gmaps":
+                    if a_ok in (True, None):
+                        out.append((c, "whole"))
+                        matched = True
+                    elif a and g.area > a:
+                        out.append((c, "portion"))
+                        matched = True
+                else:
+                    kind = "whole" if a_ok in (True, None) else ("portion" if a and g.area > a else "part-of-several")
+                    out.append((c, kind))
+                    matched = True
+        # Even when a Google Maps link lands on the road / multi-lot boundary, upgrade the ad's pin!
+        if source == "gmaps" and not matched:
+            ad["_approx_pin"] = {
+                "lat": float(lat),
+                "lon": float(lon),
+                "radius_m": 100,
+                "inliers": 999,
+                "override": True,
+            }
+            # Also seed ad["pin"] immediately so downstream screenshot/LightGlue routes search here first
+            if not ad.get("pin"):
+                ad["pin"] = {"lat": float(lat), "lon": float(lon), "zoom": 17}
+
+    for t in texts:
+        raw = _extract_raw_text(t)
+        for lat, lon, _url in gmaps.resolve_all_in_text(raw):
+            _check_point(lat, lon, "gmaps")
+        for m in COORD.finditer(raw):
+            _check_point(float(m.group(1)), float(m.group(2)), "coord")
     return out
 
 
@@ -370,7 +447,7 @@ def lg_route(path, ad, is_map):
         return []
     if pl:
         print(f"    L {os.path.basename(path)} inliers={pl['inliers']} half={pl['half']} rot={pl['rot']} layer={pl.get('layer', '2020')} -> {res}", flush=True)
-        if not res and pl.get("inliers", 0) >= 100 and not ad.get("pin"):
+        if not res and pl.get("inliers", 0) >= 75 and not ad.get("pin"):
             try:
                 from pyproj import Transformer
                 marks = marking.find_markings(img)

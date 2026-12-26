@@ -220,17 +220,17 @@ def _window_feats(cx, cy, half, layer=None):
 
 # ---------------------------------------------------------------- search
 def regions(ad):
-    """(cx, cy, R): the pin's area first, then OCR cadastral sectors, then the commune the ad states,
-    nearest the village first (pins that look precise can still be kilometres off)."""
+    """(cx, cy, R): OCR cadastral sectors first (exact ground truth when visible on a screenshot),
+    then the seller's pin area, then the commune the ad states, nearest the village first."""
     out = []
-    p = locality.pin_xy(ad)
-    if p:
-        out.append((p[0], p[1], 1600))
     for cx, cy, r in (ad.get("_sector_regions") or []):
         if not any(abs(cx - ox) < 600 and abs(cy - oy) < 600 for ox, oy, _ in out):
             out.append((cx, cy, r))
+    p = locality.pin_xy(ad)
+    if p and not any(abs(p[0] - ox) < 600 and abs(p[1] - oy) < 600 for ox, oy, _ in out):
+        out.append((p[0], p[1], 1600))
     out += [(x, y, h) for x, y, h in locality.search_windows(ad)
-            if not p or abs(x - p[0]) > 800 or abs(y - p[1]) > 800]
+            if not any(abs(x - ox) < 800 and abs(y - oy) < 800 for ox, oy, _ in out)]
     return out
 
 

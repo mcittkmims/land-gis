@@ -33,6 +33,7 @@ from typing import Any, Iterable, Optional
 
 from . import clean_data, config
 from .db import get_conn, transaction
+from .parcel_finder.gmaps import extract_gmaps_urls, normalize_gmaps_key
 
 log = logging.getLogger(__name__)
 
@@ -218,6 +219,7 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
         "grouped_listings": 0,
         "tier1_pairs": 0,
         "portal_link_pairs": 0,
+        "gmaps_link_pairs": 0,
         "tier2_pairs": 0,
         "pin_on_parcel_pairs": 0,
         "propagated_listings": 0,
@@ -253,8 +255,10 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
             """
         )
         areas: dict[int, Optional[float]] = {}
+        prices_by_id: dict[int, tuple[Optional[float], Optional[str]]] = {}
         tokens_by_id: dict[int, set[str]] = {}
         photos_by_id: dict[int, set[str]] = {}
+        gmaps_keys_by_id: dict[int, set[str]] = {}
         portal_by_id: dict[int, str] = {}
         by_key: dict[tuple[str, str], int] = {}
         ext_links_by_id: dict[int, dict[str, str]] = {}
@@ -267,15 +271,22 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
                 description,
                 photos,
                 area_m2,
-                _price,
-                _currency,
+                price,
+                currency,
                 _loc_kind,
                 ext_links,
             ) = row
             areas[lid] = float(area_m2) if area_m2 is not None else None
+            prices_by_id[lid] = (float(price) if price is not None else None, currency)
             combined_text = f"{title or ''} {description or ''}"
             tokens_by_id[lid] = normalize_tokens(combined_text)
             photos_by_id[lid] = photo_basenames(photos)
+            gm_keys = {
+                k for u in extract_gmaps_urls(description)
+                if (k := normalize_gmaps_key(u))
+            }
+            if gm_keys:
+                gmaps_keys_by_id[lid] = gm_keys
             portal_by_id[lid] = portal
             by_key[(portal, str(external_id))] = lid
             if isinstance(ext_links, str):
@@ -371,6 +382,40 @@ def _run_deduplicate(conn: Any) -> dict[str, int]:
                 seen_portal_pairs.add(pair_key)
                 uf.union(a_id, b_id, f"portal_link({a_portal}->{target_portal})")
                 stats["portal_link_pairs"] += 1
+
+        # Step B3: Shared Google Maps link (catches RO/RU pairs & cross-portal ads with exact same pin URL).
+        gmaps_buckets: dict[str, list[int]] = defaultdict(list)
+        for lid, keys in gmaps_keys_by_id.items():
+            for k in keys:
+                gmaps_buckets[k].append(lid)
+        seen_gmaps_pairs: set[tuple[int, int]] = set()
+        for _gkey, lids in gmaps_buckets.items():
+            if len(lids) < 2:
+                continue
+            lids.sort()
+            for a_id, b_id in itertools.combinations(lids, 2):
+                pair_key = (a_id, b_id)
+                if pair_key in seen_gmaps_pairs:
+                    continue
+                a_direct = direct_map.get(a_id)
+                b_direct = direct_map.get(b_id)
+                if a_direct and b_direct:
+                    if frozenset(a_direct.keys()) != frozenset(b_direct.keys()):
+                        continue
+                    if not _sale_types_compatible(
+                        a_direct, b_direct, areas.get(a_id), areas.get(b_id)
+                    ):
+                        continue
+                area_a, area_b = areas.get(a_id), areas.get(b_id)
+                if area_a and area_b and abs(area_a - area_b) / max(area_a, area_b) > MAX_AREA_DIFF_RATIO:
+                    continue
+                pa, ca = prices_by_id.get(a_id, (None, None))
+                pb, cb = prices_by_id.get(b_id, (None, None))
+                if pa and pb and ca and ca == cb and abs(pa - pb) / max(pa, pb) > MAX_PRICE_DIFF_RATIO:
+                    continue
+                seen_gmaps_pairs.add(pair_key)
+                uf.union(a_id, b_id, "shared_gmaps_link+area+price")
+                stats["gmaps_link_pairs"] += 1
 
         # Step C: Tier 2 — multi-signal fallback (never location alone).
         cur.execute(
