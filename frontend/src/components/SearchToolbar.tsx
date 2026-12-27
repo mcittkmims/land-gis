@@ -1,11 +1,10 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePageNavigate } from '../navigation';
-import { fetchSuggestions } from '../api';
 import { useFilters } from '../filterContext';
 import { areaSummary, kindShort, portalLabel, priceSummary, terrainLabel } from '../format';
 import { ALL_KINDS, ALL_PORTALS, type MapBounds, type SortKey, type SuggestionItem } from '../types';
-import { SearchSuggestions } from './SearchSuggestions';
+import { SearchSuggestions, useSearchSuggestions } from './SearchSuggestions';
 import { ToolbarHost } from './Navbar';
 
 const SORT_OPTIONS: { value: SortKey; short: string; label: string }[] = [
@@ -41,11 +40,11 @@ export function SearchToolbar({
   const navigate = usePageNavigate();
   const toolbarHost = useContext(ToolbarHost);
   const [acOpen, setAcOpen] = useState(false);
-  const [acItems, setAcItems] = useState<SuggestionItem[]>([]);
+  const suggestions = useSearchSuggestions(filters.q, acOpen);
+  const { items: acItems } = suggestions;
   const [acIndex, setAcIndex] = useState(-1);
   const [sortOpen, setSortOpen] = useState(false);
   const sortWrap = useRef<HTMLDivElement>(null);
-  const blurTimer = useRef<number | null>(null);
 
   const isExplore = context === 'explore';
   const activeSort = SORT_OPTIONS.find((o) => o.value === filters.sort) ?? SORT_OPTIONS[0];
@@ -65,22 +64,6 @@ export function SearchToolbar({
       document.removeEventListener('keydown', onKey);
     };
   }, [sortOpen]);
-
-  useEffect(() => {
-    if (!acOpen) return;
-    const ctrl = new AbortController();
-    const timer = window.setTimeout(() => {
-      fetchSuggestions(filters.q, ctrl.signal)
-        .then(setAcItems)
-        .catch(() => {
-          // ignore aborted requests
-        });
-    }, 180);
-    return () => {
-      window.clearTimeout(timer);
-      ctrl.abort();
-    };
-  }, [acOpen, filters.q]);
 
   const pickSuggestion = (item: SuggestionItem) => {
     setAcOpen(false);
@@ -266,6 +249,9 @@ export function SearchToolbar({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4">
         <form
           role="search"
+          onBlur={e => {
+            if (!e.currentTarget.contains(e.relatedTarget)) setAcOpen(false);
+          }}
           autoComplete="off"
           onSubmit={(e) => {
             e.preventDefault();
@@ -306,13 +292,10 @@ export function SearchToolbar({
                 setAcOpen(true);
                 setAcIndex(-1);
               }}
-              onFocus={() => {
-                if (blurTimer.current) window.clearTimeout(blurTimer.current);
+              onFocus={(e) => {
+                suggestions.input.current = e.currentTarget;
                 setSortOpen(false);
                 setAcOpen(true);
-              }}
-              onBlur={() => {
-                blurTimer.current = window.setTimeout(() => setAcOpen(false), 140);
               }}
               onKeyDown={(e) => {
                 if (e.key === 'ArrowDown') {
@@ -322,6 +305,7 @@ export function SearchToolbar({
                   e.preventDefault();
                   setAcIndex((i) => Math.max(-1, i - 1));
                 } else if (e.key === 'Escape') {
+                  if (acOpen) e.preventDefault();
                   setAcOpen(false);
                   setAcIndex(-1);
                 } else if (e.key === 'Enter') {
@@ -352,7 +336,7 @@ export function SearchToolbar({
             )}
           </div>
           {toolbarHost && sortMenu}
-          {acOpen && <SearchSuggestions items={acItems} activeIndex={acIndex} onPick={pickSuggestion} />}
+          {acOpen && <SearchSuggestions {...suggestions} activeIndex={acIndex} onPick={pickSuggestion} />}
           <button
             type="button"
             onClick={() => {

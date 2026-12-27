@@ -1,3 +1,4 @@
+import { asFailure, responseFailure, timedFetch } from './failures';
 /**
  * Invisible/managed Cloudflare Turnstile session bootstrapper.
  *
@@ -75,14 +76,23 @@ function loadTurnstileScript(): Promise<TurnstileApi> {
     script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
     script.async = true;
     script.defer = true;
+    const timer = window.setTimeout(() => {
+      script.remove();
+      reject(new Error('Turnstile script timed out'));
+    }, 15_000);
     script.onload = () => {
+      window.clearTimeout(timer);
       if (window.turnstile) {
         resolve(window.turnstile);
       } else {
         reject(new Error('Turnstile failed to initialize'));
       }
     };
-    script.onerror = () => reject(new Error('Failed to load Turnstile script'));
+    script.onerror = () => {
+      window.clearTimeout(timer);
+      script.remove();
+      reject(new Error('Failed to load Turnstile script'));
+    };
     document.head.appendChild(script);
   });
   return scriptPromise;
@@ -146,11 +156,14 @@ export function ensureSession(force = false): Promise<void> {
     clearSessionHint();
   }
   if (sessionEstablished && !force) return Promise.resolve();
-  if (sessionPromise && !force) return sessionPromise;
+  if (sessionPromise) return sessionPromise;
 
   sessionPromise = (async () => {
-    const token = await obtainTurnstileToken();
-    const res = await fetch('/api/session', {
+    const token = await obtainTurnstileToken().catch((error) => {
+      scriptPromise = null;
+      throw asFailure(error, 'verification');
+    });
+    const res = await timedFetch('/api/session', {
       method: 'POST',
       credentials: 'same-origin',
       headers: {
@@ -160,11 +173,12 @@ export function ensureSession(force = false): Promise<void> {
       body: JSON.stringify({ 'cf-turnstile-response': token }),
     });
     if (!res.ok) {
-      throw new Error(`Session verification failed (${res.status})`);
+      throw await responseFailure(res);
     }
-    const data = (await res.json().catch(() => ({}))) as { expiresIn?: number };
+    const data = await res.json().catch(() => null);
+    if (!data?.ok || !Number.isFinite(data.expiresIn)) throw asFailure(null, 'verification');
     sessionEstablished = true;
-    saveSessionHint(data.expiresIn ?? 1800);
+    saveSessionHint(data.expiresIn);
   })().finally(() => {
     sessionPromise = null;
   });

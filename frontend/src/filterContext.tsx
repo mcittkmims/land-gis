@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { fetchFacets, fetchRates } from './api';
+import { asFailure, type Failure } from './failures';
 import { DEFAULT_RATES } from './format';
 import { ALL_KINDS, ALL_PORTALS, type ExchangeRates, type FilterState, type ListingFacets } from './types';
 
@@ -54,6 +55,8 @@ interface FilterContextValue {
   setPrevBrowsePath: (path: string) => void;
   rates: ExchangeRates;
   facets: ListingFacets;
+  facetsError: Failure | null;
+  retryFacets: () => void;
 }
 
 const FilterContext = createContext<FilterContextValue | null>(null);
@@ -64,6 +67,9 @@ export function FilterProvider({ children }: { children: ReactNode }) {
   const [prevBrowsePath, setPrevBrowsePath] = useState('/listings');
   const [rates, setRates] = useState<ExchangeRates>(DEFAULT_RATES);
   const [facets, setFacets] = useState<ListingFacets>(EMPTY_FACETS);
+  const [facetsError, setFacetsError] = useState<Failure | null>(null);
+  const [facetsAttempt, setFacetsAttempt] = useState(0);
+  const retryFacets = useCallback(() => setFacetsAttempt(n => n + 1), []);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -74,15 +80,24 @@ export function FilterProvider({ children }: { children: ReactNode }) {
         }
       })
       .catch(() => {});
-    fetchFacets(ctrl.signal)
-      .then((f) => {
-        if (f && Array.isArray(f.districts)) {
-          setFacets(f);
-        }
-      })
-      .catch(() => {});
     return () => ctrl.abort();
   }, []);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    setFacetsError(null);
+    fetchFacets(ctrl.signal)
+      .then((f) => {
+        if (ctrl.signal.aborted) return;
+        if (!Array.isArray(f?.districts) || !Array.isArray(f.communes) || !Array.isArray(f.terrain_types)) {
+          setFacetsError(asFailure(null));
+          return;
+        }
+        setFacets(f);
+      })
+      .catch(e => { if (!ctrl.signal.aborted) setFacetsError(asFailure(e)); });
+    return () => ctrl.abort();
+  }, [facetsAttempt]);
 
   const resetFilters = useCallback((keepSort = true) => {
     setFilters((cur) => {
@@ -106,8 +121,10 @@ export function FilterProvider({ children }: { children: ReactNode }) {
       setPrevBrowsePath,
       rates,
       facets,
+      facetsError,
+      retryFacets,
     }),
-    [filters, resetFilters, filtersOpen, activeFilterCount, prevBrowsePath, rates, facets]
+    [filters, resetFilters, filtersOpen, activeFilterCount, prevBrowsePath, rates, facets, facetsError, retryFacets]
   );
 
   return <FilterContext.Provider value={value}>{children}</FilterContext.Provider>;

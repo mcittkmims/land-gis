@@ -1,3 +1,4 @@
+import { Failure } from './failures';
 import { convertPrice, parseChangePrice, parseNumericInput } from './format';
 import {
   ALL_KINDS,
@@ -220,7 +221,11 @@ function loadDemo(): Promise<HydratedDemo> {
         if (!res.ok) throw new Error(`Demo snapshot HTTP ${res.status}`);
         return res.json() as Promise<RawDemoSnapshot>;
       })
-      .then(hydrate);
+      .then(hydrate)
+      .catch((error) => {
+        cachedPromise = null;
+        throw error;
+      });
   }
   return cachedPromise;
 }
@@ -424,7 +429,7 @@ export async function mockFetchListingDetail(id: number): Promise<ListingDetail>
   const demo = await loadDemo();
   const raw = demo.rawById.get(id);
   if (!raw) {
-    throw new Error('HTTP 404');
+    throw new Failure('removed');
   }
 
   const groupMembers =

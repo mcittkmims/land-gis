@@ -1,6 +1,8 @@
+import { Failure, asFailure } from './failures';
+import { ErrorState } from './components/ErrorState';
 import './ui.css';
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { createBrowserRouter, createRoutesFromElements, Navigate, Outlet, Route, RouterProvider, useLocation, useMatch } from 'react-router-dom';
+import { createBrowserRouter, createRoutesFromElements, Outlet, Route, RouterProvider, useLocation, useMatch, useRouteError } from 'react-router-dom';
 import { FilterModal } from './components/FilterModal';
 import { Navbar, ToolbarHost } from './components/Navbar';
 import { FilterProvider } from './filterContext';
@@ -70,16 +72,33 @@ function Layout() {
   );
 }
 
+function RouteFailure() {
+  const error = useRouteError();
+  useEffect(() => { console.error('Land GIS route failed', error); }, [error]);
+  return <ErrorState failure={asFailure(error)} />;
+}
+
+const Preview = import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+  ? lazy(() => import('./pages/ErrorPreview'))
+  : null;
+
 const router = createBrowserRouter(createRoutesFromElements(
-  <Route element={<Layout />}>
-    <Route path="/" element={<HomePage />} />
-    <Route path="/privacy" element={<PrivacyPage />} />
-    <Route path="/explore" element={<ExplorePage />} />
-    <Route path="/listings" element={<ListingsPage />} />
-    <Route path="/plot/:id" element={<PlotDetailPage />} />
-    <Route path="/saved" element={<SavedPage />} />
-    <Route path="*" element={<Navigate to="/" replace />} />
-  </Route>
+  <>
+    {import.meta.env.DEV && Preview && (
+      <Route path="/__dev/errors" element={<Suspense fallback={<RouteFallback />}><Preview /></Suspense>} />
+    )}
+    <Route element={<Layout />} errorElement={<RouteFailure />}>
+      <Route errorElement={<RouteFailure />}>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/explore" element={<ExplorePage />} />
+        <Route path="/listings" element={<ListingsPage />} />
+        <Route path="/plot/:id" element={<PlotDetailPage />} />
+        <Route path="/saved" element={<SavedPage />} />
+        <Route path="*" element={<ErrorState failure={new Failure('missing')} />} />
+      </Route>
+    </Route>
+  </>
 ));
 
 export default function App() {

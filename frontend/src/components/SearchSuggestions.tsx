@@ -1,13 +1,47 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { fetchSuggestions } from '../api';
+import { asFailure, type Failure } from '../failures';
 import type { SuggestionItem } from '../types';
+import { ErrorState } from './ErrorState';
+
+export function useSearchSuggestions(query: string, open: boolean) {
+  const [items, setItems] = useState<SuggestionItem[]>([]);
+  const [error, setError] = useState<Failure | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const input = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setError(null);
+    setItems([]);
+    if (!open) return;
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => {
+      fetchSuggestions(query, ctrl.signal)
+        .then(results => { if (!ctrl.signal.aborted) setItems(results); })
+        .catch(e => { if (!ctrl.signal.aborted && query.trim()) setError(asFailure(e)); });
+    }, 180);
+    return () => {
+      window.clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [open, query, attempt]);
+
+  const retry = () => {
+    input.current?.focus();
+    setAttempt(n => n + 1);
+  };
+  return { items, error, retry, input };
+}
 
 interface SearchSuggestionsProps {
   items: SuggestionItem[];
+  error: Failure | null;
+  retry: () => void;
   activeIndex: number;
   onPick: (suggestion: SuggestionItem) => void;
 }
 
-export function SearchSuggestions({ items, activeIndex, onPick }: SearchSuggestionsProps) {
+export function SearchSuggestions({ items, error, retry, activeIndex, onPick }: SearchSuggestionsProps) {
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const list = listRef.current;
@@ -18,6 +52,11 @@ export function SearchSuggestions({ items, activeIndex, onPick }: SearchSuggesti
     else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
   }, [activeIndex, items]);
 
+  if (error) return (
+    <div className="absolute inset-x-0 top-full z-50" onMouseDown={e => e.preventDefault()}>
+      <ErrorState variant="notice" failure={error} retry={retry} context="Search suggestions are unavailable." />
+    </div>
+  );
   if (!items.length) return null;
   return (
     <div className="hero-popover absolute left-0 right-0 top-full mt-2.5 z-50 rounded-3xl overflow-hidden text-left">

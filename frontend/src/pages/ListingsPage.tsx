@@ -1,3 +1,5 @@
+import { ErrorState } from '../components/ErrorState';
+import { Failure, asFailure } from '../failures';
 import { useEffect, useMemo, useState } from 'react';
 import { PageLink } from '../navigation';
 import { fetchListings } from '../api';
@@ -24,14 +26,16 @@ import type { ListingSummary } from '../types';
 const PAGE_SIZE = 24;
 
 export function ListingsPage() {
-  const { filters, resetFilters, setPrevBrowsePath, rates } = useFilters();
+  const { filters, resetFilters, setFiltersOpen, setPrevBrowsePath, rates } = useFilters();
   const { saved, isSaved, toggleSave } = useSavedStore();
   const [view, setView] = useState<'grid' | 'table'>('grid');
   const [page, setPage] = useState(0);
   const [items, setItems] = useState<ListingSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => setAttempt(n => n + 1);
+  const [error, setError] = useState<Failure | null>(null);
 
   const savedIds = useMemo(() => saved.map((s) => s.id), [saved]);
   const savedKey = filters.savedOnly ? savedIds.join(',') : '';
@@ -50,23 +54,24 @@ export function ListingsPage() {
     setError(null);
     fetchListings(filters, { page, size: PAGE_SIZE, savedIds, signal: ctrl.signal })
       .then((res) => {
+        if (ctrl.signal.aborted) return;
         setItems(res.items);
         setTotal(res.total);
       })
       .catch((e: Error) => {
         if (ctrl.signal.aborted) return;
-        setError(e.message);
+        setError(asFailure(e));
       })
       .finally(() => {
         if (!ctrl.signal.aborted) setLoading(false);
       });
     return () => ctrl.abort();
-  }, [filters, savedKey, page]);
+  }, [filters, savedKey, page, attempt]);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <div className="pb-5">
+    <div className={error && !items.length ? 'listings-failure' : 'pb-5'}>
       <SearchToolbar
         context="listings"
         listingsView={view}
@@ -74,14 +79,12 @@ export function ListingsPage() {
       />
 
       {error && (
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-8 pt-6">
-          <div className="rounded-lg bg-[var(--bg-danger-soft)] border border-[var(--border-danger)] px-4 py-3 text-sm text-[var(--text-danger-deep)]">
-            Could not load listings ({error}).
-          </div>
-        </div>
+        <ErrorState failure={error} variant={items.length ? 'notice' : 'page'}
+          context={items.length ? 'Showing previous results.' : undefined}
+          retry={retry} adjustFilters={() => setFiltersOpen(true)} />
       )}
 
-      {!loading && items.length === 0 && !error ? (
+      {!error && !loading && items.length === 0 && (
         <div className="max-w-[1280px] mx-auto px-4 sm:px-8 py-20 text-center space-y-3">
           <div className="text-base font-semibold text-[var(--text-primary)]">No matching listings</div>
           <button
@@ -92,7 +95,8 @@ export function ListingsPage() {
             Clear filters
           </button>
         </div>
-      ) : (
+      )}
+      {(loading || items.length > 0) && (
         <div className="listings-results max-w-[1280px] mx-auto px-4 sm:px-8 pt-3 pb-4 sm:pb-5">
           <div className="results-count mb-3">
             {loading && items.length === 0 ? (
@@ -319,7 +323,7 @@ export function ListingsPage() {
         </div>
       )}
 
-      {totalPages > 1 && items.length > 0 && (
+      {!error && totalPages > 1 && items.length > 0 && (
         <div className="max-w-[1280px] mx-auto px-4 sm:px-8 pt-2 pb-6 flex items-center justify-center gap-4 text-xs sm:text-sm">
           <button
             type="button"

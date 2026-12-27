@@ -1,3 +1,4 @@
+import { dailyReset } from './availability';
 import { handleD1Api, handleD1Sync, type D1Database } from './d1Api';
 
 interface ExecutionContext {
@@ -17,6 +18,7 @@ interface Env {
   TURNSTILE_HOSTNAMES: string;
   TURNSTILE_ACTION?: string;
   CACHE_TTL_SECONDS?: string;
+  MAINTENANCE?: string;
 }
 
 const COOKIE_NAME = '__Host-landgis';
@@ -67,12 +69,12 @@ const apiHourBuckets = new Map<string, { start: number; count: number }>();
 const detailHourBuckets = new Map<string, { start: number; count: number }>();
 const textEncoder = new TextEncoder();
 
-function allowBucket(
+function retryInSeconds(
   map: Map<string, { start: number; count: number }>,
   key: string,
   windowMs: number,
   limit: number
-): boolean {
+): number {
   const now = Date.now();
   const k = key || 'unknown';
   if (map.size > 5000) {
@@ -83,14 +85,16 @@ function allowBucket(
   const existing = map.get(k);
   if (!existing || now - existing.start >= windowMs) {
     map.set(k, { start: now, count: 1 });
-    return true;
+    return 0;
   }
   existing.count += 1;
-  return existing.count <= limit;
+  return existing.count > limit ? Math.ceil((windowMs - (now - existing.start)) / 1000) : 0;
 }
 
-function allowSessionAttempt(clientIp: string): boolean {
-  return allowBucket(sessionBuckets, clientIp, SESSION_RATE_WINDOW_MS, SESSION_RATE_LIMIT);
+function rateLimited(seconds: number) {
+  return jsonResponse({ code: 'RATE_LIMITED', error: 'Too many requests' }, 429, {
+    'Retry-After': String(seconds),
+  });
 }
 
 function withAssetHeaders(resp: Response, pathname: string): Response {
@@ -228,9 +232,8 @@ async function handleSession(request: Request, env: Env): Promise<Response> {
   }
 
   const clientIp = request.headers.get('X-Land-Client-IP') || '';
-  if (!allowSessionAttempt(clientIp)) {
-    return jsonResponse({ error: 'Too many requests' }, 429, { 'Retry-After': '60' });
-  }
+  const wait = retryInSeconds(sessionBuckets, clientIp, SESSION_RATE_WINDOW_MS, SESSION_RATE_LIMIT);
+  if (wait) return rateLimited(wait);
 
   let body: { 'cf-turnstile-response'?: unknown };
   try {
@@ -254,7 +257,7 @@ async function handleSession(request: Request, env: Env): Promise<Response> {
     token.length > 2048 ||
     expectedHostnames.size === 0
   ) {
-    return jsonResponse({ error: 'Forbidden' }, 403);
+    return jsonResponse({ code: 'VERIFICATION_FAILED', error: 'Forbidden' }, 403);
   }
 
   let verifyResult: { success?: boolean; action?: string; hostname?: string };
@@ -281,7 +284,7 @@ async function handleSession(request: Request, env: Env): Promise<Response> {
       hostname?: string;
     };
   } catch {
-    return jsonResponse({ error: 'Forbidden' }, 403);
+    return jsonResponse({ code: 'UNAVAILABLE' }, 503);
   }
 
   if (
@@ -290,7 +293,7 @@ async function handleSession(request: Request, env: Env): Promise<Response> {
     !verifyResult.hostname ||
     !expectedHostnames.has(verifyResult.hostname)
   ) {
-    return jsonResponse({ error: 'Forbidden' }, 403);
+    return jsonResponse({ code: 'VERIFICATION_FAILED', error: 'Forbidden' }, 403);
   }
 
   const userAgent = request.headers.get('User-Agent') || '';
@@ -399,13 +402,17 @@ async function handleApiProxy(
     !cookieToken ||
     !(await verifySessionToken(env.SESSION_SIGNING_KEY, cookieToken, clientIp, userAgent))
   ) {
-    return jsonResponse({ error: 'Session required' }, 401);
+    return jsonResponse({ code: 'SESSION_EXPIRED', error: 'Session required' }, 401);
+  }
+
+  if (env.MAINTENANCE === 'true') {
+    return jsonResponse({ code: 'MAINTENANCE' }, 503);
   }
 
   // 4. Allowlist, clamp size/page, and sort query params to prevent cache-busting & catalog dumps
   const { qs, error: paramError } = filterAllowedParams(url.searchParams);
   if (paramError) {
-    return jsonResponse({ error: paramError }, 400);
+    return jsonResponse({ code: 'INVALID_SEARCH', error: paramError }, 400);
   }
   const cleanPathAndQuery = `${rawPath}${qs ? `?${qs}` : ''}`;
   const isCacheableGet = request.method === 'GET';
@@ -434,13 +441,11 @@ async function handleApiProxy(
   }
 
   // 5. Per-IP anti-scraping quotas (hourly API + detail-view quota)
-  if (!allowBucket(apiHourBuckets, clientIp, API_HOUR_WINDOW_MS, API_HOUR_LIMIT)) {
-    return jsonResponse({ error: 'Hourly request limit exceeded' }, 429, { 'Retry-After': '300' });
-  }
+  const wait = retryInSeconds(apiHourBuckets, clientIp, API_HOUR_WINDOW_MS, API_HOUR_LIMIT);
+  if (wait) return rateLimited(wait);
   if (/^\/api\/listings\/\d+$/.test(rawPath)) {
-    if (!allowBucket(detailHourBuckets, clientIp, API_HOUR_WINDOW_MS, DETAIL_HOUR_LIMIT)) {
-      return jsonResponse({ error: 'Detail view limit exceeded' }, 429, { 'Retry-After': '300' });
-    }
+    const detailWait = retryInSeconds(detailHourBuckets, clientIp, API_HOUR_WINDOW_MS, DETAIL_HOUR_LIMIT);
+    if (detailWait) return rateLimited(detailWait);
   }
 
   // 6. Query Cloudflare D1 directly at the edge
@@ -450,7 +455,11 @@ async function handleApiProxy(
     result = await handleD1Api(rawPath, cleanParams, env.DB);
   } catch (err) {
     console.error('D1 API error', rawPath, err);
-    return jsonResponse({ error: 'Internal server error' }, 500);
+    const reset = dailyReset(err);
+    if (reset) {
+      return jsonResponse({ code: 'DAILY_CAPACITY' }, 503, { 'Retry-After': new Date(reset).toUTCString() });
+    }
+    return jsonResponse({ code: 'UNAVAILABLE', error: 'Internal server error' }, 500);
   }
 
   const bodyStr = request.method === 'HEAD' ? null : JSON.stringify(result.body);

@@ -1,3 +1,4 @@
+import { timedFetch, responseFailure } from './failures';
 import type {
   CurrencyFilter,
   ExchangeRates,
@@ -54,14 +55,14 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
   if (!headers.has('X-Requested-With')) {
     headers.set('X-Requested-With', 'land-gis-web');
   }
-  const resp = await fetch(`${API_BASE}${path}`, {
+  const resp = await timedFetch(`${API_BASE}${path}`, {
     ...init,
     credentials: 'same-origin',
     headers,
   });
   if (resp.status === 401 && IS_TURNSTILE_ENABLED) {
     await ensureSession(true);
-    return fetch(`${API_BASE}${path}`, {
+    return timedFetch(`${API_BASE}${path}`, {
       ...init,
       credentials: 'same-origin',
       headers,
@@ -81,7 +82,7 @@ async function getJson<T>(path: string, signal?: AbortSignal, ttlMs = 30_000): P
   const req = (async () => {
     const res = await apiFetch(path, { signal });
     if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
+      throw await responseFailure(res, /^\/api\/listings\/\d+$/.test(path));
     }
     const data = (await res.json()) as T;
     if (ttlMs > 0) writeCache(path, data, ttlMs);
@@ -90,7 +91,8 @@ async function getJson<T>(path: string, signal?: AbortSignal, ttlMs = 30_000): P
 
   if (!signal) {
     inflightRequests.set(path, req);
-    req.finally(() => inflightRequests.delete(path));
+    const clear = () => inflightRequests.delete(path);
+    req.then(clear, clear);
   }
   return req;
 }

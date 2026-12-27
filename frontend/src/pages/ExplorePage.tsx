@@ -1,3 +1,5 @@
+import { ErrorState } from '../components/ErrorState';
+import { Failure, asFailure } from '../failures';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PageLink, usePageNavigate } from '../navigation';
 import { fetchListings, fetchMapBounds } from '../api';
@@ -33,10 +35,13 @@ interface SelectedPeek {
 }
 
 export function ExplorePage() {
-  const { filters, resetFilters, activeFilterCount, setPrevBrowsePath, rates } = useFilters();
+  const { filters, resetFilters, setFiltersOpen, activeFilterCount, setPrevBrowsePath, rates } = useFilters();
   const { saved, isSaved, toggleSave } = useSavedStore();
   const navigate = usePageNavigate();
 
+  const [boundsError, setBoundsError] = useState<Failure | null>(null);
+  const [boundsAttempt, setBoundsAttempt] = useState(0);
+  const [mapUnavailable, setMapUnavailable] = useState(false);
   const [mapOnly, setMapOnly] = useState(false);
   const [mobileView, setMobileView] = useState<'map' | 'list'>('map');
   const [mapBase, setMapBase] = useState<'vector' | 'ortho'>('vector');
@@ -53,9 +58,11 @@ export function ExplorePage() {
   const [page, setPage] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
-  const [appendFailed, setAppendFailed] = useState(false);
+  const [appendFailed, setAppendFailed] = useState<Failure | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => setAttempt(n => n + 1);
+  const [error, setError] = useState<Failure | null>(null);
   const [previewId, setPreviewId] = useState<number | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [mapPeek, setMapPeek] = useState<SelectedPeek | null>(null);
@@ -66,9 +73,9 @@ export function ExplorePage() {
   const savedIds = useMemo(() => saved.map((s) => s.id), [saved]);
   const savedKey = filters.savedOnly ? savedIds.join(',') : '';
 
-  const boundsKey = mapBounds
-    ? `${mapBounds.minLon.toFixed(4)},${mapBounds.minLat.toFixed(4)},${mapBounds.maxLon.toFixed(4)},${mapBounds.maxLat.toFixed(4)}`
-    : '';
+  // Wait for the first viewport unless the map failed. In that case the list
+  // can still show matching plots across Moldova.
+  const canLoadList = Boolean(mapBounds) || mapUnavailable;
 
   const handleBoundsChange = useCallback((next: MapBounds) => {
     setMapBounds((prev) => {
@@ -125,7 +132,8 @@ export function ExplorePage() {
       Boolean(filters.commune.trim()) ||
       filters.terrainTypes.length > 0 ||
       filters.savedOnly;
-    if (!hasPlaceIntent) return;
+    setBoundsError(null);
+    if (!hasPlaceIntent || mapUnavailable) return;
 
     const ctrl = new AbortController();
     const timer = window.setTimeout(() => {
@@ -152,20 +160,20 @@ export function ExplorePage() {
             seq: seqRef.current,
           });
         })
-        .catch(() => {});
+        .catch((error) => { if (!ctrl.signal.aborted) setBoundsError(asFailure(error)); });
     }, 320);
     return () => {
       window.clearTimeout(timer);
       ctrl.abort();
     };
-  }, [placeIntentKey]);
+  }, [placeIntentKey, boundsAttempt, mapUnavailable]);
 
   useEffect(() => {
-    if (!mapBounds) return;
+    if (!canLoadList) return;
     const ctrl = new AbortController();
     setLoading(true);
     setError(null);
-    setAppendFailed(false);
+    setAppendFailed(null);
     listRef.current?.scrollTo(0, 0);
     fetchListings(filters, {
       page: 0,
@@ -180,30 +188,30 @@ export function ExplorePage() {
         setTotal(res.total);
         setPage(0);
         const firstMapped = res.items.find((x) => x.lat != null && x.lon != null) ?? null;
-        if (firstMapped) {
+        if (firstMapped && mapBounds) {
           setSelectedId((cur) => cur ?? firstMapped.id);
         }
       })
       .catch((e: Error) => {
         if (ctrl.signal.aborted) return;
-        setError(e.message);
+        setError(asFailure(e));
       })
       .finally(() => {
         if (!ctrl.signal.aborted) setLoading(false);
       });
     return () => ctrl.abort();
-  }, [filters, savedKey, boundsKey]);
+  }, [filters, savedKey, mapBounds, canLoadList, attempt]);
 
   useEffect(() => {
     setClusterStack([]);
     setClusterIdx(0);
   }, [filters, savedKey]);
 
-  const hasNextPage = !loading && !error && (page + 1) * pageSize < total;
+  const hasNextPage = canLoadList && !loading && !error && (page + 1) * pageSize < total;
   useEffect(() => {
     const root = listRef.current;
     const end = endRef.current;
-    if (!mapBounds || !root || !end || !hasNextPage || appendFailed) return;
+    if (!root || !end || !hasNextPage || appendFailed) return;
     const ctrl = new AbortController();
     const nextPage = page + 1;
     // Observe once per page inside the results pane, including mobile List.
@@ -222,8 +230,8 @@ export function ExplorePage() {
           setPage(nextPage);
           setTotal(res.total);
         })
-        .catch(() => {
-          if (!ctrl.signal.aborted) setAppendFailed(true);
+        .catch((e) => {
+          if (!ctrl.signal.aborted) setAppendFailed(asFailure(e));
         });
     }, { root, rootMargin: '0px 0px 320px' });
     observer.observe(end);
@@ -231,7 +239,7 @@ export function ExplorePage() {
       observer.disconnect();
       ctrl.abort();
     };
-  }, [filters, savedKey, boundsKey, page, hasNextPage, appendFailed, mobileView, mapOnly]);
+  }, [filters, savedKey, mapBounds, page, hasNextPage, appendFailed, mobileView, mapOnly]);
 
   const selectedFromList = items.find((p) => p.id === selectedId) ?? null;
   const activePeek: SelectedPeek | null =
@@ -287,7 +295,7 @@ export function ExplorePage() {
   };
 
   const handleSelectCard = (p: ListingSummary) => {
-    if (p.lat != null && p.lon != null) {
+    if (!mapUnavailable && mapBounds && p.lat != null && p.lon != null) {
       setClusterStack([]);
       setClusterIdx(0);
       setSelectedId(p.id);
@@ -329,6 +337,10 @@ export function ExplorePage() {
         onJumpToBounds={jumpToBounds}
       />
 
+      {boundsError && !error && (
+        <ErrorState variant="notice" failure={boundsError} context="Couldn’t center the map on your search."
+          retry={() => setBoundsAttempt(n => n + 1)} adjustFilters={() => setFiltersOpen(true)} />
+      )}
       <div className="grid flex-1 min-h-[min(310px,65dvh)] grid-rows-1 grid-cols-1 lg:grid-cols-12">
         {(!mapOnly || mobileView === 'list') && (
           <div
@@ -337,40 +349,41 @@ export function ExplorePage() {
               mobileView === 'list' ? 'block' : 'hidden'
             } ${mapOnly ? 'lg:hidden' : 'lg:block'} lg:col-span-5 overflow-y-auto px-2 pt-3 pb-4 sm:px-4`}
           >
-            <div className="results-count px-1 mb-3">
-              {!mapBounds || (loading && items.length === 0) ? (
-                <span className="shimmer inline-block h-4 w-36 rounded-full" role="status" aria-label="Loading listings" />
-              ) : (
-                <span>
-                  {`${total.toLocaleString('en-US').replace(/,/g, ' ')} ${
-                    total === 1 ? 'listing' : 'listings'
-                  } in view`}
-                </span>
-              )}
-              {loading && items.length > 0 && (
-                <span className="spinner" role="status" aria-label="Updating listings" />
-              )}
-            </div>
-
-            {error && (
-              <div className="rounded-xl bg-[var(--bg-danger-soft)] border border-[var(--border-danger)] p-4 text-xs text-[var(--text-danger-deep)]">
-                Could not load listings ({error}).
+            {!error && (
+              <div className="results-count px-1 mb-3">
+                {!items.length && (!canLoadList || loading) ? (
+                  <span className="shimmer inline-block h-4 w-36 rounded-full" role="status" aria-label="Loading listings" />
+                ) : (
+                  <span>
+                    {`${total.toLocaleString('en-US').replace(/,/g, ' ')} ${
+                      total === 1 ? 'listing' : 'listings'
+                    }${mapBounds ? ' in view' : ' across Moldova'}`}
+                  </span>
+                )}
+                {loading && items.length > 0 && (
+                  <span className="spinner" role="status" aria-label="Updating listings" />
+                )}
               </div>
             )}
 
-            {mapBounds && !loading && items.length === 0 && !error && (
+            {error && (
+              <ErrorState failure={error} retry={retry} adjustFilters={() => setFiltersOpen(true)} variant={items.length ? 'notice' : 'panel'}
+                context={items.length ? 'Showing previous results.' : undefined} />
+            )}
+
+            {canLoadList && !loading && items.length === 0 && !error && (
               <div className="py-10 text-center space-y-3">
                 <div className="text-sm font-semibold text-[var(--text-primary)]">
-                  No plots in view
+                  {mapBounds ? 'No plots in view' : 'No matching listings'}
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2">
-                  <button
+                  {mapBounds && !mapUnavailable && <button
                     type="button"
                     onClick={() => setZoom(Math.max(8, mapZoom - 2))}
                     className="px-4 py-2 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] text-[var(--text-primary)] text-xs font-semibold cursor-pointer"
                   >
                     Zoom out
-                  </button>
+                  </button>}
                   {activeFilterCount > 0 && (
                     <button
                       type="button"
@@ -384,7 +397,7 @@ export function ExplorePage() {
               </div>
             )}
 
-            {(!mapBounds || loading) && items.length === 0 && !error && (
+            {(!canLoadList || loading) && items.length === 0 && !error && (
               <div aria-hidden="true" className="space-y-2">
                 {Array.from({ length: 6 }, (_, i) => (
                   <div key={i} className="explore-row pointer-events-none">
@@ -485,9 +498,8 @@ export function ExplorePage() {
             })}
 
             {hasNextPage && (appendFailed ? (
-              <button type="button" onClick={() => setAppendFailed(false)} className="w-full py-3 text-sm underline cursor-pointer">
-                Retry loading listings
-              </button>
+              <ErrorState failure={appendFailed} variant="notice"
+                retry={() => setAppendFailed(null)} adjustFilters={() => setFiltersOpen(true)} />
             ) : (
               <div ref={endRef} className="h-1" aria-hidden="true" />
             ))}
@@ -514,6 +526,7 @@ export function ExplorePage() {
             onZoomChange={setMapZoom}
             onBoundsChange={handleBoundsChange}
             onAttributionHeight={setAttributionHeight}
+            onMapUnavailable={setMapUnavailable}
             onEmptyChange={setMapEmpty}
             className="w-full h-full"
           />

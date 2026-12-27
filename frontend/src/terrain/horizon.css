@@ -32,7 +32,7 @@
   background:linear-gradient(var(--sky-base) var(--nav-height),transparent);
 }
 .skyline section { pointer-events:none; }
-.skyline section :is(.pill-shadow, [role="listbox"], a, h1) { pointer-events:auto; }
+.skyline section :is(.pill-shadow, [role="listbox"], .failure-notice, a, h1) { pointer-events:auto; }
 .skyline .col-span-6 {
   grid-column: 1 / span 6;
   margin-left:clamp(0px,3.5vw,60px);

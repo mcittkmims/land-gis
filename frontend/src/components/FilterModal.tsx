@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchListings } from '../api';
+import { asFailure, type Failure } from '../failures';
+import { ErrorState } from './ErrorState';
 import { KindDot } from './BrandLogo';
 import { useFilters } from '../filterContext';
 import {
@@ -192,10 +194,12 @@ const KIND_OPTIONS: { key: LocationKind; label: string }[] = [
 ];
 
 export function FilterModal() {
-  const { filters, setFilters, resetFilters, filtersOpen, setFiltersOpen, rates, facets } =
+  const { filters, setFilters, resetFilters, filtersOpen, setFiltersOpen, rates, facets, facetsError, retryFacets } =
     useFilters();
   const { saved } = useSavedStore();
   const [matchCount, setMatchCount] = useState<number | null>(null);
+  const [countError, setCountError] = useState<Failure | null>(null);
+  const [countAttempt, setCountAttempt] = useState(0);
 
   const priceError = validateRange(filters.minPrice, filters.maxPrice, 'price');
   const areaError = validateRange(filters.minArea, filters.maxArea, 'area');
@@ -211,11 +215,9 @@ export function FilterModal() {
   }, [filtersOpen, setFiltersOpen]);
 
   useEffect(() => {
-    if (!filtersOpen) return;
-    if (hasError) {
-      setMatchCount(null);
-      return;
-    }
+    setMatchCount(null);
+    setCountError(null);
+    if (!filtersOpen || hasError) return;
     const ctrl = new AbortController();
     const timer = window.setTimeout(() => {
       fetchListings(filters, {
@@ -224,14 +226,14 @@ export function FilterModal() {
         savedIds: saved.map((s) => s.id),
         signal: ctrl.signal,
       })
-        .then((res) => setMatchCount(res.total))
-        .catch(() => {});
+        .then(res => { if (!ctrl.signal.aborted) setMatchCount(res.total); })
+        .catch(e => { if (!ctrl.signal.aborted) setCountError(asFailure(e)); });
     }, 180);
     return () => {
       window.clearTimeout(timer);
       ctrl.abort();
     };
-  }, [filtersOpen, filters, saved, hasError]);
+  }, [filtersOpen, filters, saved, hasError, countAttempt]);
 
   const districtOptions = useMemo<SelectOption[]>(
     () =>
@@ -391,7 +393,10 @@ export function FilterModal() {
         </div>
 
         <div className="thin-scrollbar p-5 overflow-y-auto overscroll-contain space-y-5">
-          <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {facetsError ? (
+            <ErrorState variant="notice" failure={facetsError} context="Location filters are unavailable."
+              retry={retryFacets} />
+          ) : <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <FilterSelect
               label="District"
               value={filters.district}
@@ -408,7 +413,7 @@ export function FilterModal() {
               searchable
               onChange={(next) => setFilters((cur) => ({ ...cur, commune: next }))}
             />
-          </section>
+          </section>}
 
           <section className="space-y-2.5 pt-4 border-t border-[var(--border-subtle)]">
             <h3 className="text-xs font-semibold text-[var(--text-secondary)]">Land use</h3>
@@ -647,6 +652,10 @@ export function FilterModal() {
           </section>
         </div>
 
+        {countError && !facetsError && (
+          <ErrorState variant="notice" failure={countError} context="Couldn’t count matching plots."
+            retry={() => setCountAttempt(n => n + 1)} />
+        )}
         <div className="px-5 py-3.5 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3">
           <button
             type="button"

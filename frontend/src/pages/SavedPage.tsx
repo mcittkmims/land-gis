@@ -1,3 +1,5 @@
+import { ErrorState } from '../components/ErrorState';
+import { Failure, asFailure } from '../failures';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { PageLink, usePageNavigate } from '../navigation';
@@ -29,6 +31,9 @@ export function SavedPage() {
   const { filters, setFilters, setPrevBrowsePath, rates } = useFilters();
   const { saved, removeSaved, updateNote, clearAll } = useSavedStore();
 
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => setAttempt(n => n + 1);
+  const [error, setError] = useState<Failure | null>(null);
   const [records, setRecords] = useState<ListingSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [excludedIds, setExcludedIds] = useState<number[]>([]);
@@ -63,6 +68,7 @@ export function SavedPage() {
   const savedIdsKey = useMemo(() => saved.map((s) => s.id).join(','), [saved]);
 
   useEffect(() => {
+    setError(null);
     if (saved.length === 0) {
       setRecords([]);
       setExcludedIds([]);
@@ -75,13 +81,13 @@ export function SavedPage() {
       ctrl.signal,
       filters.currency
     )
-      .then((res) => setRecords(res.items))
-      .catch(() => {})
+      .then((res) => { if (!ctrl.signal.aborted) setRecords(res.items); })
+      .catch((e) => { if (!ctrl.signal.aborted) setError(asFailure(e)); })
       .finally(() => {
         if (!ctrl.signal.aborted) setLoading(false);
       });
     return () => ctrl.abort();
-  }, [savedIdsKey, filters.currency]);
+  }, [savedIdsKey, filters.currency, attempt]);
 
   const items = useMemo(() => {
     const byId = new Map(records.map((r) => [r.id, r]));
@@ -152,6 +158,8 @@ export function SavedPage() {
     );
   }
 
+  if (error && !items.length) return <ErrorState failure={error} retry={retry} />;
+
   const skeletonCount = Math.min(saved.length, 6);
 
   return (
@@ -202,6 +210,7 @@ export function SavedPage() {
           </button>
         </div>
 
+        {error && <ErrorState failure={error} retry={retry} variant="notice" context="Showing previously loaded plots." />}
         {loading && items.length === 0 ? (
           mode === 'compare' ? (
             <div

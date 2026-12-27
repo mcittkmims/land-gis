@@ -1,0 +1,113 @@
+.failure {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  color: light-dark(#0b2039, #f5f8ff);
+  text-wrap: balance;
+  padding: 24px 16px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+/* Leave a little more room below the actions. The spacers collapse in short panels. */
+:is(.failure-page, .failure-panel)::before { content: ""; flex: 4; }
+:is(.failure-page, .failure-panel)::after { content: ""; flex: 6; }
+.failure-page { container-type: inline-size; min-height: calc(100dvh - var(--nav-height)); }
+.listings-failure {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - var(--nav-height));
+}
+.listings-failure .failure-page { flex: 1 0 auto; min-height: auto; }
+.failure :is(h1,h2) { font-weight: 700; font-size: clamp(26px, 3.5cqw, 40px); letter-spacing: -.038em; line-height: 1.14; }
+.failure p { margin: 10px auto 0; color: light-dark(#40566d,#bccde5); max-width: 46ch; }
+.failure-actions { display: flex; margin-top: 24px; gap: 8px 22px; align-items: center; justify-content: center; flex-wrap: wrap; }
+.failure-actions > * { color-scheme: inherit; display: inline-flex; min-height: 44px; align-items: center; font-size: 14px; font-weight: 600; }
+.failure-actions a:not(.action-gold):hover { text-decoration: underline; }
+.failure-actions .action-gold:disabled { opacity: 1; background: light-dark(#d9e4eb,#304464); color: inherit; font-variant-numeric: tabular-nums; }
+.failure-actions > :focus-visible { outline: 3px solid light-dark(#1d63dc,#85b4ff); outline-offset: 4px; }
+.failure-panel { min-height: 100%; align-self: stretch; padding: 16px; font-size: 14px; }
+.failure-panel::before { flex: 4.5; }
+.failure-panel h2 { font-size: 22px; }
+.failure-panel p { max-width: 32ch; margin-top: 7px; }
+.failure-panel .failure-actions { margin-top: 18px; }
+.failure-notice {
+  color-scheme: dark;
+  background: #102741;
+  box-shadow: 0 5px 16px #08182724;
+  border-radius: 14px;
+  text-align: left;
+  padding: 8px 12px 8px 16px;
+  flex-flow: row wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  margin: 8px auto;
+  width: fit-content;
+  max-width: min(100%, 680px);
+}
+.failure-notice h2 { font-size: 14px; letter-spacing: 0; line-height: 1.4; }
+.failure-notice p { font-size: 13px; margin: 2px 0 0; }
+.failure-notice .failure-actions { margin: 0; }
+.failure.failure-notice .action-gold, .failure.failure-notice .action-gold:disabled {
+  background: transparent;
+  box-shadow: none;
+  color: #ffd276;
+  padding: 5px;
+}
+.failure-notice .action-gold:enabled:hover { text-decoration: underline; }
+.error-landscape {
+  width: min(100%, 520px, 86vh);
+  height: auto;
+  margin-bottom: 6px;
+  /* Keep the illustrations in sync with both the site and the local theme preview. */
+  --ink: light-dark(#0f2138, #08152a);
+  --navy: light-dark(#203d60, #1d3657);
+  --wire: light-dark(#25486d, #b1d3fa);
+  --slate: light-dark(#6280a0, #526f91);
+  --metal: light-dark(#84a3c1, #9cb9d7);
+  --edge: light-dark(#b5c9dd, #6988ad);
+  --paper: light-dark(#fffdf9, #dbe9f9);
+  --shade: light-dark(#12325122, #03102345);
+  --blue: light-dark(#1d63dc, #478cf0);
+  --blue-deep: light-dark(#154eb5, #235ba9);
+  --frame: light-dark(#345880, #5078a8);
+  --gold: light-dark(#fdbb30, #ffca57);
+  --gold-shadow: light-dark(#d99725, #ca922e);
+  --gold-light: #ffe7a4;
+  --warning: light-dark(#d35a4f, #f18072);
+  --warning-ink: light-dark(#ad423c, #973b39);
+  --glass-sky: light-dark(#99c8ed, #5488be);
+  --glint: light-dark(#dcf3ff, #a2c8ed);
+  --window: light-dark(#2e5277, #ffda81);
+  --haze: light-dark(#c5dfee, #5c7ba1);
+  --grass: light-dark(#95bc91, #467b78);
+  --leaf: light-dark(#508975, #2b515f);
+  --water: light-dark(#6ab8d4, #346993);
+  --straw: light-dark(#f4d585, #ae9258);
+}
+.error-landscape .illustration-shadow {
+  fill: light-dark(#12325126, #02091970);
+  filter: blur(8px);
+}
+.failure-panel .error-landscape { width: min(95%, 300px); }
+.error-landscape .sand-top { transform-origin: 0 110px; transform: scaleY(0); }
+.error-landscape .sand-grain { opacity: 0; }
+@keyframes empty-hourglass { from { transform: scaleY(1); } to { transform: scaleY(0); } }
+@keyframes drop-grain {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 1; transform: translateY(46px); }
+}
+@keyframes collect-sand { from { transform: translateY(14px); } to { transform: translateY(0); } }
+@media (prefers-reduced-motion: no-preference) {
+  .error-landscape .sand-top { animation: empty-hourglass 1.68s cubic-bezier(.5,.25,.9,.5); }
+  .error-landscape .sand-grain { animation: drop-grain 430ms ease-in; }
+  .error-landscape .sand-pile { animation: collect-sand 1.6s linear 400ms backwards; }
+}
+.map-startup-failure {
+  position: absolute;
+  inset: 0;
+  z-index: 11;
+  overflow: auto;
+  background: var(--bg-thumb);
+}
+.map-startup-failure .error-landscape { width: min(85%, 280px); }

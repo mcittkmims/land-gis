@@ -1,8 +1,8 @@
 import '../terrain/horizon.css';
 import { useEffect, useRef, useState } from 'react';
-import { SearchSuggestions } from '../components/SearchSuggestions';
+import { SearchSuggestions, useSearchSuggestions } from '../components/SearchSuggestions';
 import { PageLink, usePageNavigate } from '../navigation';
-import { fetchHealth, fetchSuggestions } from '../api';
+import { fetchHealth } from '../api';
 import { useFilters } from '../filterContext';
 import { areaSummary, parseNumericInput, sanitizeDecimalInput, validateRange } from '../format';
 import type { AreaUnit, CurrencyFilter, SuggestionItem } from '../types';
@@ -22,9 +22,9 @@ export function HomePage() {
   const [areaOpen, setAreaOpen] = useState(false);
   const [currencyOpen, setCurrencyOpen] = useState(false);
   const [acOpen, setAcOpen] = useState(false);
-  const [acItems, setAcItems] = useState<SuggestionItem[]>([]);
+  const suggestions = useSearchSuggestions(filters.q, acOpen);
+  const { items: acItems } = suggestions;
   const [acIndex, setAcIndex] = useState(-1);
-  const blurTimer = useRef<number | null>(null);
   const areaError = validateRange(filters.minArea, filters.maxArea, 'area');
 
   useEffect(() => {
@@ -37,20 +37,6 @@ export function HomePage() {
       .catch(() => {});
     return () => ctrl.abort();
   }, [setPrevBrowsePath]);
-
-  useEffect(() => {
-    if (!acOpen) return;
-    const ctrl = new AbortController();
-    const timer = window.setTimeout(() => {
-      fetchSuggestions(filters.q, ctrl.signal)
-        .then(setAcItems)
-        .catch(() => {});
-    }, 180);
-    return () => {
-      window.clearTimeout(timer);
-      ctrl.abort();
-    };
-  }, [acOpen, filters.q]);
 
   const switchUnit = (nextUnit: AreaUnit) => {
     if (nextUnit === filters.areaUnit) return;
@@ -131,6 +117,7 @@ export function HomePage() {
       e.preventDefault();
       setAcIndex((i) => Math.max(-1, i - 1));
     } else if (e.key === 'Escape') {
+      if (acOpen) e.preventDefault();
       setAcOpen(false);
       setAcIndex(-1);
     } else if (e.key === 'Enter') {
@@ -256,7 +243,12 @@ export function HomePage() {
             in <span>Moldova</span>
           </h1>
 
-          <div className="mt-7 relative">
+          <div
+            className="mt-7 relative"
+            onBlur={e => {
+              if (!e.currentTarget.contains(e.relatedTarget)) setAcOpen(false);
+            }}
+          >
             <form
               role="search"
               autoComplete="off"
@@ -298,12 +290,9 @@ export function HomePage() {
                   setAcOpen(true);
                   setAcIndex(-1);
                 }}
-                onFocus={() => {
-                  if (blurTimer.current) window.clearTimeout(blurTimer.current);
+                onFocus={(e) => {
+                  suggestions.input.current = e.currentTarget;
                   setAcOpen(true);
-                }}
-                onBlur={() => {
-                  blurTimer.current = window.setTimeout(() => setAcOpen(false), 140);
                 }}
                 onKeyDown={handleQueryKeyDown}
                 aria-label="Search plots by locality or parcel"
@@ -317,7 +306,7 @@ export function HomePage() {
                 Search
               </button>
             </form>
-            {acOpen && <SearchSuggestions items={acItems} activeIndex={acIndex} onPick={pickSuggestion} />}
+            {acOpen && <SearchSuggestions {...suggestions} activeIndex={acIndex} onPick={pickSuggestion} />}
           </div>
 
           <div className={`mt-2.5 text-sm transition-opacity duration-150 ${acOpen && acItems.length > 0 ? 'opacity-0 pointer-events-none' : ''}`}>
@@ -344,7 +333,12 @@ export function HomePage() {
               in <span>Moldova</span>
             </h1>
 
-            <div className="max-w-2xl mx-auto relative">
+            <div
+              className="max-w-2xl mx-auto relative"
+              onBlur={e => {
+                if (!e.currentTarget.contains(e.relatedTarget)) setAcOpen(false);
+              }}
+            >
               <form
                 role="search"
                 autoComplete="off"
@@ -387,14 +381,11 @@ export function HomePage() {
                       setAcOpen(true);
                       setAcIndex(-1);
                     }}
-                    onFocus={() => {
-                      if (blurTimer.current) window.clearTimeout(blurTimer.current);
+                    onFocus={(e) => {
+                      suggestions.input.current = e.currentTarget;
                       setAcOpen(true);
                       setAreaOpen(false);
                       setCurrencyOpen(false);
-                    }}
-                    onBlur={() => {
-                      blurTimer.current = window.setTimeout(() => setAcOpen(false), 140);
                     }}
                     onKeyDown={handleQueryKeyDown}
                     aria-label="Search plots by locality or parcel"
@@ -523,7 +514,7 @@ export function HomePage() {
                 </button>
               </form>
 
-              {acOpen && <SearchSuggestions items={acItems} activeIndex={acIndex} onPick={pickSuggestion} />}
+              {acOpen && <SearchSuggestions {...suggestions} activeIndex={acIndex} onPick={pickSuggestion} />}
             </div>
 
             <div className={`flex flex-wrap items-center justify-center text-sm transition-opacity duration-150 ${acOpen && acItems.length > 0 ? 'opacity-0 pointer-events-none' : ''}`}>

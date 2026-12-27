@@ -1,3 +1,5 @@
+import { ErrorState } from '../components/ErrorState';
+import { Failure, asFailure } from '../failures';
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { PageLink, usePageNavigate } from '../navigation';
@@ -40,14 +42,16 @@ export function PlotDetailPage() {
 
   const [detail, setDetail] = useState<ListingDetail | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => setAttempt(n => n + 1);
+  const [error, setError] = useState<Failure | null>(null);
   const [tab, setTab] = useState<MediaTab>('aerial');
   const [photoIdx, setPhotoIdx] = useState(0);
   const [descExpanded, setDescExpanded] = useState(false);
 
   useEffect(() => {
     if (!Number.isInteger(plotId) || plotId <= 0) {
-      setError('Invalid listing id');
+      setError(new Failure('removed'));
       setLoading(false);
       return;
     }
@@ -58,6 +62,7 @@ export function PlotDetailPage() {
     setDescExpanded(false);
     fetchListingDetail(plotId, ctrl.signal)
       .then((d) => {
+        if (ctrl.signal.aborted) return;
         setDetail(d);
         const photos = parsePhotosJson(d.photos_json);
         const mappable = d.lat != null && d.lon != null;
@@ -65,13 +70,13 @@ export function PlotDetailPage() {
       })
       .catch((e: Error) => {
         if (ctrl.signal.aborted) return;
-        setError(e.message);
+        setError(asFailure(e));
       })
       .finally(() => {
         if (!ctrl.signal.aborted) setLoading(false);
       });
     return () => ctrl.abort();
-  }, [plotId]);
+  }, [plotId, attempt]);
 
   const photos = useMemo(() => parsePhotosJson(detail?.photos_json), [detail?.photos_json]);
   const parcelGeoJsons = useMemo(
@@ -185,19 +190,7 @@ export function PlotDetailPage() {
   }
 
   if (error || !detail) {
-    return (
-      <div className="max-w-[1180px] mx-auto px-4 sm:px-8 pt-6 pb-16 space-y-4">
-        <button
-          type="button"
-          onClick={() => navigate(prevBrowsePath || '/listings')}
-          className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] font-medium cursor-pointer"
-        >
-          ← Back
-        </button>
-        <div className="text-base font-semibold text-[var(--text-primary)]">Listing not found</div>
-        <p className="text-sm text-[var(--text-secondary)]">{error ?? 'This listing is no longer available.'}</p>
-      </div>
-    );
+    return <ErrorState failure={error ?? new Failure('removed')} retry={retry} />;
   }
 
   const savedFlag = isSaved(detail.id);

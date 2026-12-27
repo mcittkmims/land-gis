@@ -1,3 +1,5 @@
+import { ErrorState } from './ErrorState';
+import { asFailure, Failure } from '../failures';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useRef, useState } from 'react';
 import maplibregl, { type GeoJSONSource, type MapLayerMouseEvent } from 'maplibre-gl';
@@ -36,6 +38,7 @@ interface PlotMapProps {
   onSelectCluster?: (features: MapFeature[]) => void;
   onZoomChange?: (zoom: number) => void;
   onBoundsChange?: (bounds: MapBounds) => void;
+  onMapUnavailable?: (failed: boolean) => void;
   onEmptyChange?: (empty: boolean) => void;
   onAttributionHeight?: (height: number) => void;
   // Single plot mode (Plot Detail Aerial & Map tabs)
@@ -74,10 +77,14 @@ export function PlotMap({
   onSelectCluster,
   onZoomChange,
   onBoundsChange,
+  onMapUnavailable,
   onEmptyChange,
   onAttributionHeight,
   singlePlot,
 }: PlotMapProps) {
+  const [startupFailure, setStartupFailure] = useState<Failure | null>(null);
+  const [mapFailure, setMapFailure] = useState<Failure | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const readyRef = useRef(false);
@@ -344,6 +351,7 @@ export function PlotMap({
     )
       .then((res) => {
         if (ctrl.signal.aborted) return;
+        setMapFailure(null);
         const clusterSrc = map.getSource('clusters') as GeoJSONSource | undefined;
         const plotSrc = map.getSource('plots') as GeoJSONSource | undefined;
         const approxPtsSrc = map.getSource('approx-points') as GeoJSONSource | undefined;
@@ -383,8 +391,10 @@ export function PlotMap({
           onEmptyRef.current?.(features.length === 0);
         }
       })
-      .catch(() => {
-        // ignore aborted or transient errors
+      .catch((error) => {
+        if (ctrl.signal.aborted) return;
+        onEmptyRef.current?.(false);
+        setMapFailure(asFailure(error));
       });
   };
 
@@ -402,15 +412,34 @@ export function PlotMap({
     const initialZoom = savedView ? savedView.zoom : singlePlotRef.current ? 15 : 10;
 
     const quality = getQualityProfile(window.matchMedia('(max-width: 767px)').matches);
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: isDark ? OPENFREEMAP_DARK_STYLE : OPENFREEMAP_LIGHT_STYLE,
-      center: initialCenter,
-      zoom: initialZoom,
-      pixelRatio: Math.min(window.devicePixelRatio || 1, quality.mapMaxDpr),
-      fadeDuration: quality.mapFadeMs,
-      attributionControl: { compact: true },
-    });
+    const unavailable = () => {
+      setStartupFailure(new Failure('map'));
+      onMapUnavailable?.(true);
+    };
+    setStartupFailure(null);
+    setMapFailure(null);
+    onMapUnavailable?.(false);
+    let map: maplibregl.Map;
+    try {
+      map = new maplibregl.Map({
+        container: containerRef.current,
+        style: isDark ? OPENFREEMAP_DARK_STYLE : OPENFREEMAP_LIGHT_STYLE,
+        center: initialCenter,
+        zoom: initialZoom,
+        pixelRatio: Math.min(window.devicePixelRatio || 1, quality.mapMaxDpr),
+        fadeDuration: quality.mapFadeMs,
+        attributionControl: { compact: true },
+      });
+    } catch {
+      unavailable();
+      return;
+    }
+    // A stalled style request can prevent MapLibre from ever emitting load.
+    const startupTimer = window.setTimeout(unavailable, 18_000);
+    const onMapError = () => {
+      if (!readyRef.current && !map.getStyle()) unavailable();
+    };
+    map.on('error', onMapError);
 
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-left');
     mapRef.current = map;
@@ -431,6 +460,9 @@ export function PlotMap({
     if (credits && onAttributionHeight) ro.observe(credits);
 
     map.on('load', () => {
+      window.clearTimeout(startupTimer);
+      setStartupFailure(null);
+      onMapUnavailable?.(false);
       readyRef.current = true;
 
       // Keep the base map's label, road and parcel conventions intact.
@@ -838,6 +870,7 @@ export function PlotMap({
     });
 
     return () => {
+      window.clearTimeout(startupTimer);
       ro.disconnect();
       try {
         const c = map.getCenter();
@@ -848,10 +881,11 @@ export function PlotMap({
       readyRef.current = false;
       if (fetchTimerRef.current) window.clearTimeout(fetchTimerRef.current);
       if (abortRef.current) abortRef.current.abort();
+      map.off('error', onMapError);
       map.remove();
       mapRef.current = null;
     };
-  }, [isDark, onAttributionHeight]);
+  }, [isDark, onAttributionHeight, onMapUnavailable, attempt]);
 
   // Switch basemap visibility (OpenFreeMap vector underneath, Esri Ortho overlay on top)
   useEffect(() => {
@@ -934,5 +968,19 @@ export function PlotMap({
     map.easeTo({ zoom: zoomCommand.zoom });
   }, [zoomCommand?.seq]);
 
-  return <div ref={containerRef} className={`${className} bg-[var(--bg-thumb)]`} />;
+  return (
+    <div className={`${className} relative bg-[var(--bg-thumb)]`}>
+      <div ref={containerRef} className="w-full h-full" />
+      {startupFailure ? (
+        <div className="map-startup-failure">
+          <ErrorState failure={startupFailure} variant="panel" retry={() => setAttempt(n => n + 1)} />
+        </div>
+      ) : mapFailure && (
+        <div className="absolute top-14 inset-x-3 z-10">
+          <ErrorState failure={mapFailure} variant="notice" context="Couldn’t update plots on the map."
+            retry={() => { setMapFailure(null); loadExploreData(); }} />
+        </div>
+      )}
+    </div>
+  );
 }
