@@ -118,6 +118,24 @@ def test_marking_yellow_lshape_and_pale_green_fallback() -> None:
     cv2.rectangle(ui_img, (20, 20), (140, 80), (240, 80, 20), -1)  # vivid blue UI button
     # Pale-green translucent fill (BGR -> HSV hue ~60, S ~90, V ~190)
     cv2.rectangle(ui_img, (320, 220), (500, 360), (120, 195, 120), -1)
+
+    # 4. On a cadastre map, teal-green building outlines (hue ~78) must NOT fuse with a
+    #    lime-green parcel highlight (hue ~60) or produce false building candidates.
+    cad = np.full((600, 800, 3), (70, 75, 70), dtype=np.uint8)
+    # Draw thin e-Cadastru yellow parcel grid so is_cadastre_map(cad) is True
+    for x in range(60, 760, 90):
+        cv2.line(cad, (x, 20), (x, 580), (0, 235, 240), 1)
+    for y in range(60, 560, 90):
+        cv2.line(cad, (20, y), (780, y), (0, 235, 240), 1)
+    assert marking.is_cadastre_map(cad)
+    # Lime-green seller selection outline (HSV ~60, 255, 220 -> BGR 0, 220, 0)
+    cv2.rectangle(cad, (240, 200), (420, 380), (0, 220, 0), 3)
+    # Adjacent teal-green e-Cadastru building outline touching right edge (HSV ~78 -> BGR 135, 210, 0)
+    cv2.rectangle(cad, (422, 260), (540, 360), (135, 210, 0), 3)
+    cad_cands = marking.find_markings(cad)
+    green_cands = [c for c in cad_cands if c["colour"] == "green"]
+    assert len(green_cands) == 1, green_cands
+    assert green_cands[0]["poly"].bounds[2] <= 430, green_cands[0]["poly"].bounds
     ucands = marking.find_markings(ui_img)
     colours = {c["colour"] for c in ucands}
     assert "blue" in colours and "pale-green" in colours, ucands

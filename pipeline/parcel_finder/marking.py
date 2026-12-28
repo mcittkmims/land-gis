@@ -24,6 +24,11 @@ COLOURS = {
 # where e-Cadastru's yellow parcel grid is absent.
 YELLOW_NON_MAP = [((20, 38), 150, 170)]
 
+# On e-Cadastru maps, building footprints are drawn in teal-green (hue ~72-85). Narrow green on
+# cadastre maps to lime-green (hue 45-70, matching georef.marked_parcels) so building footprints
+# never fuse with a seller's green parcel selection outline or emit false building candidates.
+GREEN_CAD_MAP = [((45, 70), 130, 130)]
+
 
 import os
 if os.environ.get("PF_COLOURS"):
@@ -115,11 +120,13 @@ def _shapes(m, name, ylw, W, H, weak=False, ymask=None):
     return out
 
 
-def _weak_masks(hsv):
+def _weak_masks(hsv, cad_map=True):
     h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
     for name, specs in COLOURS.items():
         if name == "red":                   # paler red is e-Cadastru's own road / public-land fill
             continue
+        if cad_map and name == "green":
+            specs = GREEN_CAD_MAP
         strong = colour_mask(hsv, specs)
         if strong.sum() < 30:
             continue
@@ -163,7 +170,8 @@ def find_markings(img, max_candidates=6):
     cad_map = is_cadastre_map(img)
     cands = []
     for name, specs in COLOURS.items():
-        m = colour_mask(hsv, specs)
+        eff_specs = GREEN_CAD_MAP if (cad_map and name == "green") else specs
+        m = colour_mask(hsv, eff_specs)
         if m.sum() < 150:
             continue
         cands += _shapes(m, name, ylw, W, H)
@@ -177,7 +185,7 @@ def find_markings(img, max_candidates=6):
     if os.environ.get("PF_WEAK", "1") == "1":
         weak_cands = []
         if cad_map:
-            for name, m in _weak_masks(hsv):
+            for name, m in _weak_masks(hsv, cad_map=True):
                 weak_cands += _shapes(m, name, ylw, W, H, weak=True, ymask=ymask)
         else:
             pale = _pale_green_mask(hsv)
