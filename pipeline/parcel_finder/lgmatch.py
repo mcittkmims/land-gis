@@ -30,7 +30,8 @@ MIN_INLIERS = int(os.environ.get("PF_L_MIN", "60"))
 GOOD = min(250, max(120, KPTS // 6))     # stop searching at this many matched points
 MAX_WINDOWS = int(os.environ.get("PF_L_MAXWIN", "250"))
 _m, _tiles, _wfeat = {}, {}, {}
-_WFEAT_MAX = int(os.environ.get("PF_L_WFEAT_CACHE", "1200"))
+_WFEAT_MAX = int(os.environ.get("PF_L_WFEAT_CACHE", "150"))
+_TILES_MAX = int(os.environ.get("PF_L_TILE_CACHE", "12"))
 PREFETCH = int(os.environ.get("PF_L_PREFETCH", "4"))     # parallel orthophoto downloads (0 = none)
 _pool, _fut = (ThreadPoolExecutor(PREFETCH) if PREFETCH else None), {}
 
@@ -167,7 +168,7 @@ def _tile(layer, lv, i, j):
         f = _fut.pop(k, None)
         t = f.result() if f else _fetch(layer, lv, i, j)
         _tiles[k] = t[0] if t else None
-        if len(_tiles) > 40:
+        if len(_tiles) > _TILES_MAX:
             _tiles.pop(next(iter(_tiles)))
     return _tiles[k]
 
@@ -212,7 +213,9 @@ def _window_feats(cx, cy, half, layer=None):
     key = (layer, round(cx), round(cy), half)
     if key not in _wfeat:
         w = window(cx, cy, half, layer=layer)
-        _wfeat[key] = (w, _feats(w[0])) if w else (None, None)
+        # Keep only window geo metadata (x0, y1, mpp) + extracted keypoints; drop the 768x768 RGB image
+        # immediately so 150-300 cached windows don't waste ~500 MB of system RAM per worker.
+        _wfeat[key] = ((None, w[1], w[2], w[3]), _feats(w[0])) if w else (None, None)
         if len(_wfeat) > _WFEAT_MAX:
             _wfeat.pop(next(iter(_wfeat)))
     return _wfeat[key]
@@ -267,23 +270,28 @@ def locate(img, ad, rots=(0,), halves=None, layer=None):
     best = None
     win_cap = int(os.environ.get("PF_L_FALLBACK_MAXWIN", "16")) if layer == satmatch.LAYER_2026 else MAX_WINDOWS
     P = plan(regions(ad), halves or halves_for(img, ad), max_windows=win_cap)
-    for k, (cx, cy, half) in enumerate(P):
-        for w in P[k:k + 6]:                     # download the next windows' tiles while this one is matched
-            if (layer, round(w[0]), round(w[1]), w[2]) not in _wfeat:
-                _prefetch(_tiles_for(*w, layer=layer)[1])
-        win, tf = _window_feats(cx, cy, half, layer=layer)
-        if win is None:
-            continue
-        for r in rots:
-            n, H = _match(pf[r], tf)
-            pr = _rot(small, r)
-            if H is None or n < MIN_INLIERS or not _sane(H, pr.shape[1], pr.shape[0]):
+    try:
+        for k, (cx, cy, half) in enumerate(P):
+            for w in P[k:k + 6]:                     # download the next windows' tiles while this one is matched
+                if (layer, round(w[0]), round(w[1]), w[2]) not in _wfeat:
+                    _prefetch(_tiles_for(*w, layer=layer)[1])
+            win, tf = _window_feats(cx, cy, half, layer=layer)
+            if win is None:
                 continue
-            if best is None or n > best["inliers"]:
-                Ht = H @ _rot_matrix(r, small.shape[1], small.shape[0]) @ np.diag([s, s, 1.0])   # orig px -> window px
-                best = dict(H=Ht, x0=win[1], y1=win[2], mpp=win[3], inliers=n, rot=r, half=half, layer=layer)
-        if best and best["inliers"] >= GOOD:
-            break
+            for r in rots:
+                n, H = _match(pf[r], tf)
+                pr = _rot(small, r)
+                if H is None or n < MIN_INLIERS or not _sane(H, pr.shape[1], pr.shape[0]):
+                    continue
+                if best is None or n > best["inliers"]:
+                    Ht = H @ _rot_matrix(r, small.shape[1], small.shape[0]) @ np.diag([s, s, 1.0])   # orig px -> window px
+                    best = dict(H=Ht, x0=win[1], y1=win[2], mpp=win[3], inliers=n, rot=r, half=half, layer=layer)
+            if best and best["inliers"] >= GOOD:
+                break
+    finally:
+        # Release completed/stale prefetch futures holding decoded 27 MB orthophoto tile arrays
+        for k in [k for k, f in _fut.items() if f.done()]:
+            del _fut[k]
     return best
 
 
@@ -393,8 +401,12 @@ def photo_answer(img, pl, ad):
 
 
 def _free():
-    if _m and _m["dev"].type == "mps":
+    if not _m:
+        return
+    if _m["dev"].type == "mps":
         _m["torch"].mps.empty_cache()
+    elif _m["dev"].type == "cuda":
+        _m["torch"].cuda.empty_cache()
 
 
 def _locate_safe(img, ad, rots, layer):

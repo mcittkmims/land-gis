@@ -19,6 +19,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import ctypes
+import gc
 import json
 import logging
 import os
@@ -81,6 +83,26 @@ def configure_pf_env() -> None:
         os.environ.setdefault("PF_L_SIZE", str(prof["lg_size"]))
     if "lg_kpts" in prof:
         os.environ.setdefault("PF_L_KPTS", str(prof["lg_kpts"]))
+
+
+_LIBC = None
+
+
+def _trim_memory() -> None:
+    """Collect cyclic garbage and return freed glibc arenas to the OS on Linux.
+
+    Prevents OpenCV / Shapely / RapidOCR / orthophoto tile allocations from
+    ballooning worker RSS across long batches on 14-16 GB Linux hosts.
+    """
+    global _LIBC
+    gc.collect()
+    if sys.platform.startswith("linux"):
+        try:
+            if _LIBC is None:
+                _LIBC = ctypes.CDLL("libc.so.6")
+            _LIBC.malloc_trim(0)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _load_pf2():
@@ -685,6 +707,9 @@ def _process_batch(
             except Exception as exc:  # noqa: BLE001
                 log.exception("Failed processing listing %s: %s", listing_id, exc)
                 stats["errors"] += 1
+            finally:
+                if not text_only:
+                    _trim_memory()
     finally:
         if tmp_ctx is not None:
             tmp_ctx.cleanup()
@@ -778,6 +803,8 @@ def _run_subprocess_batches(
         workers,
     )
 
+    failed_ids: List[int] = []
+
     def run_chunk(chunk_idx: int, chunk: List[int]) -> None:
         cmd = [
             sys.executable,
@@ -799,6 +826,7 @@ def _run_subprocess_batches(
             bufsize=1,
         )
         batch_stats = None
+        done_ids: set[int] = set()
         prev_m = prev_p = prev_e = 0
         assert proc.stdout is not None
         for line in proc.stdout:
@@ -811,6 +839,10 @@ def _run_subprocess_batches(
             m = proc_re.search(line)
             if m:
                 cur_id = m.group(3)
+                try:
+                    done_ids.add(int(cur_id))
+                except ValueError:
+                    pass
                 cur_m = int(m.group(4))
                 cur_p = int(m.group(5))
                 cur_e = int(m.group(6))
@@ -839,8 +871,21 @@ def _run_subprocess_batches(
         rc = proc.wait()
         with lock:
             if rc != 0:
-                log.error("Parallel batch %d failed with exit code %d", chunk_idx + 1, rc)
-                totals["errors"] += len(chunk) - (batch_stats.get("processed", 0) if batch_stats else 0)
+                remaining = [i for i in chunk if i not in done_ids]
+                log.error(
+                    "Parallel batch %d failed with exit code %d (%d/%d done; queueing %d for sequential retry)",
+                    chunk_idx + 1,
+                    rc,
+                    len(done_ids),
+                    len(chunk),
+                    len(remaining),
+                )
+                totals["processed"] += len(done_ids)
+                totals["matched"] += prev_m
+                totals["unmatched"] += max(0, len(done_ids) - prev_m - prev_e)
+                totals["parcels_written"] += prev_p
+                totals["errors"] += prev_e
+                failed_ids.extend(remaining)
             elif batch_stats:
                 for key in totals:
                     totals[key] += int(batch_stats.get(key, 0))
@@ -851,6 +896,57 @@ def _run_subprocess_batches(
         futs = [ex.submit(run_chunk, i, c) for i, c in enumerate(chunks)]
         for f in futs:
             f.result()
+
+    # Sequential single-worker fallback retry for any IDs dropped by an OOM/crashed parallel worker.
+    if failed_ids:
+        log.info(
+            "Retrying %d listing(s) from failed parallel batch(es) sequentially (1 worker)...",
+            len(failed_ids),
+        )
+        retry_env = env.copy()
+        retry_env["PF_WORKERS"] = "1"
+        retry_bs = min(batch_size, 15)
+        for idx in range(0, len(failed_ids), retry_bs):
+            r_chunk = failed_ids[idx : idx + retry_bs]
+            cmd = [
+                sys.executable,
+                "-m",
+                "pipeline.find_parcels",
+                "--worker-batch",
+                "--ids",
+                ",".join(str(i) for i in r_chunk),
+            ]
+            if force:
+                cmd.append("--force")
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                env=retry_env,
+                bufsize=1,
+            )
+            r_stats = None
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                if line.startswith(BATCH_STATS_PREFIX):
+                    try:
+                        r_stats = json.loads(line[len(BATCH_STATS_PREFIX) :])
+                    except ValueError:
+                        pass
+                else:
+                    sys.stdout.write(line)
+                    sys.stdout.flush()
+            rc = proc.wait()
+            if rc != 0:
+                log.error("Sequential retry batch failed with exit code %d", rc)
+                totals["errors"] += len(r_chunk) - (r_stats.get("processed", 0) if r_stats else 0)
+            elif r_stats:
+                for key in totals:
+                    totals[key] += int(r_stats.get(key, 0))
+            else:
+                totals["errors"] += len(r_chunk)
+
     return totals
 
 
